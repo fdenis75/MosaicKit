@@ -277,7 +277,7 @@ public struct MosaicConfiguration: Codable, Sendable {
         self.init(width: 2500, density: density, format: .heif, layout: .default,
                   includeMetadata: true, useAccurateTimestamps: false, compressionQuality: 0.3,
                   outputdirectory: outputdirectory, fullPathInName: fullPathInName,
-                  useMovieColorsForBg: false, backgroundColor: .defaultGray, overlay: .default,
+                  useMovieColorsForBg: true, backgroundColor: .defaultGray, overlay: .default,
                   gifMode: gifMode, gifSize: gifSize, animatedFormat: animatedFormat, gifFps: gifFps)
     }
 
@@ -549,11 +549,9 @@ public struct MosaicConfiguration: Codable, Sendable {
             let sanitizedPath = pathComponents.map { Self.sanitizeForFilePath($0) }.joined(separator: "_")
             filename = "_\(sanitizedPath)_\(sanitizedName)"
         } else {
-            if let postID = videoInput.postID {
-                filename = "\(Self.sanitizeForFilePath(postID))_\(sanitizedName)"
-            } else {
+            
                 filename = sanitizedName
-            }
+            
         }
 
         // Truncate if too long (reserve space for suffix)
@@ -575,8 +573,21 @@ public struct MosaicConfiguration: Codable, Sendable {
         videoInput: VideoInput
     ) -> String {
         let today = Self.todayString(Date())
+        var filename: String
+        let sanitizedName: String = Self.sanitizeForFilePath(originalFilename)
+        if fullPathInName {
+            // Include full path: _volumes_ext-3_dir1_dir2_movie
+            let fullPath = videoInput.url.deletingLastPathComponent().path
+            let pathComponents = fullPath.components(separatedBy: "/").filter { !$0.isEmpty }
+            let sanitizedPath = pathComponents.map { Self.sanitizeForFilePath($0) }.joined(separator: "_")
+            filename = "_\(sanitizedPath)_\(sanitizedName)"
+        } else
+        {
+            filename = sanitizedName
+        }
+        
         let values: [String: String?] = [
-            "name": Self.sanitizeForFilePath(originalFilename),
+            "name": filename,
             "ext": format.fileExtension,
             "width": String(width),
             "density": density.name,

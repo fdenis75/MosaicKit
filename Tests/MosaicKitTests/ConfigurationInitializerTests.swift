@@ -15,7 +15,7 @@ struct ConfigurationInitializerTests {
         #expect(config.format == .heif)
         #expect(config.compressionQuality == 0.3)
         #expect(config.includeMetadata)
-        #expect(!config.useMovieColorsForBg)
+        #expect(config.useMovieColorsForBg)
         #expect(config.fullPathInName)
         #expect(config.gifMode == .withMosaic)
         #expect(config.gifSize == .large)

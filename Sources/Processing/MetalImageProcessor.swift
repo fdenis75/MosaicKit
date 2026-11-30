@@ -638,7 +638,9 @@ public final class MetalImageProcessor: @unchecked Sendable {
             ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1.0))
             ctx.fill(CGRect(origin: .zero, size: outputSize))
         } else {
-            let cgColors = top3LightColors.map { $0 } as CFArray
+            // CGGradient is nil for a single color, which left the background transparent (I-48).
+            let stops = Array(top3LightColors)
+            let cgColors = (stops.count == 1 ? stops + stops : stops) as CFArray
             if let gradient = CGGradient(colorsSpace: colorSpace, colors: cgColors, locations: nil) {
                 ctx.drawLinearGradient(
                     gradient,
@@ -656,7 +658,8 @@ public final class MetalImageProcessor: @unchecked Sendable {
         // Step 5: Apply blur
         let ciImage = CIImage(cgImage: imageForBlur)
         guard let blurFilter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        blurFilter.setValue(ciImage, forKey: kCIInputImageKey)
+        // Clamped, or the blur mixes in the transparency outside the image and fades the edges (I-48).
+        blurFilter.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
         blurFilter.setValue(12.0, forKey: kCIInputRadiusKey)
         guard let outputCI = blurFilter.outputImage else { return nil }
 
