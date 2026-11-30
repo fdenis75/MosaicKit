@@ -5,7 +5,6 @@ import CoreImage
 import CoreVideo
 import OSLog
 import Synchronization
-import DominantColors
 
 private final class CommandBufferErrorState: @unchecked Sendable {
     private let state = Mutex<String?>(nil)
@@ -317,6 +316,13 @@ public final class MetalImageProcessor: @unchecked Sendable {
     ///   - commandBuffer: Optional shared command buffer for batching operations
     /// - Returns: A new scaled texture
     public func scaleTexture(_ texture: MTLTexture, to size: CGSize, commandBuffer: MTLCommandBuffer? = nil) throws -> MTLTexture {
+        // OPTIMIZATION: Use .private storage for GPU-only intermediate textures (2-3x faster)
+        try scaleTexture(texture, to: size, storageMode: .private, commandBuffer: commandBuffer)
+    }
+
+    /// `storageMode` `nil` keeps the device default, which the CPU can read back.
+    private func scaleTexture(_ texture: MTLTexture, to size: CGSize, storageMode: MTLStorageMode?,
+                              commandBuffer: MTLCommandBuffer?) throws -> MTLTexture {
         signposter.emitEvent("scaleTexture")
         let intervalState = signposter.beginInterval("scaleTexture")
         defer { signposter.endInterval("scaleTexture", intervalState) }
@@ -325,7 +331,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
 
         try validateTextureSize(size)
         // Create output texture
-        // OPTIMIZATION: Use .private storage for GPU-only intermediate textures (2-3x faster)
         let textureDescriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba8Unorm,
             width: Int(size.width),
@@ -333,7 +338,7 @@ public final class MetalImageProcessor: @unchecked Sendable {
             mipmapped: false
         )
         textureDescriptor.usage = [.shaderRead, .shaderWrite]
-        textureDescriptor.storageMode = .private // GPU-only memory, faster than managed/shared
+        if let storageMode { textureDescriptor.storageMode = storageMode }
 
         guard let outputTexture = device.makeTexture(descriptor: textureDescriptor) else {
             logger.error("❌ Failed to create output texture")
@@ -577,155 +582,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
     }
 
 
-    func processImagesToMTLTexture(images: [CGImage], maxColors: Int, outputSize: CGSize) -> MTLTexture? {
-        signposter.emitEvent("processImagesToMTLTexture")
-        let intervalState = signposter.beginInterval("processImagesToMTLTexture")
-        defer { signposter.endInterval("processImagesToMTLTexture", intervalState) }
-        guard !images.isEmpty else { return nil }
-        
-        // Step 1: Sample images
-        let sampleCount = min(3, images.count)
-        let step = max(1, images.count / sampleCount)
-        let sampledImages = stride(from: 0, to: images.count, by: step).prefix(sampleCount).map { images[$0] }
-        
-        // Step 2: Extract dominant colors
-        var allColors: [CGColor] = []
-        let flags: [DominantColors.Options] = [
-            .excludeBlack,     // Exclude pure black
-            .excludeWhite,     // Exclude pure white
-            .excludeGray       // Exclude pure gray
-        ]
-        
-        for image in sampledImages {
-            do {
-                let colors = try DominantColors.dominantColors(
-                    image: image,
-                    quality: .fair,
-                    algorithm: .euclidean,
-                    maxCount: maxColors,
-                    options: flags,
-                    sorting: .lightness
-                )
-                allColors.append(contentsOf: colors)
-            } catch {
-                logger.error("❌ Failed to extract colors: \(error.localizedDescription)")
-            }
-        }
-
-        // Step 3: Select top colors and create gradient
-        let top3LightColors = allColors
-            .map { color -> (CGColor, CGFloat) in
-                let c = color.components ?? [0, 0, 0, 1]
-                return (color, (c[0] + c[1] + c[2]) / 3)
-            }
-            .sorted { $0.1 > $1.1 }
-            .map(\.0)
-            .prefix(3)
-       
-        // Step 4: Generate gradient image using CGContext (cross-platform)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        guard let ctx = CGContext(
-            data: nil,
-            width: Int(outputSize.width),
-            height: Int(outputSize.height),
-            bitsPerComponent: 8,
-            bytesPerRow: 0,
-            space: colorSpace,
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-        ) else { return nil }
-
-        if top3LightColors.isEmpty {
-            ctx.setFillColor(CGColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1.0))
-            ctx.fill(CGRect(origin: .zero, size: outputSize))
-        } else {
-            // CGGradient is nil for a single color, which left the background transparent (I-48).
-            let stops = Array(top3LightColors)
-            let cgColors = (stops.count == 1 ? stops + stops : stops) as CFArray
-            if let gradient = CGGradient(colorsSpace: colorSpace, colors: cgColors, locations: nil) {
-                ctx.drawLinearGradient(
-                    gradient,
-                    start: .zero,
-                    end: CGPoint(x: outputSize.width, y: outputSize.height),
-                    options: []
-                )
-            }
-        }
-        ctx.flush()
-        let gradientImage = ctx.makeImage()
-
-        guard let imageForBlur = gradientImage else { return nil }
-
-        // Step 5: Apply blur
-        let ciImage = CIImage(cgImage: imageForBlur)
-        guard let blurFilter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        // Clamped, or the blur mixes in the transparency outside the image and fades the edges (I-48).
-        blurFilter.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
-        blurFilter.setValue(12.0, forKey: kCIInputRadiusKey)
-        guard let outputCI = blurFilter.outputImage else { return nil }
-
-        let cropped = outputCI.cropped(to: ciImage.extent)
-        guard let blurredCG = ciContext.createCGImage(cropped, from: cropped.extent) else { return nil }
-        
-        do {
-            let texture = try createTexture(from: blurredCG)
-            return texture
-        }catch {
-            logger.error("❌ Failed to create texture: \(error.localizedDescription)")
-            // in case of error, return a whote texture
-            do {
-                let texture = try createFilledTexture(size: outputSize, color: SIMD4<Float>(0.5, 0.5, 0.5, 1.0))
-                return texture
-            }catch {
-                logger.error("❌ Failed to create filled texture: \(error.localizedDescription)")
-                return nil
-            }
-        }
-    }
-    
-        /*
-        
-        // Step 6: Create texture with proper error handling
-        let textureLoader = MTKTextureLoader(device: device)
-        do {
-            // First try to create a texture with default options
-            let texture = try textureLoader.newTexture(
-                cgImage: blurredCG,
-                options: [
-                    .SRGB: false,
-                    .generateMipmaps: false,
-                    .textureUsage: MTLTextureUsage.shaderRead.rawValue | MTLTextureUsage.shaderWrite.rawValue as Any
-                ]
-            )
-            
-            // Verify texture creation
-            guard texture.width > 0 && texture.height > 0 else {
-                logger.error("❌ Created texture has invalid dimensions")
-                return nil
-            }
-            
-            return texture
-        } catch {
-            logger.error("❌ Failed to create texture: \(error.localizedDescription)")
-            
-            // Try alternative approach with different options
-            do {
-                let texture = try textureLoader.newTexture(
-                    cgImage: blurredCG,
-                    options: [
-                        .SRGB: true,
-                        .generateMipmaps: false,
-                        .textureUsage: MTLTextureUsage.shaderRead.rawValue as Any
-                    ]
-                )
-                return texture
-            } catch {
-                logger.error("❌ Alternative texture creation also failed: \(error.localizedDescription)")
-                return nil
-            }
-        }
-        */
-    
-    
     /// Generate a mosaic image using Metal acceleration with streaming input
     /// - Parameters:
     ///   - stream: Async stream of frames (index, image)
@@ -745,6 +601,29 @@ public final class MetalImageProcessor: @unchecked Sendable {
         forIphone: Bool = false,
         progressHandler: (@Sendable (Double) -> Void)? = nil
     ) async throws -> CGImage {
+        let header: MetadataHeader? = metadataHeader.map { image in
+            (height: image.height, draw: { _ in image })   // already drawn by the caller
+        }
+        return try await renderMosaic(stream: stream, layout: layout, config: config, header: header,
+                                      backgroundSamples: nil, progressHandler: progressHandler)
+    }
+
+    /// Composes the mosaic. With movie colors on, header and tiles go on a transparent canvas and
+    /// the mesh gradient is painted under it once the movie's colors are known; the header's text
+    /// color is chosen then.
+    ///
+    /// - Parameters:
+    ///   - header: The metadata header's height and drawing, ignored when metadata is off.
+    ///   - backgroundSamples: The pixels the background colors come from, read after the last
+    ///     frame. `nil` samples every rendered frame.
+    func renderMosaic(
+        stream: AsyncThrowingStream<(Int, CGImage), Error>,
+        layout: MosaicLayout,
+        config: MosaicConfiguration,
+        header: MetadataHeader?,
+        backgroundSamples: (@Sendable () async -> [SIMD3<UInt8>])?,
+        progressHandler: (@Sendable (Double) -> Void)?
+    ) async throws -> CGImage {
         signposter.emitEvent("generateMosaicStream")
         let intervalState = signposter.beginInterval("generateMosaicStream")
         defer { signposter.endInterval("generateMosaicStream", intervalState) }
@@ -755,8 +634,10 @@ public final class MetalImageProcessor: @unchecked Sendable {
         logger.debug("📐 Layout size: \(layout.mosaicSize.width)x\(layout.mosaicSize.height)")
 
         // Determine if we need space for the metadata header
-        let hasMetadata = config.includeMetadata && metadataHeader != nil
-        let metadataHeight = hasMetadata ? metadataHeader!.height : 0
+        let header = config.includeMetadata ? header : nil
+        let hasMetadata = header != nil
+        let metadataHeight = header?.height ?? 0
+        let usesMesh = config.useMovieColorsForBg
 
         // Calculate adjusted mosaic size to accommodate metadata header
         var mosaicSize = layout.mosaicSize
@@ -771,65 +652,30 @@ public final class MetalImageProcessor: @unchecked Sendable {
         guard layout.thumbnailSizes.count == layout.positions.count else {
             throw MosaicError.invalidConfiguration("Layout positions and cell sizes must match")
         }
-        // A bounded sample establishes the background before incremental rendering.
-        var sample: [(Int, CGImage)] = []
-        for _ in 0..<min(5, layout.positions.count) {
-            guard let frame = try await iterator.next() else { break }
-            sample.append(frame)
-        }
-
         guard let setupBuffer = commandQueue.makeCommandBuffer() else { throw MetalProcessorError.commandBufferCreationFailed }
-        // Create mosaic texture with dominant color background
-        var mosaicTexture: MTLTexture
         progressHandler?(0.15)
 
-        if config.useMovieColorsForBg {
-            // Extract images for dominant color sampling
-            let frameImages = sample.map { $0.1 }
-
-            // Generate gradient background from dominant colors
-            if let texture = processImagesToMTLTexture(images: frameImages, maxColors: 5, outputSize: mosaicSize) {
-                mosaicTexture = texture
-                logger.debug("✅ Created mosaic background from dominant colors")
-            } else {
-                // Fallback to dark gray if color extraction fails
-                let color = SIMD4<Float>(0.1, 0.1, 0.1, 1.0)
-                mosaicTexture = try createFilledTexture(size: mosaicSize, color: color, commandBuffer: setupBuffer)
-                logger.warning("⚠️ Falling back to solid color background")
-            }
-        } else {
-            // Use the configured solid background color
-            let bg = config.backgroundColor
-            let color = SIMD4<Float>(Float(bg.red), Float(bg.green), Float(bg.blue), Float(bg.alpha))
-            mosaicTexture = try createFilledTexture(size: mosaicSize, color: color, commandBuffer: setupBuffer)
-        }
+        // The mesh needs the movie's colors, so tiles start on a transparent canvas.
+        let bg = config.backgroundColor
+        let canvasColor = usesMesh
+            ? SIMD4<Float>(0, 0, 0, 0)
+            : SIMD4<Float>(Float(bg.red), Float(bg.green), Float(bg.blue), Float(bg.alpha))
+        var mosaicTexture = try createFilledTexture(size: mosaicSize, color: canvasColor, commandBuffer: setupBuffer)
 
         progressHandler?(0.25)
 
-        // If we have a metadata header, composite it at the top of the mosaic
-        if hasMetadata, let headerImage = metadataHeader {
-            logger.debug("🏷️ Adding metadata header - Size: \(headerImage.width)×\(headerImage.height)")
-            let headerTexture = try createTexture(from: headerImage)
-            try compositeTexture(
-                headerTexture,
-                onto: mosaicTexture,
-                at: CGPoint(x: 0, y: 0), commandBuffer: setupBuffer
-            )
+        if !usesMesh, let header {
+            try composite(header, textColor: nil, onto: mosaicTexture, commandBuffer: setupBuffer)
         }
 
-        setupBuffer.commit()
-        await setupBuffer.completed()
-        guard setupBuffer.status == .completed else {
-            throw MetalProcessorError.commandBufferExecutionFailed(context: "Mosaic setup",
-                underlying: setupBuffer.error?.localizedDescription ?? "GPU did not complete")
-        }
+        try await commitAndWait(setupBuffer, context: "Mosaic setup")
         // Keep enough work in each command buffer to amortize command-buffer
         // overhead. The previous 8-frame size multiplied submissions by ~2.5x
         // for dense mosaics compared with the 20-frame pipeline.
         let batchSize = 20
         let gpuError = CommandBufferErrorState()
-        var batch = sample
-        sample.removeAll(keepingCapacity: false)
+        var batch: [(Int, CGImage)] = []
+        var frameSamples: [Int: [SIMD3<UInt8>]] = [:]
         var rendered = Set<Int>()
         var batchIndex = 0
         while true {
@@ -842,6 +688,9 @@ public final class MetalImageProcessor: @unchecked Sendable {
                 guard index >= 0, index < layout.positions.count, rendered.insert(index).inserted else {
                     throw MosaicError.processingFailed("Duplicate or out-of-range mosaic frame")
                 }
+            }
+            if usesMesh, backgroundSamples == nil {
+                for (index, image) in batch { frameSamples[index] = MosaicPalette.samples(of: image) }
             }
             try processBatch(batch, into: mosaicTexture, layout: layout,
                 visual: config.layout.visual, spacing: config.layout.spacing,
@@ -861,6 +710,20 @@ public final class MetalImageProcessor: @unchecked Sendable {
         }
         try Task.checkCancellation()
 
+        if usesMesh {
+            let samples: [SIMD3<UInt8>]
+            if let backgroundSamples {
+                samples = await backgroundSamples()
+            } else {
+                samples = frameSamples.sorted { $0.key < $1.key }.flatMap(\.value)
+            }
+            // Replacing the canvas releases it before the image is read back.
+            mosaicTexture = try await paintBackground(
+                under: mosaicTexture, size: mosaicSize,
+                colors: MosaicPalette.dominantColors(from: samples), header: header, config: config)
+            try Task.checkCancellation()
+        }
+
         // Create CGImage from the final mosaic texture
         progressHandler?(0.95)
         let finalImage = try createCGImage(from: mosaicTexture)
@@ -872,6 +735,74 @@ public final class MetalImageProcessor: @unchecked Sendable {
         return finalImage
     }
     
+    /// The movie-color background with the header and then `canvas` composited over it.
+    private func paintBackground(
+        under canvas: MTLTexture,
+        size: CGSize,
+        colors: [SIMD3<Float>],
+        header: MetadataHeader?,
+        config: MosaicConfiguration
+    ) async throws -> MTLTexture {
+        let side = 256
+        guard let buffer = commandQueue.makeCommandBuffer() else { throw MetalProcessorError.commandBufferCreationFailed }
+        let background: MTLTexture
+        var behindHeader = SIMD3<Float>(repeating: 0.1)
+        if let mesh = MosaicPalette.meshImage(colors: colors, side: side) {
+            background = try scaleTexture(createTexture(from: mesh), to: size, storageMode: nil, commandBuffer: buffer)
+            if let header {
+                let rows = max(1, min(side, Int((Double(header.height) / size.height * Double(side)).rounded(.up))))
+                behindHeader = averageColor(of: mesh, topRows: rows) ?? behindHeader
+            }
+        } else {
+            logger.warning("⚠️ No colors for the background, using dark gray")
+            background = try createFilledTexture(size: size, color: SIMD4<Float>(0.1, 0.1, 0.1, 1), commandBuffer: buffer)
+        }
+
+        if let header {
+            // The tint `createMetadataHeader` draws behind the text.
+            let tint = config.overlay.header.backgroundColor.map {
+                SIMD4<Float>(Float($0.red), Float($0.green), Float($0.blue), Float($0.alpha))
+            } ?? SIMD4<Float>(0.1, 0.1, 0.1, 0.25)
+            let shade: Double = MosaicPalette.prefersLightText(over: behindHeader, tint: tint) ? 1 : 0
+            try composite(header, textColor: MosaicColor(red: shade, green: shade, blue: shade),
+                          onto: background, commandBuffer: buffer)
+        }
+        try compositeTexture(canvas, onto: background, at: .zero, commandBuffer: buffer)
+        try await commitAndWait(buffer, context: "Mosaic background")
+        return background
+    }
+
+    private func composite(_ header: MetadataHeader, textColor: MosaicColor?, onto texture: MTLTexture,
+                           commandBuffer: MTLCommandBuffer) throws {
+        guard let image = header.draw(textColor), image.height == header.height else {
+            throw MosaicError.processingFailed("The metadata header could not be drawn at its planned height")
+        }
+        logger.debug("🏷️ Adding metadata header - Size: \(image.width)×\(image.height)")
+        try compositeTexture(createTexture(from: image), onto: texture, at: .zero, commandBuffer: commandBuffer)
+    }
+
+    /// The mean sRGB color of the mesh's first `topRows` rows (4 bytes per pixel).
+    private func averageColor(of mesh: CGImage, topRows: Int) -> SIMD3<Float>? {
+        guard let data = mesh.dataProvider?.data as Data? else { return nil }
+        var sum = SIMD3<Float>.zero
+        for y in 0..<topRows {
+            for x in 0..<mesh.width {
+                let offset = y * mesh.bytesPerRow + x * 4
+                sum += SIMD3(Float(data[offset]), Float(data[offset + 1]), Float(data[offset + 2]))
+            }
+        }
+        return sum / (Float(topRows * mesh.width) * 255)
+    }
+
+    private func commitAndWait(_ buffer: MTLCommandBuffer, context: String) async throws {
+        buffer.commit()
+        await buffer.completed()
+        guard buffer.status == .completed else {
+            throw MetalProcessorError.commandBufferExecutionFailed(context: context,
+                underlying: buffer.error?.localizedDescription ?? "GPU did not complete")
+        }
+    }
+
     private func processBatch(
         _ batch: [(Int, CGImage)],
         into mosaicTexture: MTLTexture,
@@ -1190,6 +1121,10 @@ public final class MetalImageProcessor: @unchecked Sendable {
     
     // Metadata functionality is now handled in ThumbnailProcessor
 }
+
+/// The metadata header to composite at the top of a mosaic. `draw` takes the text color the
+/// background calls for, or `nil` for the header's own.
+typealias MetadataHeader = (height: Int, draw: @Sendable (_ textColor: MosaicColor?) -> CGImage?)
 
 // MARK: - Errors
 

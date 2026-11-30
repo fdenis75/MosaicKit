@@ -32,6 +32,20 @@ private actor FrameColorCollector {
     }
 }
 
+/// The pixel samples of the tiles the movie-color background is built from.
+private actor BackgroundSampleCollector {
+    private var samples: [Int: [SIMD3<UInt8>]] = [:]
+
+    func store(_ pixels: [SIMD3<UInt8>], at index: Int) {
+        samples[index] = pixels
+    }
+
+    /// In tile order, so the result does not depend on which frame was decoded first.
+    func ordered() -> [SIMD3<UInt8>] {
+        samples.sorted { $0.key < $1.key }.flatMap(\.value)
+    }
+}
+
 /// A Metal-accelerated implementation of the MosaicGeneratorProtocol
 public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     // MARK: - Properties
@@ -493,17 +507,29 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         return (frameCount, layout)
     }
 
-    /// The metadata header for `video`, or `nil` when `config.includeMetadata` is off.
-    ///
-    /// `.colorPalette` swatches need colors before the header is drawn, so a few frames are
-    /// sampled first. That step is skipped, at no cost, unless the header asks for the field (I-10).
-    /// Internal (not private) so tests can check the header without the random mosaic background.
+    /// The metadata header for `video` with its own text color, or `nil` when
+    /// `config.includeMetadata` is off.
+    /// Internal (not private) so tests can check the header without the mosaic background.
     func makeMetadataHeader(
         for video: VideoInput,
         layout: MosaicLayout,
         config: MosaicConfiguration,
         forIphone: Bool
     ) async throws -> CGImage? {
+        try await prepareMetadataHeader(for: video, layout: layout, config: config, forIphone: forIphone)?.draw(nil)
+    }
+
+    /// The header's height and drawing, from one computation. It is drawn later, once the
+    /// background it sits on is known.
+    ///
+    /// `.colorPalette` swatches need colors before the header is drawn, so a few frames are
+    /// sampled first. That step is skipped, at no cost, unless the header asks for the field (I-10).
+    private func prepareMetadataHeader(
+        for video: VideoInput,
+        layout: MosaicLayout,
+        config: MosaicConfiguration,
+        forIphone: Bool
+    ) async throws -> MetadataHeader? {
         guard config.includeMetadata else { return nil }
         let headerConfig = config.overlay.header
         var swatchColors: [CGColor] = []
@@ -531,14 +557,19 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             : config.layout.layoutType == .fixedGrid
                 ? min(layout.thumbnailSize.height, layout.mosaicSize.width / 20)
                 : layout.thumbnailSize.height
-        return thumbnailProcessor.createMetadataHeader(
-            for: video,
-            width: Int(layout.mosaicSize.width),
-            thumbnailHeight: cellHeight,
-            forIphone: forIphone,
-            headerConfig: headerConfig,
-            swatchColors: swatchColors
-        ) as CGImage?
+        let width = Int(layout.mosaicSize.width)
+        let height = thumbnailProcessor.metadataHeaderHeight(
+            for: video, width: width, thumbnailHeight: cellHeight,
+            forIphone: forIphone, headerConfig: headerConfig)
+        let processor = thumbnailProcessor
+        let swatches = swatchColors
+        return (height: height, draw: { textColor in
+            var drawnConfig = headerConfig
+            drawnConfig.textColor = headerConfig.textColor ?? textColor
+            return processor.createMetadataHeader(
+                for: video, width: width, thumbnailHeight: cellHeight,
+                forIphone: forIphone, headerConfig: drawnConfig, swatchColors: swatches)
+        })
     }
 
     /// Maps the Metal stream's progress (0.15 = first frames sampled ... 1.0 = image built) onto
@@ -561,13 +592,29 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         let config = plan.config
         let overlayConfig = config.overlay
 
-        let metadataHeader = try await makeMetadataHeader(
+        let header = try await prepareMetadataHeader(
             for: video, layout: layout, config: config, forIphone: forIphone
         )
 
         let colorCollector = overlayConfig.colorDNA.show ? FrameColorCollector() : nil
         let crop = Self.frameCrop(for: video, layout: layout, config: config)
+        // The background represents the middle of the movie, not its opening.
+        let sampleCollector = config.useMovieColorsForBg ? BackgroundSampleCollector() : nil
+        let backgroundTiles: Set<Int>
+        if sampleCollector != nil {
+            let times = thumbnailProcessor.calculateExtractionTimes(
+                duration: video.duration ?? 0, count: layout.positions.count,
+                policy: Self.samplingPolicy(for: config))
+            backgroundTiles = times.isEmpty
+                ? Set(layout.positions.indices)
+                : MosaicPalette.windowIndices(times: times.map(\.seconds), duration: video.duration)
+        } else {
+            backgroundTiles = []
+        }
         let collectColor: @Sendable (Int, CGImage) async -> Void = { index, image in
+            if let sampleCollector, backgroundTiles.contains(index) {
+                await sampleCollector.store(MosaicPalette.samples(of: image), at: index)
+            }
             if let collector = colorCollector {
                 await collector.store(OverlayProcessor.averageColor(of: image), at: index)
             }
@@ -593,17 +640,17 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             )
         }
 
-        var mosaic = try await metalProcessor.generateMosaicStream(
+        var backgroundSamples: (@Sendable () async -> [SIMD3<UInt8>])?
+        if let sampleCollector {
+            backgroundSamples = { await sampleCollector.ordered() }
+        }
+
+        var mosaic = try await metalProcessor.renderMosaic(
             stream: processedStream,
             layout: layout,
-            metadata: VideoMetadata(
-                codec: video.metadata.codec,
-                bitrate: video.metadata.bitrate,
-                custom: video.metadata.custom
-            ),
             config: config,
-            metadataHeader: metadataHeader,
-            forIphone: forIphone,
+            header: header,
+            backgroundSamples: backgroundSamples,
             progressHandler: { @Sendable progress in
                 let scaledProgress = Self.creatingMosaicProgress(streamProgress: progress)
                 progressHandler?(MosaicGenerationProgress(
