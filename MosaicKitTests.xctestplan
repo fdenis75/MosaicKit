@@ -63,6 +63,17 @@
           "name" : "MosaicKitTests"
         }
       }
+    },
+    {
+      "id" : "88C5D829-F6F7-4A51-9577-8C7F8596647D",
+      "name" : "Configuration 2",
+      "options" : {
+        "targetForVariableExpansion" : {
+          "containerPath" : "container:",
+          "identifier" : "MosaicKitTests",
+          "name" : "MosaicKitTests"
+        }
+      }
     }
   ],
   "defaultOptions" : {
@@ -79,9 +90,8 @@
         "value" : ""
       },
       {
-        "enabled" : false,
         "key" : "MOSAICKIT_LOCALVIDEO1",
-        "value" : ""
+        "value" : "\/Users\/francois\/Dev\/testvids\/concat_output.mp4"
       },
       {
         "enabled" : false,
@@ -104,9 +114,8 @@
         "value" : ""
       },
       {
-        "enabled" : false,
         "key" : "MOSAICKIT_OUTPUTFOLDER",
-        "value" : ""
+        "value" : "\/Volumes\/Ext-Photos4\/moz2026"
       },
       {
         "enabled" : false,
@@ -140,9 +149,6 @@
             "name" : "ColorPaletteSwatchTests"
           },
           {
-            "name" : "CombinationTests"
-          },
-          {
             "name" : "ConfigurationInitializerTests"
           },
           {
@@ -171,6 +177,9 @@
           },
           {
             "name" : "InputValidationRegressionTests"
+          },
+          {
+            "name" : "LayoutCoherenceTests"
           },
           {
             "name" : "LayoutProcessorTests"
@@ -206,6 +215,9 @@
             "name" : "OverlayProcessorTests"
           },
           {
+            "name" : "PlaylistMosaicTests"
+          },
+          {
             "name" : "PreviewBatchRunnerTests"
           },
           {
@@ -233,6 +245,12 @@
             "name" : "PreviewVideoGeneratorTests"
           },
           {
+            "name" : "ReduceSourceReadsTests"
+          },
+          {
+            "name" : "RemoteReadMeteringTests"
+          },
+          {
             "name" : "RemoteVideoSourceTests"
           },
           {
@@ -243,6 +261,9 @@
           },
           {
             "name" : "ThumbnailProcessorTests"
+          },
+          {
+            "name" : "TransportStreamSourceTests"
           },
           {
             "name" : "UnevenLayoutTests"
@@ -256,6 +277,9 @@
           {
             "name" : "VideoDiscoveryReportTests"
           }
+        ],
+        "testFunctions" : [
+          "removedDynamicLayoutDecodes()"
         ]
       },
       "target" : {

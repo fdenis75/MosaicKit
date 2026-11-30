@@ -1097,14 +1097,16 @@ public final class ThumbnailProcessor: Sendable {
             return visualOnly
         }
 
-        let fontSize = overlayFontSize(for: size)
-
         // Use a system font with bold weight for better readability
         #if canImport(AppKit)
-        let systemFont = NSFont.systemFont(ofSize: CGFloat(fontSize), weight: .semibold)
+        let labelFont = { (size: CGFloat) in NSFont.systemFont(ofSize: size, weight: .semibold) }
         #elseif canImport(UIKit)
-        let systemFont = UIFont.systemFont(ofSize: CGFloat(fontSize), weight: .semibold)
+        let labelFont = { (size: CGFloat) in UIFont.systemFont(ofSize: size, weight: .semibold) }
         #endif
+        let fontSize = overlayFontSize(
+            for: labelText, imageSize: CGSize(width: image.width, height: image.height),
+            font: { labelFont($0) as CTFont })
+        let systemFont = labelFont(fontSize)
 
         // Build the platform text colour from the config (defaults to white)
         #if canImport(AppKit)
@@ -1165,21 +1167,21 @@ public final class ThumbnailProcessor: Sendable {
         let bgHeight = textMetrics.height + (paddingY * 2)
 
         // Position based on labelConfig.position
-        let hMargin: CGFloat = size.width  * 0.02
-        let vMargin: CGFloat = size.height * 0.02
+        let hMargin: CGFloat = rect.width  * 0.01
+        let vMargin: CGFloat = rect.height * 0.01
         let bgX: CGFloat
         let bgY: CGFloat
         switch labelConfig.position {
-        case .bottomRight:
-            bgX = rect.maxX - bgWidth - hMargin
-            bgY = rect.maxY - bgHeight - vMargin
-        case .bottomLeft:
-            bgX = rect.minX + hMargin
-            bgY = rect.maxY - bgHeight - vMargin
         case .topRight:
             bgX = rect.maxX - bgWidth - hMargin
-            bgY = rect.minY + vMargin
+            bgY = rect.maxY - bgHeight - vMargin
         case .topLeft:
+            bgX = rect.minX + hMargin
+            bgY = rect.maxY - bgHeight - vMargin
+        case .bottomRight:
+            bgX = rect.maxX - bgWidth - hMargin
+            bgY = rect.minY + vMargin
+        case .bottomLeft:
             bgX = rect.minX + hMargin
             bgY = rect.minY + vMargin
         case .center:
@@ -1201,9 +1203,10 @@ public final class ThumbnailProcessor: Sendable {
             let barY: CGFloat
             switch labelConfig.position {
             case .topLeft, .topRight, .center:
-                barY = rect.minY
-            default:
                 barY = rect.maxY - bgHeight
+            default:
+                barY = rect.minY
+               
             }
             let barRect = CGRect(x: rect.minX, y: barY, width: rect.width, height: bgHeight)
             #if canImport(AppKit)
@@ -1370,13 +1373,27 @@ public final class ThumbnailProcessor: Sendable {
         let descent: CGFloat
     }
 
-    private func overlayFontSize(for size: CGSize) -> CGFloat {
+    /// Font size at which a label like `text` spans `labelWidthFraction` of a frame `imageSize` pixels large.
+    /// The label is drawn in the decoded frame's pixels and scaled into its cell with the frame,
+    /// so the frame, not the cell, is the reference. `font` builds the label's font at a size.
+    private func overlayFontSize(for text: String, imageSize: CGSize, font: (CGFloat) -> CTFont) -> CGFloat {
         signposter.emitEvent("overlayFontSize")
         let intervalState = signposter.beginInterval("overlayFontSize")
         defer { signposter.endInterval("overlayFontSize", intervalState) }
-        let referenceDimension = size.width >= size.height ? size.width : size.height
-        return max(10.0, min(24.0, referenceDimension * 0.08)) * 1.5
+        // A fixed template per label format, so every label of a mosaic gets the same size
+        // whatever its digits ("Frame 9" and "Frame 10" included).
+        let template = text.hasPrefix("Frame ") ? "Frame 000" : "00:00:00"
+        let referenceSize: CGFloat = 40
+        let line = CTLineCreateWithAttributedString(NSAttributedString(
+            string: template, attributes: [.font: font(referenceSize)]))
+        let referenceWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        guard referenceWidth > 0 else { return 8 }
+        let fitted = referenceSize * imageSize.width * Self.labelWidthFraction / referenceWidth
+        // Stay legible on tiny tiles, and inside very short ones.
+        return max(8, min(fitted, imageSize.height * 0.25))
     }
+
+    private static let labelWidthFraction: CGFloat = 1.0 / 4.0
 
     private func makeHeaderRowLayout(
         for spec: HeaderRowSpec,
@@ -1507,10 +1524,12 @@ public final class ThumbnailProcessor: Sendable {
         newContext.draw(image, in: rect)
         newContext.restoreGState()
         
-        let fontSize = overlayFontSize(for: size)
+        let labelFont = { (size: CGFloat) in CTFontCreateWithName("Helvetica-Bold" as CFString, size, nil) }
+        let fontSize = overlayFontSize(
+            for: timestamp, imageSize: CGSize(width: image.width, height: image.height), font: labelFont)
         
         // Create font and attributes
-        let font = CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
+        let font = labelFont(fontSize)
         #if canImport(AppKit)
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.8)
@@ -1539,9 +1558,9 @@ public final class ThumbnailProcessor: Sendable {
         let stringSize = nsString.size(withAttributes: textAttributes)
 
         // Calculate text position for bottom right placement with proportional margins
-        let margin = size.width * 0.02
+        let margin = rect.width * 0.02
         let textX = rect.maxX - stringSize.width - margin
-        let bottomMargin = size.height * 0.02
+        let bottomMargin = rect.height * 0.02
         let textY = rect.maxY - stringSize.height - bottomMargin
         
         // Draw text directly without background

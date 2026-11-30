@@ -64,6 +64,35 @@ struct ThumbnailProcessorTests {
         #expect(result.height == 22)
     }
 
+    // MARK: - addTimestampToImage: label size
+
+    /// The cell width differs from the frame width whenever the compositor scales the frame.
+    @Test("Timestamp text spans about a third of the frame at any size",
+          arguments: [(200, 200), (425, 425), (850, 850), (1058, 661), (1920, 960)])
+    func timestampSpansAThirdOfTheFrame(imageWidth: Int, cellWidth: Int) throws {
+        let height = imageWidth * 9 / 16
+        let image = makeImage(width: imageWidth, height: height, red: 0, green: 0, blue: 0)
+        let result = makeProcessor().addTimestampToImage(
+            image: image, timestamp: "00:00:00",
+            size: CGSize(width: cellWidth, height: cellWidth * 9 / 16),
+            labelConfig: FrameLabelConfig(backgroundStyle: .none)
+        )
+
+        // Redraw as RGBA and find the columns the white text covers.
+        let context = try #require(CGContext(
+            data: nil, width: imageWidth, height: height, bitsPerComponent: 8,
+            bytesPerRow: imageWidth * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(result, in: CGRect(x: 0, y: 0, width: imageWidth, height: height))
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        let columns = (0..<imageWidth).filter { x in
+            (0..<height).contains { y in pixels[(y * imageWidth + x) * 4] > 128 }
+        }
+        let textWidth = try #require(columns.last) - (try #require(columns.first)) + 1
+        let fraction = Double(textWidth) / Double(imageWidth)
+        #expect(abs(fraction - 1.0 / 3.0) < 0.03, "text covers \(fraction) of the frame")
+    }
+
     // MARK: - addTimestampToImage: FrameLabelFormat variants
 
     @Test("addTimestampToImage: .timestamp format produces correct dimensions")

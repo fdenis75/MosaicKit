@@ -21,7 +21,8 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
-- Nothing yet. Add a line here for every change; output-naming and location changes (📁) also get a **Behavior changes** note.
+- **Behavior change: timestamp and frame labels scale with their thumbnail.** The label text now spans about a third of the
+  thumbnail's width at every mosaic width (it was too large on narrow mosaics and too small on wide ones).
 
 ## New in 2.0.1
 
