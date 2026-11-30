@@ -140,7 +140,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// When `nil` (default), the legacy filename layout is used. When set, the
     /// template is resolved against the following tokens: `{name}`, `{ext}`,
     /// `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`,
-    /// `{service}`, `{creator}`, `{postID}`, `{date}`. The template must end
+    /// `{service}`, `{creator}`, `{date}`. The template must end
     /// with `{ext}` or a literal extension; if no extension is present,
     /// `.{ext}` is appended automatically.
     public var filenameTemplate: String? = nil
@@ -521,12 +521,12 @@ public struct MosaicConfiguration: Codable, Sendable {
         return result
     }
 
-    /// Generate filename with post ID prefix
-    /// Format: {postID}_{originalFilename}_{configHash}.{extension}
+    /// Generate the output filename.
+    /// Format: {originalFilename}_{configHash}.{extension}
     /// Or with fullPathInName: _volumes_ext-3_dir1_dir2_{originalFilename}_{configHash}.{extension}
     /// - Parameters:
     ///   - originalFilename: The original video filename
-    ///   - videoInput: The video input containing organizational metadata
+    ///   - videoInput: The video input; its URL gives the path when `fullPathInName` is set
     /// - Returns: The sanitized filename with configuration hash
     public func generateFilename(originalFilename: String, videoInput: VideoInput) -> String {
         if let template = filenameTemplate {
@@ -549,9 +549,7 @@ public struct MosaicConfiguration: Codable, Sendable {
             let sanitizedPath = pathComponents.map { Self.sanitizeForFilePath($0) }.joined(separator: "_")
             filename = "_\(sanitizedPath)_\(sanitizedName)"
         } else {
-            
-                filename = sanitizedName
-            
+            filename = sanitizedName
         }
 
         // Truncate if too long (reserve space for suffix)
@@ -594,7 +592,6 @@ public struct MosaicConfiguration: Codable, Sendable {
             "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
             "layout": layoutToken,
             "hash": configurationHash,
-            "postID": videoInput.postID.map { Self.sanitizeForFilePath($0) },
             "date": today
         ]
 

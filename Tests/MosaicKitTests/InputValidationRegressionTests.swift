@@ -9,12 +9,12 @@ struct InputValidationRegressionTests {
     @Test("Canonical metadata cloning performs no I/O and preserves all fields")
     func canonicalClone() throws {
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
-        let source = VideoSource(url: missing, title: "title", postID: "post")
+        let source = VideoSource(url: missing, title: "title")
         #expect(source.url == missing)
         let metadata = VideoMetadata(codec: "custom", bitrate: 42, custom: ["origin": "test"])
         let input = VideoInput(canonicalID: UUID(), url: missing, title: "title", duration: 12,
                                width: 1920, height: 1080, frameRate: 29.97, fileSize: 123,
-                               metadata: metadata, postID: "post")
+                               metadata: metadata)
         let nextID = UUID()
         let clone = input.withID(nextID)
         #expect(clone.id == nextID)

@@ -170,8 +170,8 @@ The package is a library. Nothing in this repo is an end-user app. Its consumers
 | **Apps with persisted work queues** | Stable job IDs, pause, retry, and cancel | `VideoSource` (`GenerationJobController` was removed in 2.0) (Codable, no I/O on construction) |
 | **Web/social publishing workflows** | Web-friendly formats and animated teasers | `.webp` still/animated output, `GifSize` presets, `AspectRatio.vertical` (9:16) |
 
-The fields `postID` and `VideoMetadata.custom`, plus the removed `serviceName`/`creatorName`
-fields (README "New in 1.3.0"), show that the library was first built for an app that organized
+The field `VideoMetadata.custom`, plus the removed `serviceName`/`creatorName`
+(README "New in 1.3.0") and `postID` (removed in 3.0) fields, show that the library was first built for an app that organized
 downloaded videos by **service/creator/post**. That coupling has mostly been removed, but a few
 traces remain. For example, `{service}` and `{creator}` are still listed as filename tokens in
 the `MosaicConfiguration.filenameTemplate` doc comment.
@@ -1138,9 +1138,9 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   codec, bitrate, file size) **once**, validate them, and keep them serializable so apps can
   queue work.
 - **Entry points:**
-  - `VideoSource(url:title:postID:)` performs no I/O. `.inspect(id:)` / `.inspect(preserving:)`
+  - `VideoSource(url:title:)` performs no I/O. `.inspect(id:)` / `.inspect(preserving:)`
     load metadata.
-  - `VideoInput(from:postID:) async throws` is the recommended way to inspect a URL.
+  - `VideoInput(from:) async throws` is the recommended way to inspect a URL.
   - `VideoInput(url:…) async` (legacy) **never throws**. On failure it silently returns the
     supplied values, possibly with `duration == nil`.
   - `VideoInput(canonicalID:…)` performs no I/O. `withID(_:)` clones an input with a new ID.
@@ -1263,7 +1263,6 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   - Its `id` is the key for progress handlers and cancellation in the generators and in the
     mosaic coordinator.
   - `title` feeds the header.
-  - `postID` feeds filenames (F12).
   - `metadata.custom` is carried through, but no built-in feature renders it. Only
     `.custom(label:value:)` header fields render custom text, and those take literal values.
 - **Edge cases & hidden dependencies:**
@@ -1696,11 +1695,11 @@ kept so references stay valid.
     - Unknown tokens are left verbatim.
   - Filename:
     - template: `{name}` `{ext}` `{width}` `{density}` `{aspectRatio}` `{layout}` `{hash}`
-      `{postID}` `{date}`, with `.ext` appended if missing;
+      `{date}`, with `.ext` appended if missing; with `fullPathInName`, `{name}` includes the path;
     - `<name>` is `VideoInput.outputBaseName`: the file name without extension, except for a
       remote URL with no video extension, which uses a supplied `title`, else
       `<last path component>-<8 hex of SHA-256(url)>` (I-30);
-    - otherwise the default is `[<postID>_]<sanitized name>_<hash>.<ext>`, or with
+    - otherwise the default is `<sanitized name>_<hash>.<ext>`, or with
       `fullPathInName`, `_<sanitized path parts>_<name>_<hash>.<ext>`. The base is truncated
       to 200 characters.
   - Sanitizing replaces `/:@#$%^&*(){}[]|\<>?"'+,=!`~;` and spaces with `_`.
@@ -2432,8 +2431,8 @@ Factory: `from(quality:format:)` (see F9; `forPreview(quality:)` was removed in 
 
 | Type | Fields |
 |---|---|
-| `VideoSource` | `url`, `title?`, `postID?`. `inspect(id:)`, `inspect(preserving:)` |
-| `VideoInput` | `id: UUID`, `url`, `title` (defaults to the filename), `duration?`, `width?`, `height?`, `frameRate?`, `fileSize?`, `metadata: VideoMetadata`, `postID?`. Computed `resolution`, `aspectRatio`, `outputBaseName` (the name outputs are built from; I-30). `validate()`, `withID(_:)` |
+| `VideoSource` | `url`, `title?`. `inspect(id:)`, `inspect(preserving:)` |
+| `VideoInput` | `id: UUID`, `url`, `title` (defaults to the filename), `duration?`, `width?`, `height?`, `frameRate?`, `fileSize?`, `metadata: VideoMetadata`. Computed `resolution`, `aspectRatio`, `outputBaseName` (the name outputs are built from; I-30). `validate()`, `withID(_:)` |
 | `VideoMetadata` | `codec?`, `bitrate?` (bits/s, computed from file size), `custom: [String: String]` |
 | `MosaicLayout` / `Position` | `rows`, `cols`, `thumbnailSize`, `positions: [Position(x, y)]`, `thumbCount`, `thumbnailSizes`, `mosaicSize`. `description()` (`drawMosaicASCIIArt()` removed in 2.0) |
 | `ThumbnailExtractionOptions` (`Codable`, every key optional on decode) | `count` (1…`maximumCount` = 10 000, default 10), `maximumSize: CGSize?` (`nil` = display size), `sampling: ThumbnailSampling` (`.uniform` default = `FrameSamplingPolicy.uniform`; `.weighted` = the mosaic 20/60/20 split), `accurate` (default `false`, ±1 s), `format: OutputFormat` (default `.jpeg`, files only), `compressionQuality` (0.8). `validate()` in `ConfigurationValidation.swift` |
@@ -2680,7 +2679,7 @@ for total in RemoteReadLedger.shared.fileTotals {   // per file
 
 | Artifact | Default path (no templates) | Example |
 |---|---|---|
-| Mosaic | `<outputdirectory or video folder>/<configurationHash>/<[postID_]name>_<configurationHash>.<ext>` (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_5120_M_16-9_custom.heic` |
+| Mosaic | `<outputdirectory or video folder>/<configurationHash>/<name>_<configurationHash>.<ext>` (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_5120_M_16-9_custom.heic` |
 | Mosaic (`createOutputSubdirectory = false`) | `<root>/<name>_<hash>.<ext>` | `…/holiday_5120_M_16-9_custom.heic` |
 | Animation | same directory: `"<gifSize> -<mosaic base name>.<gif|heics|webp>"` | `…/small -holiday_5120_M_16-9_custom.webp` |
 | Preview | `<outputDirectory or video folder>/_preview_<name>_<dur>_<density>_<fmt>_<audio>_<export>_<res>[_<timing>].<ext>` (no run timestamp since F-3; `{time}` is an opt-in template token) | `…/_preview_holiday_1m_M_mp4_audio_HEVC_High_nat_1080p.mp4` |
@@ -2902,7 +2901,7 @@ non-existent `.xcodeproj`), `tasks/TASKS.md` (empty backlog).
 
 | # | Assumption | Confidence | How to confirm |
 |---|---|---|---|
-| A1 | The original host app organized videos by service/creator/post (explains `postID`, `custom`, removed fields) | Medium | README 1.3.0 notes; git history |
+| A1 | The original host app organized videos by service/creator/post (explains `custom` and the removed fields, `postID` among them) | Medium | README 1.3.0 notes; git history |
 | A2 | `Examples/*.swift` were once executable targets and were removed from `Package.swift` | Low | `git log -S SimpleExample -- Package.swift` finds nothing in the available (84-commit) history, so the examples may never have been wired up |
 | A3 | `Makefile`/`scripts/` come from a generic multi-agent template and are unused for this package | High | The Makefile targets a `MosaicKit.xcodeproj` that doesn't exist (`scripts/xcbuild.sh` itself is present) |
 | A4 | The `spec.md` stages beyond what is present (plans, handles, ledger) were deferred, not dropped | Low | Ask maintainer / PR history (#29, #30 and earlier) |

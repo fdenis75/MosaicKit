@@ -27,6 +27,9 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
   `MosaicConfiguration(density:)` used to give a solid gray background. Pass `useMovieColorsForBg = false` to keep it.
 - **The movie-color background no longer fades to transparent at its edges.** A video with a single
   dominant color no longer gets a fully transparent background.
+- **Breaking: `postID` is removed** from `VideoInput` and `VideoSource`, with the `{postID}` filename token.
+  Default filenames no longer start with it. See [`MIGRATING-TO-3.0.md`](MIGRATING-TO-3.0.md).
+- **Behavior change: `fullPathInName` also applies to the `{name}` token** of a mosaic `filenameTemplate`.
 
 ## New in 2.0.1
 
@@ -760,8 +763,8 @@ config.outputDirectoryTemplate = "{root}/{date}/{time}"
 Set `filenameTemplate` to a token string. If no file extension is present in the resolved name, `.{ext}` is appended automatically.
 
 ```swift
-// Mosaic: prefix with post ID, include density
-config.filenameTemplate = "{postID}_{name}_{density}.{ext}"
+// Mosaic: include density
+config.filenameTemplate = "{name}_{density}.{ext}"
 
 // Preview: include duration and audio flag
 previewConfig.filenameTemplate = "{name}_prev_{duration}_{audio}.{ext}"
@@ -771,14 +774,13 @@ previewConfig.filenameTemplate = "{name}_prev_{duration}_{audio}.{ext}"
 
 | Token | Value |
 |---|---|
-| `{name}` | Original filename without extension (sanitized) |
+| `{name}` | Original filename without extension (sanitized); preceded by the folder path when `fullPathInName` is set |
 | `{ext}` | Output format extension (`heic`, `jpg`, `png`, `webp`) |
 | `{width}` | Output width |
 | `{density}` | Density name |
 | `{aspectRatio}` | Aspect ratio raw value |
 | `{layout}` | Layout type raw value |
 | `{hash}` | Full configuration hash |
-| `{postID}` | `videoInput.postID` |
 | `{date}` | `yyyy-MM-dd` |
 
 **Available tokens — `PreviewConfiguration`**
@@ -876,7 +878,7 @@ producing an input without metadata:
 let video = try await VideoSource(url: videoURL, title: "My Video").inspect()
 ```
 
-`VideoInput(from:postID:)` (used elsewhere in this guide) is the same call without a custom
+`VideoInput(from:)` (used elsewhere in this guide) is the same call without a custom
 title. Both are throwing and async: they acquire security-scoped access to the URL, load the
 metadata once, and throw `MosaicError.invalidVideo` (or `VideoError` on iOS for undecodable
 video) if the file can't be used.

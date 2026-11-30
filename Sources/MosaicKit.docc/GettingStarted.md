@@ -355,7 +355,7 @@ config.outputDirectoryTemplate = "{root}/{density}/{date}_{time}"
 config.filenameTemplate = "{name}_{density}_{date}.{ext}"
 ```
 
-Available tokens for `MosaicConfiguration`: `{root}`, `{service}`, `{creator}`, `{hash}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{date}`, `{time}` (directory); `{name}`, `{ext}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`, `{service}`, `{creator}`, `{postID}`, `{date}` (filename).
+Available tokens for `MosaicConfiguration`: `{root}`, `{service}`, `{creator}`, `{hash}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{date}`, `{time}` (directory); `{name}`, `{ext}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`, `{service}`, `{creator}`, `{date}` (filename).
 
 Available tokens for `PreviewConfiguration`: `{root}`, `{duration}`, `{density}`, `{format}`, `{date}` (directory); `{name}`, `{ext}`, `{duration}`, `{density}`, `{format}`, `{audio}`, `{date}` (filename).
 
