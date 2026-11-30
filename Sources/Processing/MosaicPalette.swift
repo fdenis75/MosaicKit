@@ -13,6 +13,8 @@ enum MosaicPalette {
     private static let iterations = 10
     private static let mergeDistance: Float = 8      // ΔE in CIELAB
     private static let lightnessRange: ClosedRange<Float> = 15...90
+    /// Below this share of mid tones, a movie is its dark and light tones.
+    private static let minimumMidShare = 0.1
     private static let center = SIMD2<Float>(0.45, 0.55)
 
     // MARK: - Samples
@@ -43,8 +45,9 @@ enum MosaicPalette {
 
     // MARK: - Dominant colors
 
-    /// Five colors by largest share, used as found. Very dark and very light groups are left out
-    /// unless one covers more than half of the pixels. Fewer distinct colors are repeated.
+    /// Five colors by largest share, used as found. Very dark and very light tones are left out
+    /// unless the dark ones, or the light ones, together cover more than half of the pixels, or
+    /// there is hardly anything else. Fewer distinct colors are repeated.
     static func dominantColors(from pixels: [SIMD3<UInt8>]) -> [SIMD3<Float>] {
         guard !pixels.isEmpty else { return [] }
         let step = (pixels.count + maximumPixels - 1) / maximumPixels
@@ -54,10 +57,19 @@ enum MosaicPalette {
         }
 
         let groups = merged(clusters(points))
-        let kept = groups.filter {
-            lightnessRange.contains($0.color.x) || $0.count * 2 > points.count
+        // By tone, not by group: dark scenes often split into several groups.
+        func share(_ isTone: (Float) -> Bool) -> Double {
+            Double(groups.filter { isTone($0.color.x) }.reduce(0) { $0 + $1.count }) / Double(points.count)
         }
-        let ranked = (kept.isEmpty ? groups : kept).sorted { a, b in
+        let isDark = { (lightness: Float) in lightness < lightnessRange.lowerBound }
+        let isLight = { (lightness: Float) in lightness > lightnessRange.upperBound }
+        let keepAll = share(lightnessRange.contains) < minimumMidShare
+        let keepDark = share(isDark) > 0.5, keepLight = share(isLight) > 0.5
+        let kept = keepAll ? groups : groups.filter {
+            lightnessRange.contains($0.color.x)
+                || (keepDark && isDark($0.color.x)) || (keepLight && isLight($0.color.x))
+        }
+        let ranked = kept.sorted { a, b in
             if a.count != b.count { return a.count > b.count }
             return (a.color.x, a.color.y, a.color.z) < (b.color.x, b.color.y, b.color.z)
         }

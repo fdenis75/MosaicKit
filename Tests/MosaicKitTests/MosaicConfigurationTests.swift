@@ -271,6 +271,20 @@ struct MosaicConfigurationTests {
         #expect(decoded.overlay.header.fields.contains(.filePath))
     }
 
+    @Test("A templated name with a very deep full path keeps the file name and stays writable")
+    func templatedFullPathIsCapped() async {
+        let folders = Array(repeating: "Collection of films préférés", count: 12).joined(separator: "/")
+        let video = await makeVideoInput(filePath: "/Volumes/\(folders)/holiday.mp4")
+        var config = MosaicConfiguration(width: 2000)
+        config.fullPathInName = true
+        config.filenameTemplate = "{name}_{hash}.{ext}"
+
+        let name = config.generateFilename(originalFilename: "holiday", videoInput: video)
+
+        #expect(name.utf8.count <= 255)
+        #expect(name.hasSuffix("_holiday_\(config.configurationHash).\(config.format.fileExtension)"))
+    }
+
     private func makeVideoInput(filePath: String) async -> VideoInput {
         await VideoInput(url: URL(fileURLWithPath: filePath))
     }

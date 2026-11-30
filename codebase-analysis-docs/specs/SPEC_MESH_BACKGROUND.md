@@ -43,8 +43,9 @@ ffmpeg paths), downsampled to a few hundred pixels per frame.
 **Which colors.** The pooled pixels are grouped by similarity in a perceptual space (Lab or
 OKLab) with a fixed starting point, so results repeat. Each group has a color and a share.
 
-- A group darker than L\* 15 or lighter than L\* 90 is dropped, unless it covers more than half
-  of the sampled pixels.
+- Groups darker than L\* 15 or lighter than L\* 90 are dropped, unless the dark ones (or the
+  light ones) together cover more than half of the sampled pixels, or the tones in between cover
+  less than 10 % (then everything is kept).
 - The 5 groups with the largest share are kept. Gray is no longer excluded.
 - With fewer than 5 distinct colors, the ones found are repeated. No hue is invented. If every
   group was dropped, they are all kept.

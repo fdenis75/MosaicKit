@@ -44,6 +44,20 @@ struct MosaicPaletteTests {
         #expect(colors.contains { near($0, black) } && colors.contains { near($0, white) })
     }
 
+    @Test("Dark tones that dominate together are kept, however they cluster")
+    func splitDarkTonesKept() {
+        let night = SIMD3<UInt8>(30, 30, 30)
+        let colors = MosaicPalette.dominantColors(from: px(black, 40) + px(night, 30) + px(blue, 30))
+        #expect(colors.contains { near($0, black) } && colors.contains { near($0, night) })
+    }
+
+    @Test("A few mid tones do not turn a black and white movie into them")
+    func traceOfMidTonesDoesNotWin() {
+        let gray = SIMD3<UInt8>(128, 128, 128)
+        let colors = MosaicPalette.dominantColors(from: px(black, 49) + px(white, 49) + px(gray, 2))
+        #expect(colors.contains { near($0, black) } && colors.contains { near($0, white) })
+    }
+
     @Test("A single color is repeated; no pixels give no colors")
     func singleColorAndEmpty() {
         let colors = MosaicPalette.dominantColors(from: px(blue, 100))

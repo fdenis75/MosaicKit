@@ -579,8 +579,10 @@ public struct MosaicConfiguration: Codable, Sendable {
             let pathComponents = fullPath.components(separatedBy: "/").filter { !$0.isEmpty }
             let sanitizedPath = pathComponents.map { Self.sanitizeForFilePath($0) }.joined(separator: "_")
             filename = "_\(sanitizedPath)_\(sanitizedName)"
-        } else
-        {
+            // Keep room for the rest of the template within the 255-byte file name limit. The
+            // front of the path goes first, so the video's own name stays.
+            while filename.utf8.count > 200 { filename.removeFirst() }
+        } else {
             filename = sanitizedName
         }
         

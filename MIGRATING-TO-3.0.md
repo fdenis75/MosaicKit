@@ -14,7 +14,7 @@
 ## `{name}` follows `fullPathInName`
 
 With `fullPathInName` set, `{name}` in a mosaic `filenameTemplate` is `_<folders>_<name>`, not the
-bare name.
+bare name. A very long value is trimmed from the front to 200 bytes.
 
 ## The movie-color background looks different
 
