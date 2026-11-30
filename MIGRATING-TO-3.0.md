@@ -16,6 +16,15 @@
 With `fullPathInName` set, `{name}` in a mosaic `filenameTemplate` is `_<folders>_<name>`, not the
 bare name.
 
+## The movie-color background looks different
+
+- It is a mesh gradient of five dominant colors from 25 % to 75 % of the video, not a blurred
+  gradient from the first frames.
+- Header text is white or black to suit it. Set `overlay.header.textColor` to keep a fixed color.
+- Output names don't change, so existing mosaics are kept until regenerated with `overwrite`.
+- MosaicKit no longer depends on `DominantColors`. An app that used it through MosaicKit must
+  declare it.
+
 ## Movie colors are on by default
 
 `MosaicConfiguration()` and `MosaicConfiguration(density:)` used to give a solid gray background.

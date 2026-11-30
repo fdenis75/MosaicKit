@@ -27,6 +27,10 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
   `MosaicConfiguration(density:)` used to give a solid gray background. Pass `useMovieColorsForBg = false` to keep it.
 - **The movie-color background no longer fades to transparent at its edges.** A video with a single
   dominant color no longer gets a fully transparent background.
+- **Behavior change: the movie-color background is a mesh gradient** of five dominant colors taken from the
+  middle of the video (25 % to 75 %), used as found; very dark and very light tones only when they dominate.
+  Header text turns white or black to match unless `overlay.header.textColor` is set. Existing mosaics change
+  only when regenerated with `overwrite`. The `DominantColors` dependency is gone.
 - **Breaking: `postID` is removed** from `VideoInput` and `VideoSource`, with the `{postID}` filename token.
   Default filenames no longer start with it. See [`MIGRATING-TO-3.0.md`](MIGRATING-TO-3.0.md).
 - **Behavior change: `fullPathInName` also applies to the `{name}` token** of a mosaic `filenameTemplate`.
@@ -1293,7 +1297,6 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 - Uses Metal for GPU-accelerated processing
 - VideoToolbox for hardware-accelerated frame extraction
 - [swift-log](https://github.com/apple/swift-log) for structured logging
-- [DominantColors](https://github.com/DenDmitriev/DominantColors) for color analysis
 
 ## Support
 

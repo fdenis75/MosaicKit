@@ -9,7 +9,7 @@ graph TD
   F -- yes --> G[extractFramesForGif -> AnimatedGifGenerator.save]
   F -- no --> H[createMetadataHeader optional]
   H --> I[ThumbnailProcessor.processedFramesStream<br/>labels + Color DNA sampling]
-  I --> J[MetalImageProcessor.generateMosaicStream<br/>DominantColors bg + Metal kernels]
+  I --> J[MetalImageProcessor.generateMosaicStream<br/>Metal kernels, mesh background]
   J --> K[OverlayProcessor.applyColorDNA / applyWatermark]
   K --> L[saveMosaic via OutputTransaction]
   L --> M{gifMode == .withMosaic?}

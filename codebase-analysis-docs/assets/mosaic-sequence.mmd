@@ -17,8 +17,8 @@ sequenceDiagram
   Thumb->>AV: images(for: times) (batched)
   AV-->>Thumb: CGImage frames
   Thumb-->>GPU: (index, labeled image) via AsyncThrowingStream
-  GPU->>GPU: sample 5 → DominantColors gradient bg
-  GPU->>GPU: 20-frame command buffers → barrier → readback
+  GPU->>GPU: 20-frame command buffers → barrier
+  GPU->>GPU: mesh from middle-tile colors, composited under the tiles → readback
   GPU-->>Gen: CGImage mosaic
   Gen->>Gen: Color DNA + watermark (CPU)
   Gen->>FS: encode to staging → commit (rename)
