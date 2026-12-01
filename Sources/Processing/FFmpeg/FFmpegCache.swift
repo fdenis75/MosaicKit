@@ -93,6 +93,12 @@ enum FFmpegCache {
         objc_setAssociatedObject(owner, Unmanaged.passUnretained(lease).toOpaque(), lease, .OBJC_ASSOCIATION_RETAIN)
     }
 
+    /// Keeps `source`, and the leases it holds, alive as long as `owner`. For a composition or
+    /// player item built from `source`: it reads the same files by URL without retaining it.
+    static func keep(_ source: AnyObject, aliveWith owner: AnyObject) {
+        objc_setAssociatedObject(owner, Unmanaged.passUnretained(source).toOpaque(), source, .OBJC_ASSOCIATION_RETAIN)
+    }
+
     static func isHeld(_ file: URL) -> Bool {
         let key = stateKey(file)
         return state.withLock { $0.held[key] != nil }
