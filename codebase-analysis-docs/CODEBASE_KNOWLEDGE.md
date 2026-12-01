@@ -384,8 +384,8 @@ is in `codebase-analysis-docs/assets/mosaic-pipeline.mmd`.)
 - **F10 wraps F3/F8.** F11 (`GenerationJobController`) was removed in 2.0. The larger
   service/plan/batch-handle API in `spec.md` is not implemented.
 - **F12 drives incremental processing.** The skip-if-exists early return depends on the resolved
-  path being deterministic. For mosaics it is. For previews in the default naming mode it is not
-  (see §1.10 item 3).
+  path being deterministic. For mosaics and previews it is not in the default naming mode since 2.0.5/2.0.6
+  (the name holds the batch timestamp); a `filenameTemplate` restores it (see §1.10 item 3).
 
 **Combined value:** an app can scan a library (F1) and batch-generate (F10) a browsable,
 annotated contact sheet (F3–F5) for each video, plus a playable teaser (F8/F9) or an animated
@@ -472,8 +472,8 @@ register:
    false` and no `filenameTemplate`, `PreviewConfiguration.generateFilename` embeds a
    run-time timestamp (`yyyy-MM-dd_HH-mm-ss`). As a result, `overwrite == false` never finds an
    existing file, and each run writes a new preview. *(Fixed in F-3, I-12: the default name no
-   longer has the timestamp; it is an opt-in `{time}` token.)*
-   [[F:Sources/Models/PreviewConfiguration.swift#510-554#2cd6095e]]
+   longer has the timestamp; it is an opt-in `{time}` token. Reversed on purpose in 2.0.6: the default name is `<name>_preview_<timestamp>` like mosaics.)*
+   [[F:Sources/Models/PreviewConfiguration.swift#521-550#fffdf189]]
 4. **Preview max-resolution default mismatch.** `_exportMaxResolutionRaw` defaults to `"1080p"`
    (the declaration, the decoder fallback, and the `init(…maxResolution:)` fallback all agree).
    Comments in two initializers say "defaults to 4K", and the README says 4K. *(Fixed in S-5:
@@ -704,20 +704,20 @@ Full sequence including the coordinator retry: `codebase-analysis-docs/assets/pr
 #### Stage-by-stage table
 
 The body is `PreviewGenerationLogic.generate`
-[[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#261-401#d32baf75]].
+[[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#262-402#4e8510db]].
 
 | # | Stage | Code | Key facts |
 |---|---|---|---|
-| 0 | Validate + skip | `PreviewVideoGenerator.generate` | `PreviewConfiguration.validate()`. Skip-if-exists only works with deterministic filenames (see §1.10 item 3). |
+| 0 | Validate + skip | `PreviewVideoGenerator.generate` | `PreviewConfiguration.validate()`. Skip-if-exists only works with deterministic filenames, i.e. a `filenameTemplate` since 2.0.6 (see §1.10 item 3). |
 | 1 | Keep-alive | `ProcessInfo.beginActivity([.userInitiated, .idleSystemSleepDisabled, .automaticTerminationDisabled])` | **macOS only**. Held for the whole generation. |
 | 2 | Asset + validation | `validateVideo` | `SourceRouter.prepare` first: an `.ffmpeg`-route source has its extracts encoded and joined before composing (§F8). `AVURLAsset` with precise timing. Requires ≥ 1 video track and `duration ≥ extractDuration × extractCount`, otherwise throws `PreviewError.insufficientVideoDuration`. |
 | 3 | Parameters | `PreviewConfiguration.extractCount(forVideoDuration:)` / `calculateExtractParameters` | `count = base(density) + k·ln(duration)`, with k = 8 if duration > 30 min, else 4. Base counts: XXL 4, XL 8, L 12, **M 16**, S 24, XS 32, XXS 48; custom = 16 × factor. `extractDuration = targetDuration / count`. If `minimumExtractDuration` is set and not met, playback speeds up (capped by `maximumPlaybackSpeed`). |
 | 4 | Timestamps | `calculateExtractTimestamps` | Same 20/60/20 weighting over 5–95 % as mosaics. Starts are clamped so each extract fits. Near-duplicates (< 10 ms apart) are removed, so the actual count can be **lower** than planned. |
 | 5 | ffmpeg preflight | `FFmpegEncoder.validate(binaryPath:)` | Resolves symlinks, then checks the file exists and is executable. Runs **before** composition. |
-| 6 | Compose | `composeVideoSegments` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#694-862#d32baf75]] | One composition video track (source `preferredTransform` copied) plus an optional audio track. For each segment: insert video, then audio, then `composition.scaleTimeRange` if speed ≠ 1. Segments are validated. Audio mix uses `.timeDomain` pitch correction only when speed ≠ 1. Overlay cues (first ≤ 1 s of each extract) are collected. |
-| 7 | Video composition | `buildVideoComposition` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#864-951#d32baf75]] | Target size = the preset's forced size (native) or the ffmpeg `maxResolution`; otherwise the `exportMaxResolution` cap, swapped for portrait. Only downscales. Returns **`nil`** when no scaling and no overlays are needed, so no render pass happens. Always uses the legacy `AVMutableVideoComposition` path on purpose (the code comment explains that the new Configuration API drops the scale transform). |
-| 8a | Export `.native` | `exportWithNativeSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1434-1548#d32baf75]] — **`@MainActor`** | `AVAssetExportSession(preset: effectiveExportPreset)`, `allowsParallelizedExport` (macOS), `shouldOptimizeForNetworkUse`. Progress comes from `states(updateInterval: 5)`. The export itself runs in `Task.detached(priority: .userInitiated)`. |
-| 8b | Export `.sjs` | `exportWithSJSSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1206-1384#d32baf75]] | `SJSAssetExportSession.ExportSession`. The codec comes from the `SjSExportPreset` or, when it is `nil`, from `PreviewQualityTier(quality:)` (`videoSettings(for:presetname:renderSize:)`); the audio bitrate is a fixed 128 kbps. The render size is capped by `exportMaxResolution`. Runs as a **stored** detached task so it can be cancelled (SJS has no `cancelExport`). |
+| 6 | Compose | `composeVideoSegments` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#695-863#4e8510db]] | One composition video track (source `preferredTransform` copied) plus an optional audio track. For each segment: insert video, then audio, then `composition.scaleTimeRange` if speed ≠ 1. Segments are validated. Audio mix uses `.timeDomain` pitch correction only when speed ≠ 1. Overlay cues (first ≤ 1 s of each extract) are collected. |
+| 7 | Video composition | `buildVideoComposition` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#865-952#4e8510db]] | Target size = the preset's forced size (native) or the ffmpeg `maxResolution`; otherwise the `exportMaxResolution` cap, swapped for portrait. Only downscales. Returns **`nil`** when no scaling and no overlays are needed, so no render pass happens. Always uses the legacy `AVMutableVideoComposition` path on purpose (the code comment explains that the new Configuration API drops the scale transform). |
+| 8a | Export `.native` | `exportWithNativeSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1435-1549#4e8510db]] — **`@MainActor`** | `AVAssetExportSession(preset: effectiveExportPreset)`, `allowsParallelizedExport` (macOS), `shouldOptimizeForNetworkUse`. Progress comes from `states(updateInterval: 5)`. The export itself runs in `Task.detached(priority: .userInitiated)`. |
+| 8b | Export `.sjs` | `exportWithSJSSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1207-1385#4e8510db]] | `SJSAssetExportSession.ExportSession`. The codec comes from the `SjSExportPreset` or, when it is `nil`, from `PreviewQualityTier(quality:)` (`videoSettings(for:presetname:renderSize:)`); the audio bitrate is a fixed 128 kbps. The render size is capped by `exportMaxResolution`. Runs as a **stored** detached task so it can be cancelled (SJS has no `cancelExport`). |
 | 8c | Export `.ffmpeg` | `FFmpegEncoder.encode` (`@MainActor`) → `exportPassthrough` → `runFFmpeg` | Temp dir: `ffmpegTempFolder`, or `$TMPDIR/MosaicKitFFmpeg/<UUID>/` (auto-deleted). Requires **≥ 500 MB** free on the temp volume. Stage 1 exports a `.mov` (Passthrough preset, or **HighestQuality when an audio mix exists**; the `videoComposition` is intentionally not applied). Stage 2 runs `Process` with the arguments from `FFmpegEncodingOptions.buildArguments` (no shell). Progress is parsed from `time=` in stderr; the last 8 KB of stderr is kept for errors. |
 | 9 | Commit | `OutputTransaction` (all three exporters) | Staging file sits next to the final file (same volume, so the rename is atomic). |
 
@@ -768,7 +768,7 @@ It returns an `AVPlayerItem` with `videoComposition` and `audioMix` attached.
 | Task priority | single: `.userInitiated`; batch child: `.medium` | batch file: `.medium`; batch composition: `.utility`; single: inherits |
 | Tracking key | **attempt UUID** plus `attemptSources` (since S-3, I-15). The public `activeTasks` is a read-only view keyed by video ID | **attempt UUID** plus `taskSources` (safe) |
 | Batch cancel | `batchEpoch += 1`. The loop checks it before each dequeue and after each result; children re-check before starting. | Same |
-| Retry | none | `executeWithBackgroundRetry`: up to **3 attempts**, 1 s sleep, only for `exportStalled` or `AVFoundationErrorDomain −11847` (operation interrupted) [[F:Sources/Processing/Preview/PreviewGeneratorCoordinator.swift#413-467#ca1db660]] |
+| Retry | none | `executeWithBackgroundRetry`: up to **3 attempts**, 1 s sleep, only for `exportStalled` or `AVFoundationErrorDomain −11847` (operation interrupted) [[F:Sources/Processing/Preview/PreviewGeneratorCoordinator.swift#414-468#c7cbeb1e]] |
 | Foreground gate | none | `AppLifecycleMonitor.waitUntilForeground()` before each attempt. It is **compiled only for non-macOS** (`#if !os(macOS)`) and only when `enableAppLifecycleMonitor`. |
 | File-URL batch | `generateMosaicsForFiles` builds `VideoInput(url:)` lazily inside each child (a non-throwing init; metadata may be missing) | — |
 
@@ -1566,7 +1566,7 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
     They are **file export only**: they are not applied in compositions, and `.ffmpeg` rejects
     them at validation. (The deprecated wording "burned in via Core Animation" applies to
     native/SJS.)
-  - Since F-3 (I-12) the default filename is deterministic: it has no run timestamp, so
+  - **Superseded in 2.0.6:** the default name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>`, the same pattern as mosaics (batch timestamp from the internal `PreviewConfiguration.runDate`); skip-if-exists then needs a `filenameTemplate`. Before that, since F-3 (I-12) the default filename was deterministic: it has no run timestamp, so
     skip-if-exists matches a previous run. A timestamp is available only through the opt-in
     `{time}` token (`HH-mm-ss`) of `filenameTemplate`; `generateFilename(for:referenceDate:)`
     takes the date used by `{date}`/`{time}`. A template with `{time}` never matches an
@@ -1730,7 +1730,7 @@ kept so references stay valid.
 - **Preview path resolution** (`PreviewConfiguration`, @L502–700):
   - Directory = `outputDirectory` ?? the video's folder (optionally templated with `{root}`
     `{duration}` `{density}` `{format}` `{exportMode}` `{date}`).
-  - Default filename: `_preview_<name>_<dur>_<density>_<fmt>_<audio|noaudio>_<exportLabel>_<res>[_<timing>]_<yyyy-MM-dd_HH-mm-ss>_.<ext>`.
+  - Default filename (2.0.6: `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>`; the rest of this bullet describes the earlier name): `_preview_<name>_<dur>_<density>_<fmt>_<audio|noaudio>_<exportLabel>_<res>[_<timing>]_<yyyy-MM-dd_HH-mm-ss>_.<ext>`.
     With `fullPathInName` there is no run timestamp. Since F-3 (I-11) the `{aspectRatio}` token
     renders with a dash (`16-9`), like `configurationHash`.
   - Sanitizing replaces *every* non-alphanumeric character with `_`.
@@ -2007,7 +2007,7 @@ robustness, performance, or cosmetic.
 | I-9 | F4 | **`.auto` fails on iPhone.** It mixes points and pixels; the count is 0, the layout is empty, and it throws "Empty mosaic layout". | **Fixed (F-7)**: `calculateAutoLayout(…screenSize:scale:)` and `calculateMaxThumbnails` work in pixels, each axis has at least one cell, and the automatic count is at least 4. **Tests:** `LayoutProcessorTests` (iPhone-sized, tiny and desktop screens). *Superseded in 2.0.1 (I-41): `calculateMaxThumbnails` is gone and only the screen's shape is used; since 2.0.4 `.auto` works in screen pixels again (I-50)* | Low–Medium | `calculateMaxThumbnails`: 390 pt / (160·3) → 0 columns | Use pixels consistently (points × scale), or points consistently. Floor the count at 4. |
 | I-10 | F5 | **`MetadataField.colorPalette` never renders.** | **Fixed (F-8d)**: `makeMetadataHeader` samples `swatchCount` evenly spaced frames when the header has a `.colorPalette` field and passes their average colors to `createMetadataHeader`. The swatches are frame averages, not clustered dominant colors: reusing the background's dominant colors would have meant building the header after the frames stream. **Tests:** `ColorPaletteSwatchTests` (the generator's header differs from a palette-less one; sabotage-checked). ⚡ A/B/A benchmark: no regression (plan §8.1). | Low | The generator never passes `swatchColors` to `createMetadataHeader` | Compute swatches from the dominant colors (already computed for the background) and pass them in. This requires generating the header **after** the first frames. |
 | I-11 | F12 | **The `{aspectRatio}` template token inserts `:`** into paths. | **Fixed (F-3)**: both token maps (`generateOutputDirectory`/`animatedOutputURL` and the filename template) render `16-9`. **Test:** `MosaicConfigurationTests` "{aspectRatio} renders with a dash…", and the pinned `3840_S_9-16_classic` path | Low–Medium | `layout.aspectRatio.rawValue` ("16:9") was used verbatim; `configurationHash` already replaced `:` with `-` | Used the hash-style `16-9` in templates (D5). This moves outputs for users of the token and the animation names derived from the mosaic name. |
-| I-12 | F8 | **Preview skip-if-exists never matches** with default naming (run timestamp in the filename). | **Fixed (F-3)**: the default name no longer has the run timestamp; `{time}` is an opt-in `filenameTemplate` token. **Tests:** `PreviewConfigurationTests` (deterministic name, `{time}` token) and `PreviewSkipExistingTests` (existing file returned, nothing exported) | Medium | `PreviewConfiguration.generateFilename` | Dropped the run timestamp from the default name (D2). This is a naming change (rule 4): existing default-named previews are regenerated once. |
+| I-12 | F8 | **Preview skip-if-exists never matches** with default naming (run timestamp in the filename). | **Fixed (F-3), reversed by choice in 2.0.6** (default previews are named `<name>_preview_<timestamp>` like mosaics; use a `filenameTemplate` to skip existing files): the default name no longer had the run timestamp; `{time}` is an opt-in `filenameTemplate` token. **Tests:** `PreviewConfigurationTests` (deterministic name, `{time}` token) and `PreviewSkipExistingTests` (existing file returned, nothing exported) | Medium | `PreviewConfiguration.generateFilename` | Dropped the run timestamp from the default name (D2). This is a naming change (rule 4): existing default-named previews are regenerated once. |
 | I-13 | F8 | Default `exportMaxResolution` is **1080p**; the README (1.6.2) and code comments say 4K. | **Fixed (S-5)**: one `defaultExportMaxResolutionRaw` constant (property default, macOS 26 init, decoder); the stale "4K" comment is gone and the README 1.6.2 note carries a correction | Low | `PreviewConfiguration.defaultExportMaxResolutionRaw` | Decision D3 (keep 1080p). **Test:** `ConfigurationInitializerTests` checks the 1080p default. |
 | I-14 | F11 | **A `GenerationJobController` job cancelled before it runs is stuck in `.cancelling`** and cannot be retried. Records never freed; no tests. | **Closed: removed in 2.0** with the job types (won't fix; deprecated in S-6). | Low–Medium | `GenerationJobs.swift` (deleted) | Decision D1. |
 | I-15 | F10 | **Mosaic coordinator keys state by `video.id`.** Concurrent jobs on the same input clobber each other's cancellation and progress. | **Fixed (S-3)**: tasks, handlers and sources keyed per attempt; `activeTasks` is a read-only view by video ID. **Test:** `BatchRunnerTests` "Cancelling a video cancels every concurrent attempt on it" | Low | `attemptTasks[attemptID]`, `attemptSources`, `progressHandlers[attemptID]` | The generator's own `setProgressHandler(for:)` is still keyed by video; two concurrent attempts on one video can swap per-stage progress handlers there (cancellation is unaffected). |
@@ -2713,8 +2713,8 @@ for total in RemoteReadLedger.shared.fileTotals {   // per file
 | Mosaic | `<outputdirectory or video folder>/<configurationHash>/<name>_mosaic_<yyyy-MM-dd_HH-mm-ss>.<ext>` (📁 2.0.5: the timestamp is the batch start, set once by the coordinator through the internal `MosaicConfiguration.runDate`; `.auto` hash is `<density>_auto-<W>x<H>[@<scale>x]`) (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_5120_M_16-9_custom.heic`; `.auto`: `5120_M_16-9_auto-5120x2880` (I-50) |
 | Mosaic (`createOutputSubdirectory = false`) | `<root>/<name>_mosaic_<timestamp>.<ext>` | `…/holiday_mosaic_2026-12-02_09-30-00.heic` |
 | Animation | same directory: `"<gifSize> -<mosaic base name>.<gif|heics|webp>"` | `…/small -holiday_mosaic_2026-12-02_09-30-00.webp` |
-| Preview | `<outputDirectory or video folder>/_preview_<name>_<dur>_<density>_<fmt>_<audio>_<export>_<res>[_<timing>].<ext>` (no run timestamp since F-3; `{time}` is an opt-in template token) | `…/_preview_holiday_1m_M_mp4_audio_HEVC_High_nat_1080p.mp4` |
-| Preview (`fullPathInName`) | `<dir>/<sanitized path>_<name>_preview_<config>.<ext>` (no run timestamp, so skip-if-exists works; the default name is deterministic too since F-3) | |
+| Preview | `<outputDirectory or video folder>/<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>` (📁 2.0.6; one timestamp per batch) | `…/holiday_preview_2026-12-02_09-30-00.mp4` |
+| Preview (`fullPathInName`) | `<dir>/<sanitized path>_<name>_preview_<timestamp>.<ext>` | |
 | Staging (transient) | `<final dir>/.mosaickit-<UUID>.<ext>` | |
 | ffmpeg intermediate (transient) | `<ffmpegTempFolder or $TMPDIR/MosaicKitFFmpeg/<UUID>>/<UUID>_passthrough.mov` | |
 
@@ -2842,8 +2842,8 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 911 | 0ecb3c0f | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
 | 3 | P0 | `Sources/Processing/MosaicGeneratorProtocol.swift` | code | 46 | 8b3cc16e | Actor protocol |
 | 4 | P0 | `Sources/Processing/MosaicGeneratorCoordinator.swift` | code | 732 | 756fdc6d | Batch actor (per-attempt tracking, `runBatch`), progress/result/status types, factory funcs at the end |
-| 5 | P0 | `Sources/Processing/Preview/PreviewVideoGenerator.swift` | code | 1548 | d32baf75 | Preview actor + `PreviewGenerationLogic` (compose, export paths) |
-| 6 | P0 | `Sources/Processing/Preview/PreviewGeneratorCoordinator.swift` | code | 480 | ca1db660 | Preview batch (`runBatch`), concurrency cap 2, retry |
+| 5 | P0 | `Sources/Processing/Preview/PreviewVideoGenerator.swift` | code | 1549 | 4e8510db | Preview actor + `PreviewGenerationLogic` (compose, export paths) |
+| 6 | P0 | `Sources/Processing/Preview/PreviewGeneratorCoordinator.swift` | code | 480 | c7cbeb1e | Preview batch (`runBatch`), concurrency cap 2, retry |
 | 7 | P0 | `Sources/Models/MosaicConfiguration.swift` | model | 762 | 0ea5d87e | Config + path templating + format enums |
 | 8 | P0 | `Sources/Models/PreviewConfiguration.swift` | model | 817 | ee2900f9 | Config + extract math + path templating |
 | 9 | P1 | `Sources/Processing/ThumbnailProcessor.swift` | code | 1573 | 9f9efa33 | Frame stream, GIF frames, header |

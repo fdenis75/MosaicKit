@@ -155,6 +155,7 @@ public actor PreviewGeneratorCoordinator {
         config: PreviewConfiguration,
         progressHandler: (@Sendable (PreviewGenerationProgress) -> Void)? = nil
     ) async throws -> [PreviewGenerationResult] {
+        let config = config.withRunDate()  // one default-name timestamp per batch
         logger.info("Starting batch preview generation for \(videos.count) videos")
         let epoch = batchEpoch
         return try await runBatch(videos, kind: "generation", epoch: epoch, priority: .medium,

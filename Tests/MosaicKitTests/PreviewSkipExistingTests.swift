@@ -30,6 +30,7 @@ struct PreviewSkipExistingTests {
             enableExportRetry: false
         )
         config.overwrite = false
+        config.runDate = Date()  // the name asked for here and the one generate() derives must match
 
         let existing = outputDir.appendingPathComponent(config.generateFilename(for: video))
         let marker = Data("existing preview".utf8)

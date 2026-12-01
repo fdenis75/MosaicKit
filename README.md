@@ -21,6 +21,10 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+- **Default preview file name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>`**, as for mosaics, with one timestamp per
+  batch. `overwrite == false` no longer skips an earlier preview unless a `filenameTemplate` gives a stable name.
+  See [MIGRATING-TO-2.0.6.md](MIGRATING-TO-2.0.6.md).
+
 ## New in 2.0.5
 
 Upgrading? Read [MIGRATING-TO-2.0.5.md](MIGRATING-TO-2.0.5.md): default width, default file names, `.auto` names.

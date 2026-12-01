@@ -168,6 +168,17 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     /// pipeline to pass the preference through without requiring an `#available` context.
     var exportMaxResolutionRaw: String? { _exportMaxResolutionRaw }
 
+    /// The batch's start time: gives every file of a batch the same default-name timestamp. Set
+    /// once by the generator or coordinator; not persisted. `nil`: each generation uses its own start.
+    internal var runDate: Date?
+
+    /// A copy with ``runDate`` set to now, unless a batch already set it.
+    internal func withRunDate() -> PreviewConfiguration {
+        var copy = self
+        copy.runDate = runDate ?? Date()
+        return copy
+    }
+
     /// Maximum output resolution for the export. Defaults to 1080p.
     ///
     /// Only effective on macOS 26+ / iOS 26+. The underlying downscaling relies on
@@ -499,15 +510,16 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
 
     /// Generate filename for the preview video
     ///
-    /// The default name is deterministic: the same configuration and input always give the
-    /// same name, so `overwrite == false` can skip work that already exists. A run timestamp
-    /// is available only through the opt-in `{time}` token of `filenameTemplate`.
+    /// The default name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>` (2.0.6, as for mosaics):
+    /// all files of one batch share the timestamp. Because the name holds the time, `overwrite == false`
+    /// no longer finds an earlier preview unless `filenameTemplate` gives a stable name.
     /// - Parameters:
     ///   - videoInput: The source video
     ///   - referenceDate: The date/time used to resolve `{date}`/`{time}` in `filenameTemplate`.
-    ///     Defaults to `Date()`.
+    ///     `nil` uses `runDate`, else now.
     /// - Returns: Filename string
-    public func generateFilename(for videoInput: VideoInput, referenceDate: Date = Date()) -> String {
+    public func generateFilename(for videoInput: VideoInput, referenceDate: Date? = nil) -> String {
+        let referenceDate = referenceDate ?? runDate ?? Date()
         let originalFilename = videoInput.outputBaseName.replacingNonAlphanumerics(with: "_")
 
         if let template = filenameTemplate {
@@ -519,40 +531,24 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
             )
         }
 
-        let durationLabel = formatDuration(targetDuration)
-        let audioLabel = includeAudio ? "audio" : "noaudio"
-        let exportLabel: String
-        let resolution = _exportMaxResolutionRaw ?? "auto"
-        switch exportMode {
-        case .native:
-            let preset = (exportPresetName?.fileString ?? effectiveExportPreset)
-            exportLabel = "\(preset)_nat"
-        case .sjs:
-            let codec = sJSExportPresetName?.displayString ?? "default"
-            exportLabel = "\(codec)_sjs"
-        case .ffmpeg:
-            let options = ffmpegEncodingOptions ?? FFmpegEncodingOptions.from(quality: compressionQuality, format: format)
-            var ffmpegParts = [options.videoCodec.tag]
-            if let crf = options.crf {
-                ffmpegParts.append("crf\(crf)")
-            } else if let videoBitrate = options.videoBitrate {
-                ffmpegParts.append("br\(videoBitrate)")
-            }
-            ffmpegParts.append(options.speedPreset.rawValue)
-            exportLabel = "\(ffmpegParts.joined(separator: "_"))_ffmpeg"
-        }
-        let timingLabel = extractTimingFilenameComponent.map { "_\($0)" } ?? ""
-        let configHash = "\(durationLabel)_\(density.name)_\(format.rawValue)_\(audioLabel)_\(exportLabel)_\(resolution)\(timingLabel)"
+        let timestamp = Self.timestampString(referenceDate)
         if fullPathInName {
             // Use full path in filename
             let sanitizedPath = videoInput.url.deletingLastPathComponent().path.replacingNonAlphanumerics(with: "_")
-            return "\(sanitizedPath)_\(originalFilename)_preview_\(configHash).\(format.fileExtension)"
+            return "\(sanitizedPath)_\(originalFilename)_preview_\(timestamp).\(format.fileExtension)"
         } else {
-            return "_preview_\(originalFilename)_\(configHash).\(format.fileExtension)"
+            return "\(originalFilename)_preview_\(timestamp).\(format.fileExtension)"
         }
-      
     }
-    
+
+    /// `date` formatted as `yyyy-MM-dd_HH-mm-ss`, the same suffix as the default mosaic name.
+    private static func timestampString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+        return formatter.string(from: date)
+    }
+
     // MARK: - Template Resolution
 
     /// Resolve `outputDirectoryTemplate` against the available token set.
