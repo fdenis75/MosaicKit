@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import MosaicKit
 
@@ -58,5 +59,69 @@ struct AutoLayoutTests {
     func fallback() {
         let screen = AutoScreen.fallback(width: 1920, aspectRatio: .widescreen)
         #expect(screen == AutoScreen(pixelWidth: 1920, pixelHeight: 1080, scale: 1))
+    }
+
+    // MARK: - Generator, header and file name
+
+    private func config(_ screen: AutoScreen, directory: URL? = nil) -> MosaicConfiguration {
+        var config = MosaicConfiguration(width: 1000, density: .xxl, format: .jpeg,
+                                         layout: LayoutConfiguration(layoutType: .auto))
+        config.pinnedScreen = screen
+        config.outputdirectory = directory
+        config.overwrite = false
+        return config
+    }
+
+    private func testVideo() async throws -> VideoInput {
+        let url = try #require(Bundle.module.url(forResource: "test_video", withExtension: "mp4"))
+        return try await VideoInput(from: url)
+    }
+
+    @Test("The file name carries the screen size")
+    func token() {
+        #expect(config(Self.fullHD).configurationHash.hasSuffix("_auto-1920x1080"))
+        #expect(config(Self.fiveK).configurationHash.hasSuffix("_auto-5120x2880"))
+    }
+
+    @Test("The mosaic is exactly the screen's size, header and ColorDNA strip included",
+          arguments: [fullHD, phone, notebook],
+          [(true, false, 24.0), (false, false, 24.0), (true, true, 80.0)])
+    func outputIsScreenSized(screen: AutoScreen, overlays: (header: Bool, strip: Bool, height: Double)) async throws {
+        var config = config(screen)
+        config.includeMetadata = overlays.header
+        config.overlay.colorDNA.show = overlays.strip
+        config.overlay.colorDNA.height = overlays.height
+        let image = try await MetalMosaicGenerator().generateMosaicImage(for: testVideo(), config: config)
+        #expect(image.width == screen.pixelWidth)
+        #expect(image.height == screen.pixelHeight)
+    }
+
+    @Test("A second run without overwrite reuses the file", arguments: [fullHD, phone, notebook])
+    func secondRunReusesTheFile(screen: AutoScreen) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let config = config(screen, directory: directory)
+        let video = try await testVideo()
+        let generator = try MetalMosaicGenerator()
+        let first = try await generator.generate(for: video, config: config)
+        let written = try FileManager.default.attributesOfItem(atPath: first.path)[.modificationDate] as? Date
+        let second = try await generator.generate(for: video, config: config)
+        #expect(first == second)
+        #expect(first.lastPathComponent.contains("auto-\(screen.pixelWidth)x\(screen.pixelHeight)"))
+        #expect(try FileManager.default.attributesOfItem(atPath: second.path)[.modificationDate] as? Date == written)
+    }
+
+    @Test("forIphone keeps the iPhone layout")
+    func forIphoneKeepsThePhoneLayout() async throws {
+        let image = try await MetalMosaicGenerator().generateMosaicImage(
+            for: testVideo(), config: config(Self.fullHD), forIphone: true)
+        #expect(image.width == 1200)
+    }
+
+    @Test("Auto samples uniformly, except as an iPhone mosaic")
+    func sampling() {
+        let config = config(Self.fullHD)
+        #expect(MetalMosaicGenerator.samplingPolicy(for: config) == .uniform)
+        #expect(MetalMosaicGenerator.samplingPolicy(for: config, forIphone: true) == .weighted)
     }
 }

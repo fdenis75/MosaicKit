@@ -604,7 +604,9 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
         let memoryGB = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
         // Half the cores, to avoid oversubscription; per-job memory estimate in GB.
         let cpuBasedLimit = max(2, processorCount / 2)
-        let memoryPerTask = Double(config.width) * config.density.factor / 2000.0
+        // `.auto` ignores `config.width`: the screen is the canvas.
+        let width = config.layout.layoutType == .auto ? config.autoScreen.pixelWidth : config.width
+        let memoryPerTask = Double(width) * config.density.factor / 2000.0
         let memoryBasedLimit = max(2, Int(memoryGB / memoryPerTask))
         let limit = min(memoryBasedLimit, cpuBasedLimit)
         logger.debug("⚙️ Using dynamic concurrency limit of \(limit) (CPU cores: \(processorCount), Memory: \(Int(memoryGB))GB)")
