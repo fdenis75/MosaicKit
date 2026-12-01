@@ -12,7 +12,7 @@ MosaicKit provides six layout algorithms, each optimized for different use cases
 |-----------|----------|-----------------|
 | **Custom** | Most videos | Three-zone layout, centered large thumbnails |
 | **Classic** | Traditional grid | Uniform spacing, consistent sizing |
-| **Auto** | Screen-aware | Adapts to display dimensions |
+| **Auto** | Full screen | Fills the screen with readable frames |
 | **Dynamic** (deprecated) | — | Laid out as Custom; removed in 2.0 |
 | **iPhone** | Mobile viewing | Vertical scrolling, fixed width |
 | **Fixed Grid** | A chosen number of frames | Exactly rows × columns, four fit modes |
@@ -118,15 +118,21 @@ let config = MosaicConfiguration(
 
 ### Description
 
-The classic grid in the shape of the largest screen. The width, density and duration are the
-configured ones; only the canvas shape comes from the screen. Without a screen (a daemon, for
-example) the configured aspect ratio is used.
+A letterboxed grid the exact pixel size of the largest screen (the one with the most pixels), header
+and ColorDNA strip included. It has as many columns and rows as fit while each frame stays at least
+`200 / √density.factor` points wide, so a denser setting gives smaller and more numerous frames.
+Frames keep the video's shape and are spread uniformly in time. A video without enough distinct frames
+gets larger frames.
+
+`width` and the aspect ratio are ignored. Without a screen (a daemon, for example), the canvas is the
+configured width in the configured aspect ratio, at scale 1. File names carry the canvas size:
+`auto-5120x2880`.
 
 ### Configuration
 
 ```swift
 let config = MosaicConfiguration(
-    width: 4000,
+    density: .m,
     layout: LayoutConfiguration(layoutType: .auto)
 )
 ```

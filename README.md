@@ -21,6 +21,14 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+Upgrading? Read [MIGRATING-TO-2.0.4.md](MIGRATING-TO-2.0.4.md): `.auto` changes.
+
+- **`.auto` fills the screen.** The mosaic has the screen's exact pixel size and as many letterboxed
+  frames as stay readable: at least 200 points wide at the default density. `width` and the mosaic
+  aspect ratio are ignored (I-50).
+- **`.auto` file names carry the screen size** (`…_auto-5120x2880`), so existing `.auto` mosaics are
+  generated again.
+
 ## New in 2.0.3
 
 Upgrading? Read [MIGRATING-TO-2.0.3.md](MIGRATING-TO-2.0.3.md): this release removes `postID`.
@@ -50,7 +58,8 @@ Upgrading? Read [MIGRATING-TO-2.0.3.md](MIGRATING-TO-2.0.3.md): this release rem
 ## New in 2.0.1
 
 - **`classic`, `custom` and `auto` layouts are coherent.** A longer video, higher density or wider mosaic never gives fewer thumbnails,
-  cells are at least 50 px wide, `classic` follows the mosaic aspect, and `auto` now honors width and density.
+  cells are at least 50 px wide, `classic` follows the mosaic aspect, and `auto` now honors width and density
+  (`auto` changed again after 2.0.3).
   Mosaics made with these layouts look different than with 2.0.0: read [MIGRATING-TO-2.0.1.md](MIGRATING-TO-2.0.1.md).
 - **`LayoutType.iphone` is deprecated.**
 
@@ -555,7 +564,7 @@ layout.aspectRatio = .vertical    // 9:16 (portrait)
 
 // Layout modes
 layout.layoutType = .custom       // Three-zone layout with large center thumbnails (default)
-layout.layoutType = .auto         // Adapt to screen size
+layout.layoutType = .auto         // Fill the screen; density sets the frame size
 layout.layoutType = .classic      // Uniform grid
 layout.layoutType = .iphone       // Mobile-optimized vertical scrolling
 layout.layoutType = .uneven       // Tiles in several sizes (see "Uneven Tiles Layout" below)
