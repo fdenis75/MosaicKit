@@ -305,6 +305,9 @@ struct PreviewGenerationLogic {
         defer { try? FileManager.default.removeItem(at: extractFolder) }
         let source = try await previewSource(for: video, config: config, extractFolder: extractFolder,
                                              progressHandler: progressHandler, cancellationCheck: cancellationCheck)
+        // The export reads the source's files after `source` is last used: keep them until it ends.
+        let reading = KeptAlive(object: source.asset)
+        defer { withExtendedLifetime(reading) {} }
         let asset = source.asset
         let timestamps = source.timestamps
         let extractDuration = source.extractDuration
@@ -455,12 +458,21 @@ struct PreviewGenerationLogic {
             playerItem.audioMix = mix
         }
         
+        // The item outlives this call and plays the source's cached files.
+        FFmpegCache.keep(asset, aliveWith: playerItem)
+        FFmpegCache.keep(asset, aliveWith: compositionResult.composition)
+        
         progressHandler(1.0, .completed, nil, "Composition ready for playback")
         logger.info("Preview composition created successfully")
         
         return playerItem
     }
     
+    /// Only keeps an object alive; it is never read, so it needs no isolation.
+    private struct KeptAlive: @unchecked Sendable {
+        let object: AnyObject
+    }
+
     /// What a preview is composed from: the source and where its extracts are in it.
     private struct PreviewSource {
         let asset: AVAsset

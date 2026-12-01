@@ -31,6 +31,12 @@ struct FFmpegExtracts {
                 variant: "extract-\(extract.start.seconds)-\(extract.duration.seconds)-\(includeAudio)",
                 extension: "mp4", in: directory)
         }
+        // `directory` is the cache for a player, or a temporary folder the export deletes: only the
+        // cache has a size limit.
+        let isCache = directory.resolvingSymlinksInPath().path
+            == source.settings.cacheDirectory.resolvingSymlinksInPath().path
+        let limit = isCache ? source.settings.maximumCacheBytes : nil
+        let leases = files.map { FFmpegCache.Lease($0, trimmingTo: limit) }
         try await withThrowingTaskGroup(of: Void.self) { group in
             var next = 0
             var done = 0
@@ -40,7 +46,7 @@ struct FFmpegExtracts {
                 next += 1
                 group.addTask {
                     try await encode(source, start: extract.start.seconds, duration: extract.duration.seconds,
-                                     includeAudio: includeAudio, to: file)
+                                     includeAudio: includeAudio, to: file, limit: limit)
                 }
             }
             while next < min(concurrentEncodes, extracts.count) { launch() }
@@ -50,11 +56,16 @@ struct FFmpegExtracts {
                 if next < extracts.count { launch() }
             }
         }
-        return try await join(files, extracts: extracts, includeAudio: includeAudio)
+        return try await join(files, leases: leases, extracts: extracts, includeAudio: includeAudio)
+    }
+
+    /// The size an extract is expected to take, with its 192 kbit/s audio.
+    static func estimatedBytes(videoBitrate: Int, duration: Double) -> Int64 {
+        Int64((Double(videoBitrate) + 192_000) * duration / 8)
     }
 
     private static func encode(_ source: FFmpegSource, start: Double, duration: Double,
-                               includeAudio: Bool, to file: URL) async throws {
+                               includeAudio: Bool, to file: URL, limit: Int64?) async throws {
         if FFmpegCache.existing(file) != nil { return }
         let partial = FFmpegCache.partial(of: file)
         defer { try? FileManager.default.removeItem(at: partial) }
@@ -79,6 +90,10 @@ struct FFmpegExtracts {
 
         // Audio that can't be decoded is dropped rather than failing the preview, and said so.
         let attempts = includeAudio && info.hasAudio ? [video + audio, video + ["-an"]] : [video + ["-an"]]
+        let reservation = limit.map {
+            FFmpegCache.reserve(partial, bytes: estimatedBytes(videoBitrate: bitrate, duration: duration), maximumBytes: $0)
+        }
+        defer { reservation?.end() }
         var lastError = ""
         for (index, attempt) in attempts.enumerated() {
             let output = try await FFmpegRunner.run(
@@ -90,6 +105,8 @@ struct FFmpegExtracts {
                     logger.warning("Audio of \(source.original.lastPathComponent, privacy: .public) can't be encoded at \(start, privacy: .public) s: extract has none")
                 }
                 try FFmpegCache.publish(partial, as: file)
+                reservation?.end()
+                if let limit { FFmpegCache.trim(file.deletingLastPathComponent(), maximumBytes: limit) }
                 return
             }
             lastError = String(output.stderr.suffix(300))
@@ -97,7 +114,7 @@ struct FFmpegExtracts {
         throw PreviewError.extractionFailed("ffmpeg can't encode the extract at \(String(format: "%.2f", start)) s: \(lastError)", nil)
     }
 
-    private static func join(_ files: [URL], extracts: [(start: CMTime, duration: CMTime)],
+    private static func join(_ files: [URL], leases: [FFmpegCache.Lease], extracts: [(start: CMTime, duration: CMTime)],
                              includeAudio: Bool) async throws -> FFmpegExtracts {
         let composition = AVMutableComposition()
         guard let videoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
@@ -130,7 +147,7 @@ struct FFmpegExtracts {
             cursor = CMTimeAdd(cursor, length)
         }
         // Extracts made for a player live in the cache: keep them while the composition does.
-        files.forEach { FFmpegCache.hold($0, for: composition) }
+        leases.forEach { FFmpegCache.hold($0, for: composition) }
         return FFmpegExtracts(asset: composition, ranges: ranges)
     }
     #endif

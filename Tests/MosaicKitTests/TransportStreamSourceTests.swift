@@ -17,7 +17,7 @@ let transportStreamDecodes = false
 /// change what the error tests see.
 @Suite("MPEG-TS sources", .serialized)
 struct TransportStreamSourceTests {
-    private static func fixture(_ name: String) throws -> URL {
+    static func fixture(_ name: String) throws -> URL {
         try #require(Bundle.module.url(forResource: name, withExtension: "ts"))
     }
 
@@ -141,7 +141,7 @@ struct TransportStreamSourceTests {
         try await body(cache)
     }
 
-    private static func cachedMP4s(_ cache: URL) throws -> [URL] {
+    static func cachedMP4s(_ cache: URL) throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "mp4" }
     }

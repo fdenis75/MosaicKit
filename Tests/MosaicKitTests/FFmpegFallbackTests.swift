@@ -100,6 +100,34 @@ extension TransportStreamSourceTests {
         }
     }
 
+    @MainActor
+    private static func segmentSources(of item: AVPlayerItem) -> [URL] {
+        guard let composition = item.asset as? AVComposition else { return [] }
+        return composition.tracks.flatMap(\.segments).compactMap(\.sourceURL)
+    }
+
+    @Test("A player item keeps the cached files it plays, even over the size limit",
+          .enabled(if: ffmpegPath != nil, "needs an ffmpeg binary"), arguments: FallbackSample.all)
+    func playerKeepsCachedFiles(sample: FallbackSample) async throws {
+        try await Self.inTemporaryFolder { folder in
+            let url = try await Self.make(sample, in: folder)
+            try FFmpegFallback.enable(ffmpegBinaryPath: try #require(Self.ffmpegPath),
+                                      cacheDirectory: folder.appendingPathComponent("cache", isDirectory: true),
+                                      maximumCacheBytes: 1)
+            defer { FFmpegFallback.disable() }
+            let video = try await VideoInput(from: url)
+            let config = PreviewConfiguration(targetDuration: 6, density: .xxl, format: .mp4,
+                                              includeAudio: true, outputDirectory: folder)
+            let item = try await PreviewVideoGenerator().generateComposition(for: video, config: config)
+            try await Task.sleep(for: .milliseconds(500))
+            let sources = await Self.segmentSources(of: item)
+            #expect(!sources.isEmpty)
+            let missing = Set(sources.filter { !FileManager.default.fileExists(atPath: $0.path) })
+            #expect(missing.isEmpty)
+            withExtendedLifetime(item) {}
+        }
+    }
+
     @Test("A source AVFoundation reads stays native with the fallback on",
           .enabled(if: ffmpegPath != nil, "needs an ffmpeg binary"))
     func nativeStaysNative() async throws {
