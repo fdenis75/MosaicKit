@@ -16,14 +16,19 @@ No API is removed or added. `LayoutType.auto` behaves differently (I-50).
 - `width` and `layout.aspectRatio` are ignored, except without a screen: then the canvas is the
   configured width in the configured aspect, at scale 1.
 - Frames are spread uniformly in time, as in `.fixedGrid`.
-- A video without enough distinct frames gets fewer, larger frames.
+- A video without enough distinct frames gets fewer, larger frames. With
+  `useAccurateTimestamps` off, that means at most one frame per half second.
+- A header too tall for the screen makes the image taller than the screen.
+- On a phone held upright, `.m` gives a single column (about 7 frames for 16:9 video).
+- On iOS the screen size follows the interface orientation, so portrait and landscape give
+  different mosaics and names.
 - Frame counts change, usually upwards (144 on a 5120 × 2880 screen at `.m` for 16:9 video).
   Animations (`gifMode`) use the same count, so they are longer and larger.
 
 ## Output names change
 
 The layout part of `configurationHash` and `{layout}` is now `auto-<width>x<height>`, the screen's
-pixel size, for example `5120_M_16-9_auto-5120x2880`. The leading width and aspect are still the
+pixel size, plus `@<scale>x` when the scale isn't 1, for example `5120_M_16-9_auto-5120x2880@2x`. The leading width and aspect are still the
 configured values. Existing `.auto` mosaics are not recognised as existing output and are generated
 again. Other layouts keep their names.
 

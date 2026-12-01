@@ -467,7 +467,7 @@ register:
 2. **Mosaic output-dimension limit.** `MetalMosaicGenerator` rejects `config.width > 16_384`
    inside generation (not in `validate()`) and videos shorter than 5 s, both as
    `MosaicError.invalidVideo`.
-   [[F:Sources/Processing/MetalMosaicGenerator.swift#333-336#4a2f1737]]
+   [[F:Sources/Processing/MetalMosaicGenerator.swift#333-336#28ff9e39]]
 3. **Preview skip-if-exists never matches in default naming mode.** With `fullPathInName ==
    false` and no `filenameTemplate`, `PreviewConfiguration.generateFilename` embeds a
    run-time timestamp (`yyyy-MM-dd_HH-mm-ss`). As a result, `overwrite == false` never finds an
@@ -644,9 +644,9 @@ Full sequence including the coordinator: `codebase-analysis-docs/assets/mosaic-s
 #### Stage-by-stage table
 
 The stage body is `MetalMosaicGenerator.generate`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#93-241#4a2f1737]]. Since S-2, stages 2–5 run in
+[[F:Sources/Processing/MetalMosaicGenerator.swift#93-241#28ff9e39]]. Since S-2, stages 2–5 run in
 `planMosaic`, stages 6–12 in `composeMosaic` and stage 14 in `exportAnimation`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#311-748#4a2f1737]]. `generateMosaicImage` calls
+[[F:Sources/Processing/MetalMosaicGenerator.swift#311-759#28ff9e39]]. `generateMosaicImage` calls
 the same `planMosaic` + `composeMosaic`, so both entry points compose the same image.
 
 | # | Stage | Code | Runs on | Key facts |
@@ -664,7 +664,7 @@ the same `planMosaic` + `composeMosaic`, so both entry points compose the same i
 | 10 | Compositing | `renderMosaic` (behind `generateMosaicStream`), `processBatch`, `renderFrame` | nonisolated async | One setup command buffer (canvas fill: transparent with movie colors; otherwise `backgroundColor` + header), awaited. Frames are then rendered in **20-frame command buffers**, committed without waiting. Each frame: `createTexture(from: CGImage)`, `scaleTexture` if the size differs, `compositeTexture`, optional `addBorder`. The shadow path draws a CPU `CGContext` shadow and composites that. Duplicate or out-of-range indices throw. **All** positions must be filled, or it throws "Missing mosaic frames". |
 | 11 | GPU sync + readback | `synchronizeGPU` @L930, `createCGImage(from:)` | nonisolated | An empty barrier command buffer is committed last and awaited. GPU errors from completion handlers are collected in `CommandBufferErrorState` and rethrown as `MetalProcessorError.commandBufferExecutionFailed`. |
 | 12 | Have the macOS stall retry wait until the app is active again, as iOS waits for foreground, and document background exporting for apps. Done: mechanism reproduced (background scheduling, background QoS cap; #46), CI attributed to the runner VM (known issue there, #47) | I-26 | A stalled export fails after 120 s and retries while still throttled | S |
-| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#854-898#4a2f1737]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
+| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#865-909#28ff9e39]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
 | 14 | Animation | `exportAnimation` (`extractFramesForGif` + `AnimatedGifGenerator.save`), shared by the `.gifOnly`, `.withMosaic` and skip-if-exists backfill sites | generator actor → global | This is a **second, full decode pass** with a separate generator (`ThumbnailProcessor.forEachFrame`, shared with the public thumbnail extraction): `.large` caps at 1280×720, `.small` at 960×540. Any failed frame throws. `frameDelay = 1 / gifFps`. |
 
 **Progress reported to handlers** (`MosaicGenerationProgress.progress`):
@@ -1384,14 +1384,15 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   cache key gets `-rh=` for `.uneven` only. `thumbnailSize` is the unit tile. `forIphone` still
   forces `.iphone`. The `calculateLayout` switch names every case except the deprecated `.iphone`,
   which is its `default` (to keep the file warning-free).
-- **`.auto` (I-50, 2.0.4)** (`LayoutProcessor+Auto.swift` [[F:Sources/Processing/LayoutProcessor+Auto.swift#5-53#f783e399]], `AutoScreen.swift`
+- **`.auto` (I-50, 2.0.4)** (`LayoutProcessor+Auto.swift` [[F:Sources/Processing/LayoutProcessor+Auto.swift#5-63#92533ed3]], `AutoScreen.swift`
   [[F:Sources/Processing/AutoScreen.swift#1-54#2a65f484]]). The generator resolves the screen once per generation
   (`pinningScreen` sets the unpersisted `MosaicConfiguration.pinnedScreen`), so the layout, the existence check and the
   file name agree. `makeLayout` plans with the header and strip height for the screen width, subtracted from the screen
   height. Frames are sampled uniformly, also for animations. `forIphone: true` replaces the layout with `.iphone` (weighted
-  sampling), but the file name still carries `auto-<W>x<H>`. Public `calculateLayout` ignores `thumbnailCount` for
+  sampling), but the file name still carries `auto-<W>x<H>[@<scale>x]`. Public `calculateLayout` ignores `thumbnailCount` for
   `.auto` (it must still pass the input guard, > 0), reads the live screen, needs `overlayHeight` and applies no frame
-  budget; `calculateThumbnailCount` is meaningless for it. On UIKit the size follows `UIScreen.main.bounds`, so it can
+  budget. The generator's budget (`autoCellBudget`) is the distinct frames, and in fast mode at most one per 0.5 s. A
+  header leaving less than the smallest frame makes the image taller than the screen; `calculateThumbnailCount` is meaningless for it. On UIKit the size follows `UIScreen.main.bounds`, so it can
   depend on orientation (static reading, not measured). Spec:
   `docs/superpowers/specs/2026-12-01-auto-screen-grid-design.md`; upgrade notes: `MIGRATING-TO-2.0.4.md`.
 - **`.dynamic` was removed in 2.0** (deprecated in F-7, I-8). A saved `"dynamic"` still decodes,
@@ -1705,7 +1706,7 @@ kept so references stay valid.
     - else if `outputDirectoryTemplate` → resolved template;
     - else → `root/<configurationHash>`, where the hash is `"<width>_<density>_<W-H>_<layout>"`
       (`<layout>` is `layoutToken`: the raw value, except for `.auto`, where it is
-      `auto-<pixelWidth>x<pixelHeight>` of the canvas (📁 2.0.4, I-50; the leading width and aspect
+      `auto-<pixelWidth>x<pixelHeight>` of the canvas, plus `@<scale>x` when the scale isn't 1 (📁 2.0.4, I-50; the leading width and aspect
       stay the configured values, and an unpinned config reads the live screen), and `.fixedGrid`, where it is
       `fixedGrid-<R>x<C>-sp<S>` for `.adaptCanvas` and `fixedGrid-<R>x<C>-<fit>-tol<T>-sp<S>` (`S` the exact effective spacing, `T` the tolerance as given, e.g. `sp7.4`, `tol0.02`)
       otherwise, so spacing, tolerance and fit never return a stale file; G-1),
@@ -2043,7 +2044,7 @@ robustness, performance, or cosmetic.
 | I-47 | F3/F12 | **`MosaicConfiguration()` and `init(density:)` turned movie colors off**, while `init(width:)`, `.default` and the property documentation had them on. | **Fixed** (2.0.3): every initializer defaults `useMovieColorsForBg` to `true`; the deprecated `forIphone: true` still gives a solid background. Stored configs keep their saved value. | Medium | Maintainer report, 2026-11-30 | `MosaicBackgroundTests.movieColorsDefaultOn` |
 | I-48 | F3 | **Movie-color background faded to transparent at its edges**, and a single-color video got a fully transparent one. | **Fixed** (2.0.3): the blurred gradient was replaced by the opaque mesh background (2.0.3). | Medium | Found while documenting the background, 2026-11-30 | `MosaicBackgroundTests.singleColorMovieGivesOpaqueMatchingBackground` |
 | I-49 | F2/F8 | **The ffmpeg cache could grow far past its limit and never emptied.** Parallel copies did not see each other, `.part` files left by a killed run were never counted or deleted, and nothing expired (42 GiB seen against a 20 GiB limit; the cause of that case was not reproduced). | **Done** (2.0.3): reservations, leases taken before a file is made, 48 h expiry | Medium | Found in a disk audit | — |
-| I-50 | F4 | **`.auto` was not a screen-sized mosaic.** The 2.0.1 behavior (screen shape only; width and count from the settings, I-41) was approved by mistake: `.auto` is meant to fill the screen with readable frames, with no setting to choose. | **Fixed**, ships in 2.0.4 (📁 `.auto` names change) | Medium | Maintainer report; `docs/superpowers/specs/2026-12-01-auto-screen-grid-design.md` | Screen-sized letterboxed grid, `planAutoGrid` [[F:Sources/Processing/LayoutProcessor+Auto.swift#5-53#f783e399]]; layout token `auto-<W>x<H>`; uniform sampling. **Tests:** `AutoLayoutTests` |
+| I-50 | F4 | **`.auto` was not a screen-sized mosaic.** The 2.0.1 behavior (screen shape only; width and count from the settings, I-41) was approved by mistake: `.auto` is meant to fill the screen with readable frames, with no setting to choose. | **Fixed**, ships in 2.0.4 (📁 `.auto` names change) | Medium | Maintainer report; `docs/superpowers/specs/2026-12-01-auto-screen-grid-design.md` | Screen-sized letterboxed grid, `planAutoGrid` [[F:Sources/Processing/LayoutProcessor+Auto.swift#5-63#92533ed3]]; layout token `auto-<W>x<H>`; uniform sampling. **Tests:** `AutoLayoutTests` |
 
 ### 4.3 Performance: hotspots & budgets
 
@@ -2837,7 +2838,7 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | # | Pri | Path | Type | Lines | Hash8 | Notes |
 |---|---|---|---|---|---|---|
 | 1 | P0 | `Package.swift` | config | 59 | 78172835 | Products, targets, deps, platforms |
-| 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 911 | 4a2f1737 | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
+| 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 911 | 28ff9e39 | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
 | 3 | P0 | `Sources/Processing/MosaicGeneratorProtocol.swift` | code | 46 | 8b3cc16e | Actor protocol |
 | 4 | P0 | `Sources/Processing/MosaicGeneratorCoordinator.swift` | code | 732 | 756fdc6d | Batch actor (per-attempt tracking, `runBatch`), progress/result/status types, factory funcs at the end |
 | 5 | P0 | `Sources/Processing/Preview/PreviewVideoGenerator.swift` | code | 1548 | d32baf75 | Preview actor + `PreviewGenerationLogic` (compose, export paths) |

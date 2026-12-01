@@ -26,10 +26,19 @@ extension LayoutProcessor {
         let inset = max(0, Int(usableSpacing) - gutter)
         let aspect = Double(sourceAspect)
         let factor = density.factor.isFinite && density.factor > 0 ? density.factor : 1
-        let areaHeight = screen.pixelHeight - max(overlayHeight, 0)
+        let overlay = max(overlayHeight, 0)
+        var canvasHeight = screen.pixelHeight
+        var areaHeight = canvasHeight - overlay
         // The planner also needs both sides of a frame to reach its own minimum.
         var minimum = max(Self.autoBaseFrameWidth / factor.squareRoot() * Double(screen.scale),
                           Double(GridSpecification.minimumFrameSide) * max(1, aspect))
+        // A header that leaves no room for the smallest frame makes the image taller than the
+        // screen instead of failing the video.
+        let smallestSide = Double(GridSpecification.minimumFrameSide) * max(1, 1 / aspect)
+        if areaHeight < Int(smallestSide.rounded(.up)) + inset {
+            areaHeight = Int((minimum / aspect).rounded(.up)) + inset
+            canvasHeight = overlay + areaHeight
+        }
         var columns = 1
         var rows = 1
         while true {
@@ -48,7 +57,7 @@ extension LayoutProcessor {
             mosaicWidth: screen.pixelWidth,
             spacing: spacing,
             overlayHeight: overlayHeight,
-            canvasAspect: Double(screen.pixelWidth) / Double(screen.pixelHeight)
+            canvasAspect: Double(screen.pixelWidth) / Double(canvasHeight)
         )
     }
 }

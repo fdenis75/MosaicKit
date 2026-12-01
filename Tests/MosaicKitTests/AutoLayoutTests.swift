@@ -80,7 +80,28 @@ struct AutoLayoutTests {
     @Test("The file name carries the screen size")
     func token() {
         #expect(config(Self.fullHD).configurationHash.hasSuffix("_auto-1920x1080"))
-        #expect(config(Self.fiveK).configurationHash.hasSuffix("_auto-5120x2880"))
+        #expect(config(Self.fiveK).configurationHash.hasSuffix("_auto-5120x2880@2x"))
+        // Same pixels, another scale: another frame size, so another picture and another name.
+        let unscaled = AutoScreen(pixelWidth: 5120, pixelHeight: 2880, scale: 1)
+        #expect(config(unscaled).configurationHash.hasSuffix("_auto-5120x2880"))
+    }
+
+    @Test("A header taller than the screen makes a taller image instead of failing")
+    func oversizedHeader() async throws {
+        var config = config(Self.fullHD)
+        config.overlay.header.height = .fixed(1100)
+        let image = try await MetalMosaicGenerator().generateMosaicImage(for: testVideo(), config: config)
+        #expect(image.width == 1920)
+        #expect(image.height > 1100 + 40)
+    }
+
+    @Test("Fast timestamps allow one frame per half second; accurate ones one per video frame")
+    func cellBudget() {
+        #expect(MetalMosaicGenerator.autoCellBudget(duration: 30, frameRate: 30, accurate: false) == 54)
+        #expect(MetalMosaicGenerator.autoCellBudget(duration: 30, frameRate: 30, accurate: true) == 810)
+        #expect(MetalMosaicGenerator.autoCellBudget(duration: 30, frameRate: nil, accurate: false) == 54)
+        #expect(MetalMosaicGenerator.autoCellBudget(duration: 30, frameRate: 1, accurate: false) == 27)
+        #expect(MetalMosaicGenerator.autoCellBudget(duration: 30, frameRate: nil, accurate: true) == nil)
     }
 
     @Test("The mosaic is exactly the screen's size, header and ColorDNA strip included",

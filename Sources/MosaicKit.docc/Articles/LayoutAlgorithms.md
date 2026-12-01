@@ -126,7 +126,7 @@ gets larger frames.
 
 `width` and the aspect ratio are ignored. Without a screen (a daemon, for example), the canvas is the
 configured width in the configured aspect ratio, at scale 1. File names carry the canvas size:
-`auto-5120x2880`.
+`auto-5120x2880@2x`.
 
 ### Configuration
 

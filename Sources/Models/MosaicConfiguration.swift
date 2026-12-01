@@ -373,11 +373,13 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// `fixedGrid-6x8-sp4` for `.adaptCanvas`, `fixedGrid-6x8-letterbox-tol0.02-sp4` otherwise.
     /// `minimumFill` is left out on purpose: it only decides whether a request is accepted.
     ///
-    /// A `.auto` token carries the screen's pixel size, `auto-5120x2880` (I-50).
+    /// A `.auto` token carries the screen's pixel size, and its scale when that isn't 1 (the
+    /// frame size depends on it): `auto-1920x1080`, `auto-5120x2880@2x` (I-50).
     internal var layoutToken: String {
         if layout.layoutType == .auto {
             let screen = autoScreen
-            return "\(layout.layoutType.rawValue)-\(screen.pixelWidth)x\(screen.pixelHeight)"
+            let size = "\(layout.layoutType.rawValue)-\(screen.pixelWidth)x\(screen.pixelHeight)"
+            return screen.scale == 1 ? size : "\(size)@\(Self.tokenNumber(Double(screen.scale)))x"
         }
         guard layout.layoutType == .fixedGrid, let grid = layout.grid else { return layout.layoutType.rawValue }
         // The renderer never uses a gutter below 4 px, but it insets every cell by the exact

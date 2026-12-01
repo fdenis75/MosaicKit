@@ -30,7 +30,8 @@ the screen, filled with as many readable frames as fit.
 - **Ignored by `.auto`:** `width` and `layout.aspectRatio`.
 - **No screen:** the canvas is the configured width in the configured aspect, at scale 1.
 - **Short videos:** fewer, larger cells when there are not enough distinct frames.
-- **File name:** the layout token is `auto-<pixelWidth>x<pixelHeight>`.
+- **File name:** the layout token is `auto-<pixelWidth>x<pixelHeight>`, plus `@<scale>x` when the
+  scale is not 1 (added after review: the same pixels at another scale give another picture).
 - **Sampling:** frames are spread uniformly in time, as in a fixed grid.
 - **Release:** 2.0.4, with a migration note for Tessera.
 

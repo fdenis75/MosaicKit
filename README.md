@@ -26,7 +26,7 @@ Upgrading? Read [MIGRATING-TO-2.0.4.md](MIGRATING-TO-2.0.4.md): `.auto` changes.
 - **`.auto` fills the screen.** The mosaic has the screen's exact pixel size and as many letterboxed
   frames as stay readable: at least 200 points wide at the default density. `width` and the mosaic
   aspect ratio are ignored (I-50).
-- **`.auto` file names carry the screen size** (`…_auto-5120x2880`), so existing `.auto` mosaics are
+- **`.auto` file names carry the screen size** (`…_auto-5120x2880@2x`), so existing `.auto` mosaics are
   generated again.
 
 ## New in 2.0.3

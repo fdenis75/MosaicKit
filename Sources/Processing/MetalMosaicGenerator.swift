@@ -423,6 +423,16 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         return Int((0.9 * duration * frameRate).rounded(.down))
     }
 
+    /// The most cells ``LayoutType/auto`` fills without repeating pictures: the video's distinct
+    /// frames, and in fast mode one per half second, because closer requests snap to the same
+    /// frame. `nil` when neither limit is known.
+    static func autoCellBudget(duration: Double, frameRate: Double?, accurate: Bool) -> Int? {
+        let frames = distinctFrameBudget(duration: duration, frameRate: frameRate)
+        guard !accurate, duration.isFinite, duration > 0 else { return frames }
+        let spaced = Int((0.9 * min(duration, 1_000_000) / 0.5).rounded(.down))
+        return min(frames ?? spaced, spaced)
+    }
+
     /// An upper bound for the height the header and the ColorDNA strip add on top of the cells,
     /// so a grid never plans a canvas the pipeline would reject (§3.4 of the fixed-grid spec).
     /// Also used by ``LayoutType/uneven``. A fixed header taller than the estimate reserves its
@@ -481,7 +491,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             switch layoutProcessor.planAutoGrid(
                 screen: screen, sourceAspect: aspectRatio, density: config.density, spacing: spacing,
                 overlayHeight: overlay,
-                maximumCells: Self.distinctFrameBudget(duration: duration, frameRate: video.frameRate)
+                maximumCells: Self.autoCellBudget(duration: duration, frameRate: video.frameRate,
+                                                  accurate: config.useAccurateTimestamps)
             ) {
             case .layout(let layout, _, _):
                 return (layout.thumbCount, layout)
