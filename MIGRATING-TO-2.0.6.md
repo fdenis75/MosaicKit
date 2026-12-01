@@ -22,3 +22,12 @@ This matches the mosaic pattern from 2.0.5.
   I-12 for the default name). A `filenameTemplate` without `{time}` keeps a stable name and the skip.
 - Animations already follow the mosaic name, so they are unchanged.
 - `generateFilename(for:referenceDate:)` now takes an optional date.
+
+## For Tessera
+
+- **`VideoScanner.previewFilePrefix` (`_preview_`)** no longer matches the previews MosaicKit writes: the
+  new names are `<name>_preview_<timestamp>.<ext>`, and the prefix filter (`ignoringPreviewFiles`,
+  `mpgen preview --skip-previews`-style help text) will not skip them. Match the `_preview_<yyyy-MM-dd_HH-mm-ss>` part
+  before the extension, and keep the old prefix for files written by earlier versions.
+- A preview rerun with `overwrite == false` writes a new file instead of returning the earlier one. Set a
+  `filenameTemplate` (without `{time}`) on the preview configuration if Tessera relies on that skip.

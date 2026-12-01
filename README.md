@@ -21,6 +21,10 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.6
+
+Upgrading? Read [MIGRATING-TO-2.0.6.md](MIGRATING-TO-2.0.6.md): default preview file name.
+
 - **Default preview file name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>`**, as for mosaics, with one timestamp per
   batch. `overwrite == false` no longer skips an earlier preview unless a `filenameTemplate` gives a stable name.
   See [MIGRATING-TO-2.0.6.md](MIGRATING-TO-2.0.6.md).
@@ -443,7 +447,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.5")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.6")
 ]
 ```
 
