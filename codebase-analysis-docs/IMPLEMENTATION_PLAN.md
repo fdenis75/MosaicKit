@@ -133,6 +133,8 @@ flowchart LR
 - **1.19.0** (2026-11-25): opt-in ffmpeg remux of HEVC/AV1/MPEG-4 Part 2 transport streams on macOS, `TransportStreamRemuxer` (T-2, I-38, #99); additive API, no output name change.
 - **2.0.0** (2026-11-28, PR #101): major release. Opt-in macOS `FFmpegFallback` (native / remuxed / ffmpeg routes) replaces `TransportStreamRemuxer` (T-3, I-38); everything deprecated in S-6 is removed, including `GenerationJobController`, and `LayoutType.dynamic` (S-8). Source breaks; 📁 output paths change once only for configs that used `.dynamic`. See `MIGRATING-TO-2.0.md`. Layout and header issues I-39 to I-43 are planned after it.
 - **2.0.1** (2026-11-28): `classic`, `custom` and `auto` layouts made coherent (L-1; I-39, I-40, I-41): counts never drop with duration, density or width, cells are at least 50 px, `auto` honors width and density; `LayoutType.iphone` deprecated (I-42). No API removed, no output name change; mosaics and animations look different. No benchmark run. See `MIGRATING-TO-2.0.1.md`.
+- **2.0.2** (2026-11-30): frame labels sized from their thumbnail and drawn in the corner their position names.
+- **2.0.3** (2026-12-01): mesh-gradient movie-color background, movie colors on by default (I-47, I-48), `postID` removed (source-breaking, #105); ffmpeg cache limit and expiry (I-44, I-49, #106). `MIGRATING-TO-2.0.3.md`.
 
 ## 8. Tracking
 
