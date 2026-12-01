@@ -702,7 +702,7 @@ Full sequence including the coordinator retry: `codebase-analysis-docs/assets/pr
 #### Stage-by-stage table
 
 The body is `PreviewGenerationLogic.generate`
-[[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#261-398#3fdd8a53]].
+[[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#261-401#d32baf75]].
 
 | # | Stage | Code | Key facts |
 |---|---|---|---|
@@ -712,10 +712,10 @@ The body is `PreviewGenerationLogic.generate`
 | 3 | Parameters | `PreviewConfiguration.extractCount(forVideoDuration:)` / `calculateExtractParameters` | `count = base(density) + k·ln(duration)`, with k = 8 if duration > 30 min, else 4. Base counts: XXL 4, XL 8, L 12, **M 16**, S 24, XS 32, XXS 48; custom = 16 × factor. `extractDuration = targetDuration / count`. If `minimumExtractDuration` is set and not met, playback speeds up (capped by `maximumPlaybackSpeed`). |
 | 4 | Timestamps | `calculateExtractTimestamps` | Same 20/60/20 weighting over 5–95 % as mosaics. Starts are clamped so each extract fits. Near-duplicates (< 10 ms apart) are removed, so the actual count can be **lower** than planned. |
 | 5 | ffmpeg preflight | `FFmpegEncoder.validate(binaryPath:)` | Resolves symlinks, then checks the file exists and is executable. Runs **before** composition. |
-| 6 | Compose | `composeVideoSegments` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#682-850#3fdd8a53]] | One composition video track (source `preferredTransform` copied) plus an optional audio track. For each segment: insert video, then audio, then `composition.scaleTimeRange` if speed ≠ 1. Segments are validated. Audio mix uses `.timeDomain` pitch correction only when speed ≠ 1. Overlay cues (first ≤ 1 s of each extract) are collected. |
-| 7 | Video composition | `buildVideoComposition` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#852-939#3fdd8a53]] | Target size = the preset's forced size (native) or the ffmpeg `maxResolution`; otherwise the `exportMaxResolution` cap, swapped for portrait. Only downscales. Returns **`nil`** when no scaling and no overlays are needed, so no render pass happens. Always uses the legacy `AVMutableVideoComposition` path on purpose (the code comment explains that the new Configuration API drops the scale transform). |
-| 8a | Export `.native` | `exportWithNativeSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1422-1536#3fdd8a53]] — **`@MainActor`** | `AVAssetExportSession(preset: effectiveExportPreset)`, `allowsParallelizedExport` (macOS), `shouldOptimizeForNetworkUse`. Progress comes from `states(updateInterval: 5)`. The export itself runs in `Task.detached(priority: .userInitiated)`. |
-| 8b | Export `.sjs` | `exportWithSJSSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1194-1372#3fdd8a53]] | `SJSAssetExportSession.ExportSession`. The codec comes from the `SjSExportPreset` or, when it is `nil`, from `PreviewQualityTier(quality:)` (`videoSettings(for:presetname:renderSize:)`); the audio bitrate is a fixed 128 kbps. The render size is capped by `exportMaxResolution`. Runs as a **stored** detached task so it can be cancelled (SJS has no `cancelExport`). |
+| 6 | Compose | `composeVideoSegments` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#694-862#d32baf75]] | One composition video track (source `preferredTransform` copied) plus an optional audio track. For each segment: insert video, then audio, then `composition.scaleTimeRange` if speed ≠ 1. Segments are validated. Audio mix uses `.timeDomain` pitch correction only when speed ≠ 1. Overlay cues (first ≤ 1 s of each extract) are collected. |
+| 7 | Video composition | `buildVideoComposition` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#864-951#d32baf75]] | Target size = the preset's forced size (native) or the ffmpeg `maxResolution`; otherwise the `exportMaxResolution` cap, swapped for portrait. Only downscales. Returns **`nil`** when no scaling and no overlays are needed, so no render pass happens. Always uses the legacy `AVMutableVideoComposition` path on purpose (the code comment explains that the new Configuration API drops the scale transform). |
+| 8a | Export `.native` | `exportWithNativeSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1434-1548#d32baf75]] — **`@MainActor`** | `AVAssetExportSession(preset: effectiveExportPreset)`, `allowsParallelizedExport` (macOS), `shouldOptimizeForNetworkUse`. Progress comes from `states(updateInterval: 5)`. The export itself runs in `Task.detached(priority: .userInitiated)`. |
+| 8b | Export `.sjs` | `exportWithSJSSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1206-1384#d32baf75]] | `SJSAssetExportSession.ExportSession`. The codec comes from the `SjSExportPreset` or, when it is `nil`, from `PreviewQualityTier(quality:)` (`videoSettings(for:presetname:renderSize:)`); the audio bitrate is a fixed 128 kbps. The render size is capped by `exportMaxResolution`. Runs as a **stored** detached task so it can be cancelled (SJS has no `cancelExport`). |
 | 8c | Export `.ffmpeg` | `FFmpegEncoder.encode` (`@MainActor`) → `exportPassthrough` → `runFFmpeg` | Temp dir: `ffmpegTempFolder`, or `$TMPDIR/MosaicKitFFmpeg/<UUID>/` (auto-deleted). Requires **≥ 500 MB** free on the temp volume. Stage 1 exports a `.mov` (Passthrough preset, or **HighestQuality when an audio mix exists**; the `videoComposition` is intentionally not applied). Stage 2 runs `Process` with the arguments from `FFmpegEncodingOptions.buildArguments` (no shell). Progress is parsed from `time=` in stderr; the last 8 KB of stderr is kept for errors. |
 | 9 | Commit | `OutputTransaction` (all three exporters) | Staging file sits next to the final file (same volume, so the rename is atomic). |
 
@@ -1187,14 +1187,14 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   `enable(ffmpegBinaryPath:ffprobeBinaryPath:cacheDirectory:maximumCacheBytes:)` (`ffprobe`
   defaults to the one next to `ffmpeg`; throws on iOS/Catalyst), `disable()`, `clearCache()`,
   `isEnabled`, `route(for:)`. Off, nothing changes
-  [[F:Sources/Processing/FFmpeg/FFmpegFallback.swift#8-112#37ab270d]].
+  [[F:Sources/Processing/FFmpeg/FFmpegFallback.swift#8-120#74f3d74a]].
   - **Routing** (`SourceRouter`, every source, not only TS; `.m3u8` is never probed): if
     AVFoundation decodes it → `.native` (MP4/MOV family: `isDecodable`; anything else: one frame
     is decoded). Otherwise `ffprobe`: codec in h264, hevc, mpeg4, mpeg2video, prores, av1 →
     `.remuxed`, else `.ffmpeg`. If neither can read it → `.native`, so AVFoundation's error
     surfaces (not cached; neither is a remote source whose probe failed for a network reason).
     Verdicts are cached per URL + size + mtime
-    [[F:Sources/Processing/FFmpeg/SourceRouter.swift#28-173#a41868f0]]. `route(for:)` writes nothing,
+    [[F:Sources/Processing/FFmpeg/SourceRouter.swift#28-177#d50e8bea]]. `route(for:)` writes nothing,
     so its `.remuxed` answer is a prediction. The routing probe
     always uses AVFoundation's own loader (`reduceReads: false`), so with the fallback on, a
     remote non-MP4/MOV source is probed that way even under `reduceSourceReads`.
@@ -1203,7 +1203,7 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
     video only. Only an ffmpeg error exit is retried; a stall or time-out fails at once. Free space
     is checked against the source size + 500 MB; failures are `VideoError.processingFailed(url, …)`. AAC, AC-3, E-AC-3 and ALAC audio is copied, other audio re-encoded to AAC. If ffmpeg refuses every
     attempt or no copy decodes, the source falls back to `.ffmpeg`
-    [[F:Sources/Processing/FFmpeg/SourceRouter.swift#175-326#a41868f0]]. A remote source is downloaded
+    [[F:Sources/Processing/FFmpeg/SourceRouter.swift#179-333#d50e8bea]]. A remote source is downloaded
     in full, once.
   - **`.ffmpeg`:** `RemoteVideoSupport.makeAsset` throws `VideoError.unsupportedCodec`; callers
     that handle the route use `SourceRouter.prepare`. Frames come from `FFmpegFrames` (one `-ss`
@@ -1215,10 +1215,17 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
     not tone-mapped.
   - **Inspection** never remuxes: for non-native routes `VideoMetadataExtractor` returns
     `ffprobe`'s values for the original file.
-  - **Cache** (`FFmpegCache`, default `<temp>/MosaicKitFFmpegCache`, 20 GB): names are 16 hex
-    digits of SHA-256(URL [+ size + mtime] + variant); only files with such names are evicted or cleared, least
-    recently used first. Partial files (one unique name per job) are excluded, and so are files
-    held by a reader in this process (`FFmpegCache.Lease`). Concurrent readers share one run (`RemuxJobs`):
+  - **Cache** (`FFmpegCache`, default `<temp>/MosaicKitFFmpegCache`, 20 GiB): names are 16 hex
+    digits of SHA-256(URL [+ size + mtime] + variant); only files with such names (and their
+    `.part` files) are ever deleted. Eviction is least recently used first and counts finished
+    files, reservations for files being written and stray `.part` files. Files and `.part` files
+    unused for 48 hours expire, on `enable` (which only expires) and on every reservation and
+    trim; trims follow a publish and the release of a file's last lease. Files being read
+    (`FFmpegCache.Lease`, taken before the file is looked up or made) or written are skipped, in
+    this process only. A player item and its composition keep the source asset, and so its leases,
+    alive
+    [[F:Sources/Processing/FFmpeg/FFmpegCache.swift#11-239#361236ea]].
+    Concurrent readers share one run (`RemuxJobs`):
     cancelling one reader doesn't stop the others.
   - **Processes** (`FFmpegRunner`): stdin closed (I-32), time-limited, `SIGKILL` on cancel,
     `-protocol_whitelist` limited to what the source needs.
@@ -2811,7 +2818,7 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 868 | 38df9ea0 | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
 | 3 | P0 | `Sources/Processing/MosaicGeneratorProtocol.swift` | code | 46 | 8b3cc16e | Actor protocol |
 | 4 | P0 | `Sources/Processing/MosaicGeneratorCoordinator.swift` | code | 730 | 62277ee6 | Batch actor (per-attempt tracking, `runBatch`), progress/result/status types, factory funcs at the end |
-| 5 | P0 | `Sources/Processing/Preview/PreviewVideoGenerator.swift` | code | 1536 | 3fdd8a53 | Preview actor + `PreviewGenerationLogic` (compose, export paths) |
+| 5 | P0 | `Sources/Processing/Preview/PreviewVideoGenerator.swift` | code | 1548 | d32baf75 | Preview actor + `PreviewGenerationLogic` (compose, export paths) |
 | 6 | P0 | `Sources/Processing/Preview/PreviewGeneratorCoordinator.swift` | code | 480 | ca1db660 | Preview batch (`runBatch`), concurrency cap 2, retry |
 | 7 | P0 | `Sources/Models/MosaicConfiguration.swift` | model | 698 | a2091850 | Config + path templating + format enums |
 | 8 | P0 | `Sources/Models/PreviewConfiguration.swift` | model | 817 | ee2900f9 | Config + extract math + path templating |
@@ -2883,14 +2890,14 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | 74 | P2 | `Tests/MosaicKitTests/UnevenTilePackerTests.swift` | test | 304 | ca2d0309 | Packer coverage, gutters, aspect, counts, goldens, limits (U-1) |
 | 75 | P1 | `Sources/Processing/LayoutProcessor+Uneven.swift` | code | 64 | f7adfb39 | `calculateUnevenLayout`, fallbacks, density → span table, span cap (U-2) |
 | 76 | P2 | `Tests/MosaicKitTests/UnevenLayoutTests.swift` | test | 178 | 6765b8bd | `.uneven` Codable, hash, density table, extraction groups, fallbacks, reserve, end-to-end (U-2, U-3) |
-| 77 | P1 | `Sources/Processing/FFmpeg/FFmpegCache.swift` | code | 73 | 96b45e0f | Fallback cache, LRU eviction (2.0) |
-| 78 | P1 | `Sources/Processing/FFmpeg/FFmpegExtracts.swift` | code | 135 | d53595a2 | Preview extracts for `.ffmpeg`-route sources (2.0) |
-| 79 | P1 | `Sources/Processing/FFmpeg/FFmpegFallback.swift` | code | 112 | 37ab270d | Public opt-in API and `Route` (2.0) |
+| 77 | P1 | `Sources/Processing/FFmpeg/FFmpegCache.swift` | code | 239 | 361236ea | Fallback cache: LRU limit, leases, 48 h expiry |
+| 78 | P1 | `Sources/Processing/FFmpeg/FFmpegExtracts.swift` | code | 154 | f78b57ce | Preview extracts for `.ffmpeg`-route sources (2.0) |
+| 79 | P1 | `Sources/Processing/FFmpeg/FFmpegFallback.swift` | code | 120 | 74f3d74a | Public opt-in API and `Route` (2.0) |
 | 80 | P1 | `Sources/Processing/FFmpeg/FFmpegFrames.swift` | code | 111 | 4533ce22 | Frames for `.ffmpeg`-route sources (2.0) |
 | 81 | P1 | `Sources/Processing/FFmpeg/FFmpegRunner.swift` | code | 108 | c0b560c6 | ffmpeg/ffprobe process runner (2.0) |
 | 82 | P1 | `Sources/Processing/FFmpeg/MediaInfo.swift` | code | 101 | a164d591 | `ffprobe` description (2.0) |
 | 83 | P1 | `Sources/Processing/FFmpeg/RemuxJobs.swift` | code | 70 | 0d2fb5cd | Shares one ffmpeg run between readers (2.0) |
-| 84 | P1 | `Sources/Processing/FFmpeg/SourceRouter.swift` | code | 326 | a41868f0 | Route detection, remux, seekable copy (2.0) |
+| 84 | P1 | `Sources/Processing/FFmpeg/SourceRouter.swift` | code | 333 | d50e8bea | Route detection, remux, seekable copy (2.0) |
 | 85 | P2 | `Tests/MosaicKitTests/FFmpegFallbackTests.swift` | test | 116 | 247a19f8 | Fallback routes (2.0) |
 | 86 | P1 | `Sources/Processing/LayoutProcessor+Grids.swift` | code | 112 | 3acf2c48 | `.classic`, `.custom` and `.auto` grids, 50 px cell floor (2.0.1) |
 | 87 | P2 | `Tests/MosaicKitTests/LayoutCoherenceTests.swift` | test | 109 | 36c90c7b | Monotonic counts, honored settings, aspect (I-39 to I-41) |
