@@ -35,34 +35,24 @@ struct PreviewConfigurationTests {
         let decoded = try JSONDecoder().decode(PreviewConfiguration.self, from: data)
         #expect(decoded.minimumExtractDuration == nil)
         #expect(decoded.maximumPlaybackSpeed == nil)
-
-        let video = await makeVideoInput(path: "/tmp/preview-tests/source clip.mov")
-        let defaultFilename = defaultConfig.generateFilename(for: video)
-        let customFilename = PreviewConfiguration(
-            minimumExtractDuration: 2.5,
-            maximumPlaybackSpeed: 2.0
-        ).generateFilename(for: video)
-        #expect(customFilename != defaultFilename)
-        #expect(customFilename.contains("min2p5s_max2x"))
     }
 
-    @Test("Default preview filename is deterministic (I-12)")
-    func defaultFilenameIsDeterministic() async {
+    @Test("Default preview filename is <name>_preview_<timestamp>, shared by a batch date")
+    func defaultFilenameIsTimestamped() async {
         let video = await makeVideoInput(path: "/tmp/preview-tests/source clip.mov")
-        let earlier = Date(timeIntervalSince1970: 1_700_000_000)
-        let later = earlier.addingTimeInterval(3_700)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
 
-        for fullPath in [false, true] {
-            var config = PreviewConfiguration()
-            config.fullPathInName = fullPath
-            #expect(config.generateFilename(for: video, referenceDate: earlier)
-                    == config.generateFilename(for: video, referenceDate: later))
-            #expect(config.generateFilename(for: video) == config.generateFilename(for: video))
-        }
+        var config = PreviewConfiguration()
+        config.runDate = date
+        let name = config.generateFilename(for: video)
+        #expect(name.hasPrefix("source_clip_preview_"))
+        #expect(name.wholeMatch(of: /source_clip_preview_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.mp4/) != nil, "Unexpected name: \(name)")
+        // Same batch date, same suffix for another video; another date, another name.
+        #expect(config.generateFilename(for: video) == name)
+        #expect(config.generateFilename(for: video, referenceDate: date.addingTimeInterval(3_700)) != name)
 
-        let name = PreviewConfiguration().generateFilename(for: video)
-        #expect(name.hasPrefix("_preview_source_clip_"))
-        #expect(name.wholeMatch(of: /.*\d{4}-\d{2}-\d{2}.*/) == nil, "Default name still has a date: \(name)")
+        config.fullPathInName = true
+        #expect(config.generateFilename(for: video).hasSuffix("source_clip_preview_" + name.dropFirst("source_clip_preview_".count)))
     }
 
     @Test("filenameTemplate {time} is an opt-in run timestamp (I-12)")

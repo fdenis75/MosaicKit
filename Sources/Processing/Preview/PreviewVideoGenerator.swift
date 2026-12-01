@@ -90,6 +90,7 @@ public actor PreviewVideoGenerator {
         config: PreviewConfiguration,
         progressHandler: (@Sendable (PreviewGenerationProgress) -> Void)? = nil
     ) async throws -> URL {
+        let config = config.withRunDate()  // the existence check and the save must agree on the name
         let registeredHandler = progressHandlers.removeValue(forKey: video.id)
         let delivery = PreviewProgressDelivery(handler: progressHandler ?? registeredHandler)
         let handler: (@Sendable (PreviewGenerationProgress) -> Void)? = { delivery.send($0) }
