@@ -68,7 +68,7 @@ let printConfig = MosaicConfiguration(width: 8192)
 |-------|-----------------|--------------|----------|
 | 1920 | 2.1s | 180MB | Mobile, quick preview |
 | 2048 | 2.4s | 220MB | Web viewing |
-| 4000 | 3.5s | 450MB | Desktop (default) |
+| 4000 | 3.5s | 450MB | Desktop |
 | 5120 | 5.2s | 720MB | 5K displays |
 | 8192 | 12.8s | 1.8GB | Print, archival |
 
