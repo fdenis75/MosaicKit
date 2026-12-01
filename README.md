@@ -32,7 +32,7 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
   Header text turns white or black to match unless `overlay.header.textColor` is set. Existing mosaics change
   only when regenerated with `overwrite`. The `DominantColors` dependency is gone.
 - **Breaking: `postID` is removed** from `VideoInput` and `VideoSource`, with the `{postID}` filename token.
-  Default filenames no longer start with it. See [`MIGRATING-TO-3.0.md`](MIGRATING-TO-3.0.md).
+  Default filenames no longer start with it. See [`MIGRATING-TO-2.0.3.md`](MIGRATING-TO-2.0.3.md).
 - **Behavior change: `fullPathInName` also applies to the `{name}` token** of a mosaic `filenameTemplate`.
 
 ## New in 2.0.1

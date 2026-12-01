@@ -171,7 +171,7 @@ The package is a library. Nothing in this repo is an end-user app. Its consumers
 | **Web/social publishing workflows** | Web-friendly formats and animated teasers | `.webp` still/animated output, `GifSize` presets, `AspectRatio.vertical` (9:16) |
 
 The field `VideoMetadata.custom`, plus the removed `serviceName`/`creatorName`
-(README "New in 1.3.0") and `postID` (removed in 3.0) fields, show that the library was first built for an app that organized
+(README "New in 1.3.0") and `postID` (removed in 2.0.3) fields, show that the library was first built for an app that organized
 downloaded videos by **service/creator/post**. That coupling has mostly been removed, but a few
 traces remain. For example, `{service}` and `{creator}` are still listed as filename tokens in
 the `MosaicConfiguration.filenameTemplate` doc comment.
@@ -196,7 +196,7 @@ the `MosaicConfiguration.filenameTemplate` doc comment.
 | Package | Pinned | Linked into | Actual use |
 |---|---|---|---|
 | ~~`apple/swift-log`~~ | — | — | **Removed in S-1 (#38).** It was declared but never imported; all logging uses OSLog's `Logger(subsystem: "com.mosaicKit", …)`. |
-| ~~`DenDmitriev/DominantColors`~~ | — | — | **Removed in 3.0.** The background colors come from `MosaicPalette`. |
+| ~~`DenDmitriev/DominantColors`~~ | — | — | **Removed in 2.0.3.** The background colors come from `MosaicPalette`. |
 | `samsonjs/SJSAssetExportSession` | 0.4.0 | `MosaicKit` | `.sjs` preview export mode; its `VideoOutputSettings.Codec` type also appears in the public models (`VideoFormat.swift`, `PreviewConfiguration.swift`, `PreviewExportDescription.swift`) |
 | `awxkee/webp.swift` (→ `libwebp-ios` 1.1.1, a **binary xcframework**) | 1.1.2 | **`MosaicKitWebP` only** | Still and animated WebP encoding |
 
@@ -2017,7 +2017,7 @@ robustness, performance, or cosmetic.
 | I-45 | F2 | **`RemuxJobs.cancelledBeforeJoining` can keep entries.** A cancel arriving after the job completed adds an ID nothing removes. | Confirmed (static); open | Low | Found by the 2.0 review | Track waiters that already finished. |
 | I-46 | F2/F8 | **Little cancellation coverage for the ffmpeg fallback.** No test cancels a running ffmpeg, hits its time limit, or runs two player compositions of one source. | Open (tests) | Low | Found by the 2.0 review | Add those tests. |
 | I-47 | F3/F12 | **`MosaicConfiguration()` and `init(density:)` turned movie colors off**, while `init(width:)`, `.default` and the property documentation had them on. | **Fixed** (unreleased): every initializer defaults `useMovieColorsForBg` to `true`; the deprecated `forIphone: true` still gives a solid background. Stored configs keep their saved value. | Medium | Maintainer report, 2026-11-30 | `MosaicBackgroundTests.movieColorsDefaultOn` |
-| I-48 | F3 | **Movie-color background faded to transparent at its edges**, and a single-color video got a fully transparent one. | **Fixed** (unreleased): the blurred gradient was replaced by the opaque mesh background (3.0). | Medium | Found while documenting the background, 2026-11-30 | `MosaicBackgroundTests.singleColorMovieGivesOpaqueMatchingBackground` |
+| I-48 | F3 | **Movie-color background faded to transparent at its edges**, and a single-color video got a fully transparent one. | **Fixed** (unreleased): the blurred gradient was replaced by the opaque mesh background (2.0.3). | Medium | Found while documenting the background, 2026-11-30 | `MosaicBackgroundTests.singleColorMovieGivesOpaqueMatchingBackground` |
 
 ### 4.3 Performance: hotspots & budgets
 

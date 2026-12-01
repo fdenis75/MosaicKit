@@ -1,4 +1,4 @@
-# Migrating to MosaicKit 3.0
+# Migrating to MosaicKit 2.0.3
 
 ## `postID` is removed (breaking)
 
