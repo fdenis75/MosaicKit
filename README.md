@@ -21,6 +21,9 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+- **The ffmpeg cache holds its size limit and expires.** Files being written now count toward the limit, so parallel jobs
+  can't overshoot it together, and preview extracts are covered too. A file unused for 48 hours is deleted, as is a partial
+  file left by a killed run. Files being read are never deleted, so the folder can exceed the limit while they are.
 - **Behavior change: timestamp and frame labels scale with their thumbnail.** The label text now spans about a quarter of the
   thumbnail's width at every mosaic width (it was too large on narrow mosaics and too small on wide ones).
 - **Behavior change: label positions match their names.** `topLeft` and `topRight` labels used to be drawn at the bottom, and

@@ -55,6 +55,11 @@ public enum FFmpegFallback {
     ///   - ffprobeBinaryPath: An executable `ffprobe`. Default: the one next to `ffmpeg`.
     ///   - cacheDirectory: Where intermediate files are kept. Default ``defaultCacheDirectory``.
     ///   - maximumCacheBytes: The cache size past which the least recently used files are deleted.
+    ///     Files being written count. Files being read are never deleted, so the folder can exceed
+    ///     the limit while they are.
+    ///
+    /// Files unused for 48 hours are deleted here and whenever the cache is trimmed. Nothing is
+    /// deleted while no process uses the fallback.
     /// - Throws: ``MosaicError/invalidConfiguration(_:)`` on iOS and Mac Catalyst, for a binary
     ///   that isn't executable, or for a cache folder that can't be created.
     public static func enable(
@@ -94,7 +99,8 @@ public enum FFmpegFallback {
         #endif
     }
 
-    /// Turns the fallback off. Cached files stay until ``clearCache()``.
+    /// Turns the fallback off. Cached files stay until ``clearCache()``, or until they expire the
+    /// next time the fallback uses the folder.
     public static func disable() {
         settings.withLock { $0 = nil }
         SourceRouter.forgetVerdicts()
