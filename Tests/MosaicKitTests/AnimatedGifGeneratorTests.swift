@@ -206,6 +206,7 @@ struct AnimatedGifGeneratorTests {
 
         let coordinator = try createDefaultMosaicCoordinator(concurrencyLimit: 1)
         var config = makeMinimalConfig(outputDirectory: outputDir)
+        config.runDate = Date()  // one timestamp for the mosaic and the URL asked for below
         config.gifMode = .withMosaic
         config.gifSize = .small
         config.animatedFormat = .gif

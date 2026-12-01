@@ -411,10 +411,10 @@ thumbnail (F6). Idempotent paths (F12) allow re-running cheaply as new files arr
 
 Default values worth knowing:
 
-- **`MosaicConfiguration()`:** width 5120, density `.m`, `.heif`, quality 0.4, `.custom` layout,
+- **`MosaicConfiguration()`:** width 2000 (every initializer, 2.0.5), density `.m`, `.heif`, quality 0.4, `.custom` layout,
   metadata header on, movie-color background on, `animatedFormat` `.webp`.
-- **`MosaicConfiguration.default`:** width 4000, density `.xl`. This differs from the plain
-  initializer's defaults.
+- **`MosaicConfiguration.default`:** width 2000, density `.xl`. The density differs from the plain
+  initializer's default.
 - **`PreviewConfiguration()`:** 60 s, `.m`, `.mp4`, quality 0.8, `.native` export.
 
 ### 1.9 Which existing docs to trust
@@ -467,7 +467,7 @@ register:
 2. **Mosaic output-dimension limit.** `MetalMosaicGenerator` rejects `config.width > 16_384`
    inside generation (not in `validate()`) and videos shorter than 5 s, both as
    `MosaicError.invalidVideo`.
-   [[F:Sources/Processing/MetalMosaicGenerator.swift#333-336#28ff9e39]]
+   [[F:Sources/Processing/MetalMosaicGenerator.swift#333-336#0ecb3c0f]]
 3. **Preview skip-if-exists never matches in default naming mode.** With `fullPathInName ==
    false` and no `filenameTemplate`, `PreviewConfiguration.generateFilename` embeds a
    run-time timestamp (`yyyy-MM-dd_HH-mm-ss`). As a result, `overwrite == false` never finds an
@@ -492,7 +492,7 @@ register:
 8. **Several `MosaicConfiguration` initializers have conflicting animation defaults.** The main
    initializer uses `gifSize .nochange` and `.webp`. The overlay initializer without `gifMode`
    uses `.small` and `.webp`. The deprecated `forIphone:` initializer uses `.nochange` and
-   `.gif`. The "density-only" initializer sets width 2500, quality 0.3, and **turns off** the
+   `.gif`. The "density-only" initializer sets width 2000, quality 0.3, and **turns off** the
    movie-color background.
 9. **Dead code in `MetalMosaicGenerator`.** `extractFramesWithVideoToolbox`,
    `calculateExtractionTimes`, and `calculateAspectRatio` are private and never called.
@@ -644,9 +644,9 @@ Full sequence including the coordinator: `codebase-analysis-docs/assets/mosaic-s
 #### Stage-by-stage table
 
 The stage body is `MetalMosaicGenerator.generate`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#93-241#28ff9e39]]. Since S-2, stages 2–5 run in
+[[F:Sources/Processing/MetalMosaicGenerator.swift#93-241#0ecb3c0f]]. Since S-2, stages 2–5 run in
 `planMosaic`, stages 6–12 in `composeMosaic` and stage 14 in `exportAnimation`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#311-759#28ff9e39]]. `generateMosaicImage` calls
+[[F:Sources/Processing/MetalMosaicGenerator.swift#311-759#0ecb3c0f]]. `generateMosaicImage` calls
 the same `planMosaic` + `composeMosaic`, so both entry points compose the same image.
 
 | # | Stage | Code | Runs on | Key facts |
@@ -664,7 +664,7 @@ the same `planMosaic` + `composeMosaic`, so both entry points compose the same i
 | 10 | Compositing | `renderMosaic` (behind `generateMosaicStream`), `processBatch`, `renderFrame` | nonisolated async | One setup command buffer (canvas fill: transparent with movie colors; otherwise `backgroundColor` + header), awaited. Frames are then rendered in **20-frame command buffers**, committed without waiting. Each frame: `createTexture(from: CGImage)`, `scaleTexture` if the size differs, `compositeTexture`, optional `addBorder`. The shadow path draws a CPU `CGContext` shadow and composites that. Duplicate or out-of-range indices throw. **All** positions must be filled, or it throws "Missing mosaic frames". |
 | 11 | GPU sync + readback | `synchronizeGPU` @L930, `createCGImage(from:)` | nonisolated | An empty barrier command buffer is committed last and awaited. GPU errors from completion handlers are collected in `CommandBufferErrorState` and rethrown as `MetalProcessorError.commandBufferExecutionFailed`. |
 | 12 | Have the macOS stall retry wait until the app is active again, as iOS waits for foreground, and document background exporting for apps. Done: mechanism reproduced (background scheduling, background QoS cap; #46), CI attributed to the runner VM (known issue there, #47) | I-26 | A stalled export fails after 120 s and retries while still throttled | S |
-| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#865-909#28ff9e39]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
+| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#865-910#0ecb3c0f]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
 | 14 | Animation | `exportAnimation` (`extractFramesForGif` + `AnimatedGifGenerator.save`), shared by the `.gifOnly`, `.withMosaic` and skip-if-exists backfill sites | generator actor → global | This is a **second, full decode pass** with a separate generator (`ThumbnailProcessor.forEachFrame`, shared with the public thumbnail extraction): `.large` caps at 1280×720, `.small` at 960×540. Any failed frame throws. `frameDelay = 1 / gifFps`. |
 
 **Progress reported to handlers** (`MosaicGenerationProgress.progress`):
@@ -1706,11 +1706,11 @@ kept so references stay valid.
     - else if `outputDirectoryTemplate` → resolved template;
     - else → `root/<configurationHash>`, where the hash is `"<width>_<density>_<W-H>_<layout>"`
       (`<layout>` is `layoutToken`: the raw value, except for `.auto`, where it is
-      `auto-<pixelWidth>x<pixelHeight>` of the canvas, plus `@<scale>x` when the scale isn't 1 (📁 2.0.4, I-50; the leading width and aspect
-      stay the configured values, and an unpinned config reads the live screen), and `.fixedGrid`, where it is
+      `auto-<pixelWidth>x<pixelHeight>` of the canvas, plus `@<scale>x` when the scale isn't 1 (📁 2.0.4, I-50; since 2.0.5 the whole `.auto` hash is
+      `<density>_<layout token>`, and an unpinned config reads the live screen), and `.fixedGrid`, where it is
       `fixedGrid-<R>x<C>-sp<S>` for `.adaptCanvas` and `fixedGrid-<R>x<C>-<fit>-tol<T>-sp<S>` (`S` the exact effective spacing, `T` the tolerance as given, e.g. `sp7.4`, `tol0.02`)
       otherwise, so spacing, tolerance and fit never return a stale file; G-1),
-      e.g. `5120_M_16-9_custom`.
+      e.g. `5120_M_16-9_custom`; for `.auto` `M_auto-5120x2880@2x` (width and aspect left out, 2.0.5).
   - Directory template tokens: `{root}` `{hash}` `{width}` `{density}` `{aspectRatio}`
     (e.g. `16:9`; **contains a colon**) `{layout}` `{date}` (yyyy-MM-dd) `{time}` (HH-mm-ss).
     - Components that resolve to empty are dropped.
@@ -1722,8 +1722,9 @@ kept so references stay valid.
     - `<name>` is `VideoInput.outputBaseName`: the file name without extension, except for a
       remote URL with no video extension, which uses a supplied `title`, else
       `<last path component>-<8 hex of SHA-256(url)>` (I-30);
-    - otherwise the default is `<sanitized name>_<hash>.<ext>`, or with
-      `fullPathInName`, `_<sanitized path parts>_<name>_<hash>.<ext>`. The base is truncated
+    - otherwise the default is `<sanitized name>_mosaic_<yyyy-MM-dd_HH-mm-ss>.<ext>` (2.0.5; the
+      timestamp is `runDate`, set once per batch, else the generation's start), or with
+      `fullPathInName`, `_<sanitized path parts>_<name>_mosaic_<timestamp>.<ext>`. The base is truncated
       to 200 characters.
   - Sanitizing replaces `/:@#$%^&*(){}[]|\<>?"'+,=!`~;` and spaces with `_`.
 - **Preview path resolution** (`PreviewConfiguration`, @L502–700):
@@ -2372,7 +2373,7 @@ def dynamic(n,W,ar):
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `width` | `Int` | 5120 | 1…16384 enforced in generation |
+| `width` | `Int` | 2000 | 1…16384 enforced in generation |
 | `density` | `DensityConfig` | `.m` | |
 | `format` | `OutputFormat` | `.heif` | `.jpeg` `.png` `.heif` `.webp` |
 | `layout` | `LayoutConfiguration` | `.default` (16:9, spacing 4, `.custom`, border off, shadow on) | |
@@ -2393,9 +2394,9 @@ Computed and methods: `configurationHash` (uses the internal `layoutToken`), `va
 
 Other initializers and their deviations from the main init:
 - the overlay init without `gifMode`: `gifSize .small`;
-- the density-only init: width 2500, q 0.3, movie-color background on;
+- the density-only init: width 2000, q 0.3, movie-color background on;
 - the deprecated `forIphone:` init: `animatedFormat .gif`;
-- `.default`: width 4000, density `.xl`.
+- `.default`: width 2000, density `.xl`.
 
 **`PreviewConfiguration`** (struct, `Codable`, `Sendable`, `Hashable`):
 
@@ -2679,7 +2680,7 @@ let export = try await MetalMosaicGenerator().exportThumbnails(for: video, optio
 // 11) Remote download link (no extension, served as application/octet-stream)
 let remote = try await VideoSource(url: downloadLink, title: "Holiday").inspect()  // title names the outputs
 cfg.outputdirectory = outDir                                // required: a remote URL has no folder
-_ = try await MetalMosaicGenerator().generate(for: remote, config: cfg)  // → outDir/<hash>/Holiday_<hash>.heic
+_ = try await MetalMosaicGenerator().generate(for: remote, config: cfg)  // → outDir/<hash>/Holiday_mosaic_<timestamp>.heic
 
 // 12) Download less from a remote source (I-33): range loader + nearest-keyframe frames
 var lowData = cfg
@@ -2709,9 +2710,9 @@ for total in RemoteReadLedger.shared.fileTotals {   // per file
 
 | Artifact | Default path (no templates) | Example |
 |---|---|---|
-| Mosaic | `<outputdirectory or video folder>/<configurationHash>/<name>_<configurationHash>.<ext>` (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_5120_M_16-9_custom.heic`; `.auto`: `5120_M_16-9_auto-5120x2880` (I-50) |
-| Mosaic (`createOutputSubdirectory = false`) | `<root>/<name>_<hash>.<ext>` | `…/holiday_5120_M_16-9_custom.heic` |
-| Animation | same directory: `"<gifSize> -<mosaic base name>.<gif|heics|webp>"` | `…/small -holiday_5120_M_16-9_custom.webp` |
+| Mosaic | `<outputdirectory or video folder>/<configurationHash>/<name>_mosaic_<yyyy-MM-dd_HH-mm-ss>.<ext>` (📁 2.0.5: the timestamp is the batch start, set once by the coordinator through the internal `MosaicConfiguration.runDate`; `.auto` hash is `<density>_auto-<W>x<H>[@<scale>x]`) (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_5120_M_16-9_custom.heic`; `.auto`: `5120_M_16-9_auto-5120x2880` (I-50) |
+| Mosaic (`createOutputSubdirectory = false`) | `<root>/<name>_mosaic_<timestamp>.<ext>` | `…/holiday_mosaic_2026-12-02_09-30-00.heic` |
+| Animation | same directory: `"<gifSize> -<mosaic base name>.<gif|heics|webp>"` | `…/small -holiday_mosaic_2026-12-02_09-30-00.webp` |
 | Preview | `<outputDirectory or video folder>/_preview_<name>_<dur>_<density>_<fmt>_<audio>_<export>_<res>[_<timing>].<ext>` (no run timestamp since F-3; `{time}` is an opt-in template token) | `…/_preview_holiday_1m_M_mp4_audio_HEVC_High_nat_1080p.mp4` |
 | Preview (`fullPathInName`) | `<dir>/<sanitized path>_<name>_preview_<config>.<ext>` (no run timestamp, so skip-if-exists works; the default name is deterministic too since F-3) | |
 | Staging (transient) | `<final dir>/.mosaickit-<UUID>.<ext>` | |
@@ -2838,7 +2839,7 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | # | Pri | Path | Type | Lines | Hash8 | Notes |
 |---|---|---|---|---|---|---|
 | 1 | P0 | `Package.swift` | config | 59 | 78172835 | Products, targets, deps, platforms |
-| 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 911 | 28ff9e39 | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
+| 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 911 | 0ecb3c0f | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
 | 3 | P0 | `Sources/Processing/MosaicGeneratorProtocol.swift` | code | 46 | 8b3cc16e | Actor protocol |
 | 4 | P0 | `Sources/Processing/MosaicGeneratorCoordinator.swift` | code | 732 | 756fdc6d | Batch actor (per-attempt tracking, `runBatch`), progress/result/status types, factory funcs at the end |
 | 5 | P0 | `Sources/Processing/Preview/PreviewVideoGenerator.swift` | code | 1548 | d32baf75 | Preview actor + `PreviewGenerationLogic` (compose, export paths) |

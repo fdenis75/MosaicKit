@@ -168,6 +168,17 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// file name agree. Not persisted; `nil` means "look the screen up now".
     var pinnedScreen: AutoScreen?
 
+    /// The batch's start time, set once by the coordinator so every file of a batch gets the same
+    /// default-name timestamp. Not persisted. `nil` means each generation uses its own start time.
+    var runDate: Date?
+
+    /// A copy with ``runDate`` set to now, unless a batch already set it.
+    func withRunDate() -> MosaicConfiguration {
+        var copy = self
+        copy.runDate = runDate ?? Date()
+        return copy
+    }
+
     /// ``pinnedScreen``, else the largest screen, else the configured width and aspect.
     var autoScreen: AutoScreen {
         pinnedScreen ?? AutoScreen.resolve(width: width, aspectRatio: layout.aspectRatio)
@@ -239,7 +250,7 @@ public struct MosaicConfiguration: Codable, Sendable {
 
     /// Creates a new MosaicConfiguration instance.
     public init(
-        width: Int = 5120,
+        width: Int = 2000,
         density: DensityConfig = .default,
         format: OutputFormat = .heif,
         layout: LayoutConfiguration = .default,
@@ -283,7 +294,7 @@ public struct MosaicConfiguration: Codable, Sendable {
         animatedFormat: AnimatedFormat = .webp,
         gifFps: Double = 10
     ) {
-        self.init(width: 2500, density: density, format: .heif, layout: .default,
+        self.init(width: 2000, density: density, format: .heif, layout: .default,
                   includeMetadata: true, useAccurateTimestamps: false, compressionQuality: 0.3,
                   outputdirectory: outputdirectory, fullPathInName: fullPathInName,
                   useMovieColorsForBg: true, backgroundColor: .defaultGray, overlay: .default,
@@ -291,7 +302,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     }
 
     public init(
-        width: Int = 5120,
+        width: Int = 2000,
         density: DensityConfig = .default,
         format: OutputFormat = .heif,
         layout: LayoutConfiguration = .default,
@@ -318,7 +329,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     ///   Use `useMovieColorsForBg` and `backgroundColor` instead.
     @available(*, deprecated, renamed: "init(width:density:format:layout:includeMetadata:useAccurateTimestamps:compressionQuality:outputdirectory:fullPathInName:useMovieColorsForBg:backgroundColor:)")
     public init(
-        width: Int = 5120,
+        width: Int = 2000,
         density: DensityConfig = .default,
         format: OutputFormat = .heif,
         layout: LayoutConfiguration = .default,
@@ -341,7 +352,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// Default configuration for mosaic generation
     public static var `default`: MosaicConfiguration {
         MosaicConfiguration(
-            width: 4000,
+            width: 2000,
             density: .xl,
             format: .heif,
             layout: LayoutConfiguration(layoutType: .custom),
@@ -359,7 +370,11 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// Generate a configuration hash string for folder naming
     /// Format: "{width}_{density}_{aspectRatio}_{layoutType}"
     /// Example: "5120_XL_16-9_custom"
+    ///
+    /// `.auto` ignores width and aspect ratio, so its hash leaves them out and ends with the
+    /// screen resolution: `"M_auto-5120x2880@2x"`.
     public var configurationHash: String {
+        if layout.layoutType == .auto { return "\(density.name)_\(layoutToken)" }
         let aspectRatioString = layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-")
         return "\(width)_\(density.name)_\(aspectRatioString)_\(layoutToken)"
     }
@@ -408,11 +423,12 @@ public struct MosaicConfiguration: Codable, Sendable {
     ///   operation (e.g. an existence check followed by the actual save) should
     ///   pass the same `referenceDate` to both so a `{time}` token can't resolve
     ///   to two different directories.
-    public func animatedOutputURL(for video: VideoInput, referenceDate: Date = Date()) -> URL {
+    public func animatedOutputURL(for video: VideoInput, referenceDate: Date? = nil) -> URL {
+        let referenceDate = referenceDate ?? runDate ?? Date()
         let rootFolder = outputdirectory ?? video.url.deletingLastPathComponent()
         let outputDir = generateOutputDirectory(rootDirectory: rootFolder, videoInput: video, referenceDate: referenceDate)
         let originalFilename = video.outputBaseName
-        let mosaicFilename = generateFilename(originalFilename: originalFilename, videoInput: video)
+        let mosaicFilename = generateFilename(originalFilename: originalFilename, videoInput: video, referenceDate: referenceDate)
 
         let animFilename = "\(gifSize.name) -" + (mosaicFilename as NSString).deletingPathExtension + ".\(animatedFormat.fileExtension)"
         return outputDir.appendingPathComponent(animFilename)
@@ -539,13 +555,14 @@ public struct MosaicConfiguration: Codable, Sendable {
     }
 
     /// Generate the output filename.
-    /// Format: {originalFilename}_{configHash}.{extension}
-    /// Or with fullPathInName: _volumes_ext-3_dir1_dir2_{originalFilename}_{configHash}.{extension}
+    /// Format: {originalFilename}_mosaic_{yyyy-MM-dd_HH-mm-ss}.{extension}
+    /// Or with fullPathInName: _volumes_ext-3_dir1_dir2_{originalFilename}_mosaic_{timestamp}.{extension}
+    /// The timestamp is `referenceDate`; every file of one batch gets the same one.
     /// - Parameters:
     ///   - originalFilename: The original video filename
     ///   - videoInput: The video input; its URL gives the path when `fullPathInName` is set
     /// - Returns: The sanitized filename with configuration hash
-    public func generateFilename(originalFilename: String, videoInput: VideoInput) -> String {
+    public func generateFilename(originalFilename: String, videoInput: VideoInput, referenceDate: Date? = nil) -> String {
         if let template = filenameTemplate {
             return resolveFilenameTemplate(
                 template,
@@ -575,8 +592,8 @@ public struct MosaicConfiguration: Codable, Sendable {
             filename = String(filename.prefix(maxBaseLength))
         }
 
-        // Add config hash and extension
-        return "\(filename)_\(configurationHash).\(format.fileExtension)"
+        // Default name: the run's timestamp, not the hash (the folder already carries the hash).
+        return "\(filename)_mosaic_\(Self.timestampString(referenceDate ?? runDate ?? Date())).\(format.fileExtension)"
     }
 
     /// Resolve `filenameTemplate` against the available token set.
@@ -646,6 +663,14 @@ public struct MosaicConfiguration: Codable, Sendable {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    /// `date` formatted as `yyyy-MM-dd_HH-mm-ss` (default file name suffix).
+    fileprivate static func timestampString(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         return formatter.string(from: date)
     }
 

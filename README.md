@@ -21,6 +21,16 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.5
+
+Upgrading? Read [MIGRATING-TO-2.0.5.md](MIGRATING-TO-2.0.5.md): default width, default file names, `.auto` names.
+
+- **Default width is 2000 px** for every `MosaicConfiguration` initializer (it was 5120, 2500 or 4000).
+- **Default file name is `<name>_mosaic_<yyyy-MM-dd_HH-mm-ss>.<ext>`.** Every file of a batch shares one
+  timestamp. The folder keeps the configuration hash. A `filenameTemplate` is unchanged.
+- **`.auto` names drop the ignored width and aspect ratio:** folder `M_auto-5120x2880@2x`.
+- **A version tag publishes the GitHub release** (`.github/workflows/release.yml`).
+
 ## New in 2.0.4
 
 Upgrading? Read [MIGRATING-TO-2.0.4.md](MIGRATING-TO-2.0.4.md): `.auto` changes.
@@ -429,7 +439,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.4")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.5")
 ]
 ```
 
@@ -510,7 +520,7 @@ print("Mosaic saved to: \(mosaicURL.path)")
 
 ```swift
 public struct MosaicConfiguration {
-    var width: Int                           // Output width (default: 5120)
+    var width: Int                           // Output width (default: 2000)
     var density: DensityConfig               // Frame density (default: .m)
     var format: OutputFormat                 // JPEG, PNG, HEIF, or WebP
     var layout: LayoutConfiguration          // Layout settings
