@@ -82,6 +82,8 @@ public enum FFmpegFallback {
         } catch {
             throw MosaicError.invalidConfiguration("Can't create the cache folder \(directory.path): \(error.localizedDescription)")
         }
+        // Expiry only: evicting here could delete a file another process is reading.
+        FFmpegCache.expire(directory)
         SourceRouter.forgetVerdicts()
         settings.withLock {
             $0 = Settings(ffmpegBinaryPath: ffmpegBinaryPath, ffprobeBinaryPath: ffprobe,

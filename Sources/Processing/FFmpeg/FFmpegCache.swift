@@ -87,11 +87,6 @@ enum FFmpegCache {
         return Reservation(key: key)
     }
 
-    /// Keeps a file from eviction for as long as the lease is alive (this process only).
-    static func hold(_ file: URL, for owner: AnyObject) {
-        hold(Lease(file), for: owner)
-    }
-
     /// Keeps `lease` for as long as `owner` (the asset or composition reading the file) is alive.
     static func hold(_ lease: Lease, for owner: AnyObject) {
         // Each lease is its own key, so one owner can hold several files.

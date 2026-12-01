@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import MosaicKit
@@ -134,3 +135,50 @@ struct FFmpegCacheTests {
         }
     }
 }
+
+#if os(macOS)
+extension FFmpegCacheTests {
+    @Test("An extract's size is estimated from its bitrates and duration")
+    func extractEstimate() {
+        #expect(FFmpegExtracts.estimatedBytes(videoBitrate: 7_808_000, duration: 2) == 2_000_000)
+    }
+}
+
+/// Part of the serialized suite that owns the process-wide ``FFmpegFallback`` switch.
+extension TransportStreamSourceTests {
+    @Test("Enabling expires old files and leaves the size limit alone")
+    func enableOnlyExpires() throws {
+        try FFmpegCacheTests.withFolder { folder in
+            try FFmpegCacheTests.write("000000000000000a.mp4", in: folder, date: FFmpegCacheTests.old)
+            try FFmpegCacheTests.write("000000000000000b.mp4", in: folder)
+            // Any executable passes validation; nothing is run.
+            try FFmpegFallback.enable(ffmpegBinaryPath: "/bin/ls", ffprobeBinaryPath: "/bin/ls",
+                                      cacheDirectory: folder, maximumCacheBytes: 1)
+            defer { FFmpegFallback.disable() }
+            #expect(try FFmpegCacheTests.names(folder) == ["000000000000000b.mp4"])
+        }
+    }
+
+    @Test("A copy over the limit stays while it is read, then goes",
+          .enabled(if: ffmpegPath != nil, "needs an ffmpeg binary"))
+    func copyKeptOnlyWhileRead() async throws {
+        let ffmpeg = try #require(Self.ffmpegPath)
+        let source = try Self.fixture("hevc_stream")
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MosaicKitCache-\(UUID().uuidString)", isDirectory: true)
+        try FFmpegFallback.enable(ffmpegBinaryPath: ffmpeg, cacheDirectory: folder, maximumCacheBytes: 1)
+        defer {
+            FFmpegFallback.disable()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        var asset: AVURLAsset? = try await RemoteVideoSupport.makeAsset(url: source)
+        #expect(try Self.cachedMP4s(folder).count == 1)
+        #expect(asset != nil)
+        asset = nil
+        for _ in 0..<100 where try !Self.cachedMP4s(folder).isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(try Self.cachedMP4s(folder).isEmpty)
+    }
+}
+#endif

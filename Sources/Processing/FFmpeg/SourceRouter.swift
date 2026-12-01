@@ -141,6 +141,8 @@ enum SourceRouter {
             var verdict = try await detect(url)
             if verdict.route == .remuxed {
                 let cached = remuxFile(of: url, settings: settings)
+                // Leased before it is looked up or made, so it can't be evicted before it is read.
+                let lease = FFmpegCache.Lease(cached, trimmingTo: settings.maximumCacheBytes)
                 var file = FFmpegCache.existing(cached)
                 if file == nil, allowCopies {
                     file = try await remux(url, audioCodec: verdict.info?.audioCodec, settings: settings)
@@ -152,19 +154,21 @@ enum SourceRouter {
                 }
                 if let file {
                     let asset = AVURLAsset(url: file, options: options)
-                    FFmpegCache.hold(file, for: asset)
+                    FFmpegCache.hold(lease, for: asset)
                     return .asset(asset)
                 }
             }
             if let info = verdict.info {
+                let seekable = seekableFile(of: url, settings: settings)
+                let lease = FFmpegCache.Lease(seekable, trimmingTo: settings.maximumCacheBytes)
                 let input: URL
                 if allowCopies {
                     input = try await seekableInput(for: url, info: info, settings: settings)
                 } else {
-                    input = FFmpegCache.existing(seekableFile(of: url, settings: settings)) ?? url
+                    input = FFmpegCache.existing(seekable) ?? url
                 }
                 return .ffmpeg(FFmpegSource(original: url, input: input, info: info, settings: settings,
-                                            lease: input == url ? nil : FFmpegCache.Lease(input)))
+                                            lease: input == url ? nil : lease))
             }
         }
         #endif
@@ -275,7 +279,8 @@ enum SourceRouter {
         } catch {
             throw VideoError.processingFailed(source, error)
         }
-        FFmpegCache.evict(in: settings.cacheDirectory, toFit: size ?? 0, maximumBytes: settings.maximumCacheBytes)
+        let reservation = FFmpegCache.reserve(partial, bytes: size ?? 0, maximumBytes: settings.maximumCacheBytes)
+        defer { reservation.end() }
 
         for attempt in attempts {
             try Task.checkCancellation()
@@ -317,6 +322,8 @@ enum SourceRouter {
             } catch {
                 throw VideoError.processingFailed(source, error)
             }
+            reservation.end()
+            FFmpegCache.trim(settings.cacheDirectory, maximumBytes: settings.maximumCacheBytes)
             return destination
         }
         // ffmpeg refused every attempt, or none decoded: the caller falls back to decoding.
