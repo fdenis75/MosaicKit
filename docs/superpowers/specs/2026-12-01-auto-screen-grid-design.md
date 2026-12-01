@@ -9,6 +9,8 @@ the screen, filled with as many readable frames as fit.
 ## Goals
 
 - The output (header and ColorDNA strip included) is exactly the pixel size of the screen.
+  One exception (added after review): a header that leaves no room for a frame makes the image
+  taller than the screen.
 - No frame is cropped or distorted: a fixed grid in `.letterbox` fit.
 - The most columns and rows that keep every frame at least the minimum width.
 - No setting has to be chosen.
