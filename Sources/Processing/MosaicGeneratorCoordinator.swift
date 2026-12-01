@@ -372,6 +372,7 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
         forIphone: Bool = false,
         progressHandler: @escaping @Sendable (MosaicGenerationProgress) -> Void
     ) async throws -> [MosaicGenerationResult] {
+        let config = config.withRunDate()  // one default-name timestamp per batch
         logger.debug("🎬 Starting mosaic generation for \(fileURLs.count) file URLs")
         let epoch = batchEpoch
         let signpostVideoID = signposter.makeSignpostID()
@@ -541,6 +542,7 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
         forIphone: Bool = false,
         progressHandler: @escaping @Sendable (MosaicGenerationProgress) -> Void
     ) async throws -> [MosaicGenerationResult] {
+        let config = config.withRunDate()  // one default-name timestamp per batch
         logger.debug("🎬 Starting mosaic generation for \(videos.count) videos")
         let epoch = batchEpoch
         let signpostVideoID = signposter.makeSignpostID()

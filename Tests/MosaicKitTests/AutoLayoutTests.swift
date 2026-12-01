@@ -127,14 +127,15 @@ struct AutoLayoutTests {
     func secondRunReusesTheFile(screen: AutoScreen) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let config = config(screen, directory: directory)
+        var config = config(screen, directory: directory)
+        config.runDate = Date(timeIntervalSince1970: 1_800_000_000)
         let video = try await testVideo()
         let generator = try MetalMosaicGenerator()
         let first = try await generator.generate(for: video, config: config)
         let written = try FileManager.default.attributesOfItem(atPath: first.path)[.modificationDate] as? Date
         let second = try await generator.generate(for: video, config: config)
         #expect(first == second)
-        #expect(first.lastPathComponent.contains("auto-\(screen.pixelWidth)x\(screen.pixelHeight)"))
+        #expect(first.deletingLastPathComponent().lastPathComponent.contains("auto-\(screen.pixelWidth)x\(screen.pixelHeight)"))
         #expect(try FileManager.default.attributesOfItem(atPath: second.path)[.modificationDate] as? Date == written)
     }
 

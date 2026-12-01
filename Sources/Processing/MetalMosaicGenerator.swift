@@ -113,7 +113,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         // actual save, so a `{time}` token in outputDirectoryTemplate can't
         // resolve to a different directory between the two (generation can
         // take many seconds).
-        let referenceDate = Date()
+        let referenceDate = config.runDate ?? Date()
 
         let attemptProgressHandler = progressHandlers[videoID]
         let handlerRevision = progressHandlerRevisions[videoID]
@@ -136,7 +136,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                     let rootFolder = config.outputdirectory ?? video.url.deletingLastPathComponent()
                     let outputDir = config.generateOutputDirectory(rootDirectory: rootFolder, videoInput: video, referenceDate: referenceDate)
                     let originalFilename = video.outputBaseName
-                    let filename = config.generateFilename(originalFilename: originalFilename, videoInput: video)
+                    let filename = config.generateFilename(originalFilename: originalFilename, videoInput: video, referenceDate: referenceDate)
                     let mosaicURL = outputDir.appendingPathComponent(filename)
                     if SecurityScopedAccess.withAccess(to: outputDir, { FileManager.default.fileExists(atPath: mosaicURL.path) }) {
                         if config.gifMode == .withMosaic {
@@ -867,8 +867,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         for video: VideoInput,
         config: MosaicConfiguration,
         forIphone: Bool = false,
-        referenceDate: Date = Date()
+        referenceDate fallbackDate: Date = Date()
     ) async throws -> URL {
+        let referenceDate = config.runDate ?? fallbackDate
         let state = signposter.beginInterval("Save Mosaic")
         defer { signposter.endInterval("Save Mosaic", state) }
         signposter.emitEvent("saving mosaic","name : \(video.url.lastPathComponent)")
@@ -893,7 +894,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
         // Generate filename using configuration method
         let originalFilename = video.outputBaseName
-        let filename = config.generateFilename(originalFilename: originalFilename, videoInput: video)
+        let filename = config.generateFilename(originalFilename: originalFilename, videoInput: video, referenceDate: referenceDate)
 
         mosaicURL = baseOutputDirectory.appendingPathComponent(filename)
 

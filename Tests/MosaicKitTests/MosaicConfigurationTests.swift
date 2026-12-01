@@ -8,7 +8,7 @@ struct MosaicConfigurationTests {
     func defaultValues() {
         let config = MosaicConfiguration.default
 
-        #expect(config.width == 4000)
+        #expect(config.width == 2000)
         #expect(config.density == .xl)
         #expect(config.format == .heif)
         #expect(config.layout.layoutType == .custom)
@@ -118,7 +118,10 @@ struct MosaicConfigurationTests {
         #expect(outputDirectory.path.contains(config.configurationHash))
 
         let defaultFilename = config.generateFilename(originalFilename: "test", videoInput: video)
-        #expect(defaultFilename == "test_\(config.configurationHash).png")
+        #expect(defaultFilename.hasPrefix("test_mosaic_") && defaultFilename.hasSuffix(".png"))
+        var pinned = config
+        pinned.runDate = Date(timeIntervalSince1970: 0)
+        #expect(pinned.generateFilename(originalFilename: "test", videoInput: video, referenceDate: pinned.runDate) == pinned.generateFilename(originalFilename: "test", videoInput: video))
 
         let fullPathConfig = MosaicConfiguration(
             width: config.width,

@@ -392,6 +392,7 @@ struct FixedGridLayoutTests {
         defer { try? FileManager.default.removeItem(at: folder) }
 
         var config = gridConfig(rows: 2, columns: 3, outputDirectory: folder)
+        config.runDate = Date()  // both runs must name the mosaic alike
         let generator = try MetalMosaicGenerator()
         // First run writes the mosaic only.
         let mosaicURL = try await generator.generate(for: video, config: config)
