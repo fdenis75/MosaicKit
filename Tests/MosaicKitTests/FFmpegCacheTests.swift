@@ -61,4 +61,76 @@ struct FFmpegCacheTests {
             #expect(try Self.names(folder) == [Self.part])
         }
     }
+
+    static func threeFiles(in folder: URL) throws {
+        for (age, name) in [(30, "0000000000000001.mp4"), (20, "0000000000000002.mp4"), (10, "0000000000000003.mp4")] {
+            try write(name, in: folder, date: Date(timeIntervalSinceNow: -Double(age)))
+        }
+    }
+
+    static func partial(_ name: String, in folder: URL) -> URL {
+        FFmpegCache.partial(of: folder.appendingPathComponent(name))
+    }
+
+    @Test("Parallel jobs see each other's reservations")
+    func reservations() throws {
+        try Self.withFolder { folder in
+            try Self.threeFiles(in: folder)
+            let first = FFmpegCache.reserve(Self.partial("00000000000000f1.mp4", in: folder), bytes: 100, maximumBytes: 300)
+            let second = FFmpegCache.reserve(Self.partial("00000000000000f2.mp4", in: folder), bytes: 100, maximumBytes: 300)
+            #expect(try Self.names(folder) == ["0000000000000003.mp4"])
+            first.end()
+            second.end()
+        }
+    }
+
+    @Test("A reserved partial is counted once, at the larger of its size and its reservation")
+    func countedOnce() throws {
+        try Self.withFolder { folder in
+            try Self.threeFiles(in: folder)
+            let partial = Self.partial("00000000000000f1.mp4", in: folder)
+            let reservation = FFmpegCache.reserve(partial, bytes: 0, maximumBytes: 400)
+            try Data(count: 200).write(to: partial)
+            FFmpegCache.trim(folder, maximumBytes: 400)
+            #expect(try Self.names(folder).filter { !$0.contains(".part.") }
+                == ["0000000000000002.mp4", "0000000000000003.mp4"])
+            reservation.end()
+        }
+    }
+
+    @Test("A file larger than the limit still gets reserved")
+    func oversized() throws {
+        try Self.withFolder { folder in
+            try Self.threeFiles(in: folder)
+            let reservation = FFmpegCache.reserve(Self.partial("00000000000000f1.mp4", in: folder),
+                                                  bytes: 1_000, maximumBytes: 300)
+            #expect(try Self.names(folder).isEmpty)
+            reservation.end()
+        }
+    }
+
+    @Test("Releasing the last lease trims the folder")
+    func trimOnRelease() throws {
+        try Self.withFolder { folder in
+            let file = try Self.write("000000000000000a.mp4", in: folder, bytes: 200)
+            var first: FFmpegCache.Lease? = FFmpegCache.Lease(file, trimmingTo: 100)
+            var second: FFmpegCache.Lease? = FFmpegCache.Lease(file, trimmingTo: 100)
+            first = nil
+            #expect(try Self.names(folder) == ["000000000000000a.mp4"])
+            second = nil
+            #expect(try Self.names(folder).isEmpty)
+            _ = (first, second)
+        }
+    }
+
+    @Test("A lease taken before the file exists protects it once written")
+    func leaseBeforeWrite() throws {
+        try Self.withFolder { folder in
+            let lease = FFmpegCache.Lease(folder.appendingPathComponent("000000000000000a.mp4"))
+            try Self.write("000000000000000a.mp4", in: folder)
+            FFmpegCache.trim(folder, maximumBytes: 0)
+            #expect(try Self.names(folder) == ["000000000000000a.mp4"])
+            withExtendedLifetime(lease) {}
+        }
+    }
 }

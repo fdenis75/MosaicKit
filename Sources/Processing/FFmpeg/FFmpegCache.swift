@@ -12,38 +12,95 @@ enum FFmpegCache {
     /// A file unused for this long is deleted.
     static let maximumAge: TimeInterval = 48 * 60 * 60
 
-    /// How many readers hold each file, by resolved path. Eviction leaves held files alone.
-    private static let held = Mutex<[String: Int]>([:])
+    /// What this process is reading and writing, by ``stateKey(_:)``. Deletions happen under the
+    /// same lock, so a file can't be leased or reserved around between the check and the removal.
+    private struct State {
+        /// How many readers hold each file. Eviction and expiry leave held files alone.
+        var held: [String: Int] = [:]
+        /// The bytes each partial file being written is expected to take.
+        var reserved: [String: Int64] = [:]
+    }
+    private static let state = Mutex(State())
 
-    /// Keeps a file from eviction for as long as the lease is alive (this process only).
+    /// The resolved folder plus the file name: the same before and after the file exists.
+    private static func stateKey(_ file: URL) -> String {
+        file.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(file.lastPathComponent).path
+    }
+
+    /// Keeps a file from deletion for as long as the lease is alive (this process only). The file
+    /// need not exist yet. With `maximumBytes`, releasing the file's last lease trims its folder.
     final class Lease: Sendable {
-        private let path: String
+        private let file: URL
+        private let key: String
+        private let maximumBytes: Int64?
 
-        init(_ file: URL) {
-            let path = file.resolvingSymlinksInPath().path
-            self.path = path
-            FFmpegCache.held.withLock { $0[path, default: 0] += 1 }
+        init(_ file: URL, trimmingTo maximumBytes: Int64? = nil) {
+            let key = FFmpegCache.stateKey(file)
+            self.file = file
+            self.key = key
+            self.maximumBytes = maximumBytes
+            FFmpegCache.state.withLock { $0.held[key, default: 0] += 1 }
         }
 
         deinit {
-            let path = self.path
-            FFmpegCache.held.withLock {
-                $0[path, default: 1] -= 1
-                if $0[path] == 0 { $0[path] = nil }
+            let key = self.key
+            let released = FFmpegCache.state.withLock { state -> Bool in
+                state.held[key, default: 1] -= 1
+                guard state.held[key] == 0 else { return false }
+                state.held[key] = nil
+                return true
+            }
+            if released, let maximumBytes {
+                FFmpegCache.trim(file.deletingLastPathComponent(), maximumBytes: maximumBytes)
             }
         }
     }
 
-    /// Holds `file` for as long as `owner` (the asset or composition reading it) is alive.
+    /// Room set aside for a partial file until ``end()``.
+    final class Reservation: Sendable {
+        private let key: String
+
+        fileprivate init(key: String) {
+            self.key = key
+        }
+
+        /// Gives the room back. Safe to call more than once.
+        func end() {
+            let key = self.key
+            FFmpegCache.state.withLock { $0.reserved[key] = nil }
+        }
+
+        deinit { end() }
+    }
+
+    /// Makes room for `bytes` and counts them against the limit until the reservation ends, so
+    /// jobs writing at the same time see each other. Never waits: an oversized file empties what
+    /// it can and is written anyway.
+    static func reserve(_ partial: URL, bytes: Int64, maximumBytes: Int64) -> Reservation {
+        let directory = partial.deletingLastPathComponent()
+        let key = stateKey(partial)
+        expire(directory)
+        state.withLock {
+            evict(&$0, in: directory, toFit: bytes, maximumBytes: maximumBytes)
+            $0.reserved[key] = bytes
+        }
+        return Reservation(key: key)
+    }
+
+    /// Keeps a file from eviction for as long as the lease is alive (this process only).
     static func hold(_ file: URL, for owner: AnyObject) {
-        let lease = Lease(file)
+        hold(Lease(file), for: owner)
+    }
+
+    /// Keeps `lease` for as long as `owner` (the asset or composition reading the file) is alive.
+    static func hold(_ lease: Lease, for owner: AnyObject) {
         // Each lease is its own key, so one owner can hold several files.
         objc_setAssociatedObject(owner, Unmanaged.passUnretained(lease).toOpaque(), lease, .OBJC_ASSOCIATION_RETAIN)
     }
 
     static func isHeld(_ file: URL) -> Bool {
-        let path = file.resolvingSymlinksInPath().path
-        return held.withLock { $0[path] != nil }
+        let key = stateKey(file)
+        return state.withLock { $0.held[key] != nil }
     }
 
     /// The cache file of `source`: the first 16 hex digits of the SHA-256 of its URL (plus, for a
@@ -131,12 +188,17 @@ enum FFmpegCache {
         }
     }
 
-    /// Deletes the files, finished or partial, unused for ``maximumAge``. Files being read are kept.
+    /// Deletes the files, finished or partial, unused for ``maximumAge``. Files being read or
+    /// written are kept.
     static func expire(_ directory: URL, now: Date = Date()) {
-        guard let old = try? entries(in: directory, where: { isCacheFile($0) || isPartialFile($0) }) else { return }
-        for entry in old where now.timeIntervalSince(entry.used) > maximumAge && !isHeld(entry.url) {
-            try? FileManager.default.removeItem(at: entry.url)
-            logger.info("Expired \(entry.url.lastPathComponent, privacy: .public) from the ffmpeg cache")
+        state.withLock { state in
+            guard let found = try? entries(in: directory, where: { isCacheFile($0) || isPartialFile($0) }) else { return }
+            for entry in found where now.timeIntervalSince(entry.used) > maximumAge {
+                let key = stateKey(entry.url)
+                guard state.held[key] == nil, state.reserved[key] == nil else { continue }
+                try? FileManager.default.removeItem(at: entry.url)
+                logger.info("Expired \(entry.url.lastPathComponent, privacy: .public) from the ffmpeg cache")
+            }
         }
     }
 
@@ -147,15 +209,27 @@ enum FFmpegCache {
     }
 
     /// Deletes the least recently used files until `incoming` more bytes fit in `maximumBytes`.
-    /// Partial files count but are never deleted here. Files being read are skipped, so the cache
-    /// can stay over its limit while they are.
+    /// Partial files and reservations count but are never deleted here. Files being read are
+    /// skipped, so the cache can stay over its limit while they are.
     static func evict(in directory: URL, toFit incoming: Int64, maximumBytes: Int64) {
+        state.withLock { evict(&$0, in: directory, toFit: incoming, maximumBytes: maximumBytes) }
+    }
+
+    private static func evict(_ state: inout State, in directory: URL, toFit incoming: Int64, maximumBytes: Int64) {
         guard var files = try? files(in: directory) else { return }
-        let partials = (try? entries(in: directory, where: isPartialFile)) ?? []
-        var total = (files + partials).reduce(0) { $0 + $1.size }
+        var partials: [String: Int64] = [:]
+        for entry in (try? entries(in: directory, where: isPartialFile)) ?? [] {
+            partials[stateKey(entry.url)] = entry.size
+        }
+        // A reserved partial counts once, at the larger of its size and its reservation.
+        let folder = directory.resolvingSymlinksInPath().path
+        for (key, bytes) in state.reserved where (key as NSString).deletingLastPathComponent == folder {
+            partials[key] = max(bytes, partials[key] ?? 0)
+        }
+        var total = files.reduce(0) { $0 + $1.size } + partials.values.reduce(0, +)
         while total + incoming > maximumBytes, !files.isEmpty {
             let oldest = files.removeFirst()
-            if isHeld(oldest.url) { continue }
+            if state.held[stateKey(oldest.url)] != nil { continue }
             try? FileManager.default.removeItem(at: oldest.url)
             total -= oldest.size
             logger.info("Evicted \(oldest.url.lastPathComponent, privacy: .public) from the ffmpeg cache")
