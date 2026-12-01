@@ -561,7 +561,8 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// - Parameters:
     ///   - originalFilename: The original video filename
     ///   - videoInput: The video input; its URL gives the path when `fullPathInName` is set
-    /// - Returns: The sanitized filename with configuration hash
+    ///   - referenceDate: Timestamp for the default name; `nil` uses `runDate`, else now
+    /// - Returns: The sanitized filename (default: `<name>_mosaic_<timestamp>.<ext>`)
     public func generateFilename(originalFilename: String, videoInput: VideoInput, referenceDate: Date? = nil) -> String {
         if let template = filenameTemplate {
             return resolveFilenameTemplate(

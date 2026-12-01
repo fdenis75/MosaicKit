@@ -136,7 +136,7 @@ flowchart LR
 - **2.0.2** (2026-11-30): frame labels sized from their thumbnail and drawn in the corner their position names.
 - **2.0.3** (2026-12-01): mesh-gradient movie-color background, movie colors on by default (I-47, I-48), `postID` removed (source-breaking, #105); ffmpeg cache limit and expiry (I-44, I-49, #106). `MIGRATING-TO-2.0.3.md`.
 - **2.0.4** (2026-12-01): `.auto` fills the screen with a letterboxed grid of readable frames (L-2, I-50); no API change; `.auto` output names carry the screen size. No benchmark run. See `MIGRATING-TO-2.0.4.md`.
-- **2.0.5** (2026-12-02): default width 2000 px everywhere; default file name `<name>_mosaic_<batch timestamp>`; `.auto` hash without width and aspect (📁); a pushed version tag publishes the release (`release.yml`).
+- **2.0.5** (2026-12-01): default width 2000 px everywhere; default file name `<name>_mosaic_<batch timestamp>`; `.auto` hash without width and aspect (📁); a pushed version tag publishes the release (`release.yml`).
 
 ## 8. Tracking
 
