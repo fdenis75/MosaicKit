@@ -2,11 +2,6 @@ import Foundation
 import CoreGraphics
 import OSLog
 import Synchronization
-#if canImport(AppKit)
-import AppKit
-#elseif canImport(UIKit)
-import UIKit
-#endif
 
 /// Handles mosaic layout calculations and optimization
 // @available(macOS 26, iOS 26, *)
@@ -21,29 +16,6 @@ public final class LayoutProcessor {
     }
     private var layoutCache: [String: MosaicLayout] = [:]
 
-    
-    /// Get the screen with the largest size
-    private func getLargestScreen() -> (size: CGSize, scale: CGFloat)? {
-        let state = signposter.beginInterval("Get Largest Screen")
-        defer { signposter.endInterval("Get Largest Screen", state) }
-        
-        #if canImport(AppKit)
-        let screens = NSScreen.screens
-        guard let largestScreen = screens.max(by: { screen1, screen2 in
-            let size1 = screen1.frame.size
-            let size2 = screen2.frame.size
-            return (size1.width * size1.height) < (size2.width * size2.height)
-        }) else { return nil }
-        
-        return (largestScreen.visibleFrame.size, largestScreen.backingScaleFactor)
-        #elseif canImport(UIKit)
-        // iOS doesn't support multiple screens in the same way, so return main screen
-        let mainScreen = UIScreen.main
-        return (mainScreen.bounds.size, mainScreen.scale)
-        #else
-        return nil
-        #endif
-    }
     
     /// Initialize a new layout processor
     public init(aspectRatio: CGFloat = 16.0 / 9.0) {
@@ -69,14 +41,14 @@ public final class LayoutProcessor {
     ///   - mosaicAspectRatio: The mosaic's aspect preset
     ///   - thumbnailCount: Number of thumbnails to include
     ///   - mosaicWidth: Desired width of the mosaic
-    ///   - density: Density configuration for layout
+    ///   - density: Density configuration; for ``LayoutType/auto`` it sets the minimum frame width
     ///   - layoutType: The layout algorithm
     ///   - grid: The rows, columns and fit mode for ``LayoutType/fixedGrid``; ignored otherwise
     ///   - spacing: `LayoutConfiguration.spacing`, read by ``LayoutType/fixedGrid``
     ///   - reservedHeight: ``LayoutType/fixedGrid`` with ``GridFitMode/adaptCanvas``, and
     ///     ``LayoutType/uneven``: upper bound of the header and ColorDNA strip height
-    ///   - overlayHeight: ``LayoutType/fixedGrid`` in a fixed-aspect mode: exact header and
-    ///     ColorDNA strip height
+    ///   - overlayHeight: ``LayoutType/fixedGrid`` in a fixed-aspect mode, and ``LayoutType/auto``:
+    ///     exact header and ColorDNA strip height
     /// - Returns: Optimal layout for the mosaic; an empty layout when a grid cannot be laid out
     ///   (``planFixedGrid(_:sourceAspectRatio:mosaicAspectRatio:mosaicWidth:spacing:reservedHeight:overlayHeight:)`` says why)
     public func calculateLayout(
@@ -122,14 +94,17 @@ public final class LayoutProcessor {
 
         switch layoutType {
         case .auto:
-            // The screen only gives the shape; width and count are the configured ones.
-            let screenAspect = getLargestScreen().map { $0.size.width / max($0.size.height, 1) }
-            layout = calculateAutoLayout(
-                originalAspectRatio: originalAspectRatio,
-                thumbnailCount: thumbnailCount,
-                mosaicWidth: mosaicWidth,
-                screenAspect: screenAspect.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? mosaicAspectRatio.ratio
-            )
+            // The screen gives the canvas and the density the frame size; `thumbnailCount`,
+            // `mosaicWidth` and `mosaicAspectRatio` only matter without a screen (I-50).
+            guard case .layout(let planned, _, _) = planAutoGrid(
+                screen: AutoScreen.resolve(width: mosaicWidth, aspectRatio: mosaicAspectRatio),
+                sourceAspect: originalAspectRatio, density: density, spacing: spacing,
+                overlayHeight: overlayHeight
+            ) else {
+                return MosaicLayout(rows: 0, cols: 0, thumbnailSize: .zero, positions: [], thumbCount: 0,
+                                    thumbnailSizes: [], mosaicSize: .zero)
+            }
+            layout = planned
         case .classic:
             layout = calculateClassicLayout(
                 originalAspectRatio: originalAspectRatio,
@@ -200,7 +175,9 @@ public final class LayoutProcessor {
     ///   - duration: Video duration in seconds
     ///   - width: Mosaic width
     ///   - density: Density configuration
-    ///   - layoutType: The layout algorithm; ``LayoutType/auto`` counts from the screen size
+    ///   - layoutType: The layout algorithm. ``LayoutType/auto`` ignores this value:
+    ///     ``calculateLayout(originalAspectRatio:mosaicAspectRatio:thumbnailCount:mosaicWidth:density:layoutType:grid:spacing:reservedHeight:overlayHeight:)``
+    ///     decides its count
     ///   - videoAR: The video's aspect ratio (width / height)
     ///   - grid: For ``LayoutType/fixedGrid``, the count is exactly `rows × columns`
     /// - Returns: Optimal number of thumbnails

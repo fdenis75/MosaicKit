@@ -6,7 +6,7 @@ import Testing
 /// settings are honored.
 @Suite("Layout coherence")
 struct LayoutCoherenceTests {
-    static let layouts: [LayoutType] = [.classic, .custom, .auto]
+    static let layouts: [LayoutType] = [.classic, .custom]
     private static let sources: [CGFloat] = [16.0 / 9.0, 9.0 / 16.0, 4.0 / 3.0]
     private static let widths = [640, 1000, 2000, 3000, 5000, 10_000]
     private static let minutes: [Double] = [1, 5, 10, 15, 30, 60, 120]
@@ -95,15 +95,5 @@ struct LayoutCoherenceTests {
             originalAspectRatio: 16.0 / 9.0, mosaicAspectRatio: .vertical, thumbnailCount: 219,
             mosaicWidth: 1000, density: .xs, layoutType: .classic)
         #expect(layout.mosaicSize.height > layout.mosaicSize.width)
-    }
-
-    @Test("The auto layout takes the screen's shape and the configured width (I-41)")
-    func autoScreenShape() {
-        let layout = LayoutProcessor().calculateAutoLayout(
-            originalAspectRatio: 16.0 / 9.0, thumbnailCount: 60, mosaicWidth: 3000,
-            screenAspect: 390.0 / 844.0)
-        #expect(layout.mosaicSize.width == 3000)
-        #expect(layout.mosaicSize.height > layout.mosaicSize.width)
-        #expect(layout.thumbCount >= 60)
     }
 }

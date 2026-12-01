@@ -171,18 +171,6 @@ struct LayoutProcessorTests {
         #expect(LayoutType.allCases == [.auto, .custom, .classic, .fixedGrid, .uneven])
     }
 
-    // MARK: - calculateLayout: auto (I-9)
-
-    @Test("Auto layout follows a phone screen's shape at the configured width (I-9, I-41)")
-    func autoLayoutOnIPhoneScreen() {
-        let layout = makeProcessor().calculateAutoLayout(
-            originalAspectRatio: wideAR, thumbnailCount: 6, mosaicWidth: 1170, screenAspect: 390.0 / 844.0
-        )
-        #expect(layout.positions.count >= 6)
-        #expect(layout.cols >= 1 && layout.rows >= 1)
-        #expect(layout.mosaicSize.width == 1170)
-    }
-
     // MARK: - calculateLayout: iphone
 
     @Test("iPhone layout uses a fixed mosaic width of 1200 regardless of requested width")

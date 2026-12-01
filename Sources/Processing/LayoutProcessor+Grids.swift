@@ -102,11 +102,4 @@ extension LayoutProcessor {
             positions: positions, thumbCount: positions.count, thumbnailSizes: sizes,
             mosaicSize: CGSize(width: CGFloat(mosaicWidth), height: y - spacing))
     }
-
-    /// A uniform grid in the shape of a screen, at the configured width.
-    func calculateAutoLayout(originalAspectRatio: CGFloat, thumbnailCount: Int, mosaicWidth: Int,
-                             screenAspect: CGFloat) -> MosaicLayout {
-        uniformGrid(originalAspectRatio: originalAspectRatio, thumbnailCount: thumbnailCount,
-                    mosaicWidth: mosaicWidth, aspect: screenAspect)
-    }
 }
