@@ -21,6 +21,8 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.4
+
 Upgrading? Read [MIGRATING-TO-2.0.4.md](MIGRATING-TO-2.0.4.md): `.auto` changes.
 
 - **`.auto` fills the screen.** The mosaic has the screen's exact pixel size and as many letterboxed
@@ -59,7 +61,7 @@ Upgrading? Read [MIGRATING-TO-2.0.3.md](MIGRATING-TO-2.0.3.md): this release rem
 
 - **`classic`, `custom` and `auto` layouts are coherent.** A longer video, higher density or wider mosaic never gives fewer thumbnails,
   cells are at least 50 px wide, `classic` follows the mosaic aspect, and `auto` now honors width and density
-  (`auto` changed again after 2.0.3).
+  (`auto` changed again in 2.0.4).
   Mosaics made with these layouts look different than with 2.0.0: read [MIGRATING-TO-2.0.1.md](MIGRATING-TO-2.0.1.md).
 - **`LayoutType.iphone` is deprecated.**
 
@@ -427,7 +429,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.3")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.4")
 ]
 ```
 

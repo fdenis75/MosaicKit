@@ -211,7 +211,7 @@ Plus these end-to-end tests on `embeddedAsset/test_video.mp4` (load it as the ot
 - [ ] **Step 1: Write the docs.** The migration note must state: output is screen-sized; `width` and `aspectRatio` are ignored; density sets the minimum frame width (XXL 400, XL 283, L 231, M 200, S 141, XS 115, XXS 100 pt); file names change to `auto-WxH`, so old `auto` outputs are regenerated; frame counts change, animations included; sampling is uniform; `calculateThumbnailCount` is ignored for `.auto`.
 - [ ] **Step 2: Run** `python3 codebase-analysis-docs/assets/doc_check.py`. Expected: no errors; re-verify any changed anchor before updating its hash.
 - [ ] **Step 3: Check iOS** with the `ios-compat-checker` agent, and the diff with `rules-card-reviewer`.
-- [ ] **Step 4: Render** `/Users/francois/Dev/testvids/concat_output.mp4` with `.auto` / `.m` through a temporary uncommitted test, copy it to `/Users/francois/Dev/testvids/auto-samples/auto-final.jpg`. Expected: 5120 × 2880, 12 × 12 grid. Delete the temporary test.
+- [ ] **Step 4: Render** `~/Dev/testvids/concat_output.mp4` with `.auto` / `.m` through a temporary uncommitted test, copy it to `~/Dev/testvids/auto-samples/auto-final.jpg`. Expected: 5120 × 2880, 12 × 12 grid. Delete the temporary test.
 - [ ] **Step 5: Commit** `docs: describe the screen-sized auto layout (I-50)`, then delete the worktree's `.build`.
 
 Push, PR, tag and the Tessera bump are not part of this plan; they wait for the maintainer.
