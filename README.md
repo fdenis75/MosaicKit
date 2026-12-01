@@ -21,8 +21,10 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
-- **Behavior change: timestamp and frame labels scale with their thumbnail.** The label text now spans about a third of the
+- **Behavior change: timestamp and frame labels scale with their thumbnail.** The label text now spans about a quarter of the
   thumbnail's width at every mosaic width (it was too large on narrow mosaics and too small on wide ones).
+- **Behavior change: label positions match their names.** `topLeft` and `topRight` labels used to be drawn at the bottom, and
+  `bottomLeft` and `bottomRight` at the top.
 - **Behavior change: movie colors are on by default in every initializer.** `MosaicConfiguration()` and
   `MosaicConfiguration(density:)` used to give a solid gray background. Pass `useMovieColorsForBg = false` to keep it.
 - **The movie-color background no longer fades to transparent at its edges.** A video with a single

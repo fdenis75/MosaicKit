@@ -67,9 +67,9 @@ struct ThumbnailProcessorTests {
     // MARK: - addTimestampToImage: label size
 
     /// The cell width differs from the frame width whenever the compositor scales the frame.
-    @Test("Timestamp text spans about a third of the frame at any size",
+    @Test("Timestamp text spans about a quarter of the frame at any size",
           arguments: [(200, 200), (425, 425), (850, 850), (1058, 661), (1920, 960)])
-    func timestampSpansAThirdOfTheFrame(imageWidth: Int, cellWidth: Int) throws {
+    func timestampSpansAQuarterOfTheFrame(imageWidth: Int, cellWidth: Int) throws {
         let height = imageWidth * 9 / 16
         let image = makeImage(width: imageWidth, height: height, red: 0, green: 0, blue: 0)
         let result = makeProcessor().addTimestampToImage(
@@ -90,7 +90,30 @@ struct ThumbnailProcessorTests {
         }
         let textWidth = try #require(columns.last) - (try #require(columns.first)) + 1
         let fraction = Double(textWidth) / Double(imageWidth)
-        #expect(abs(fraction - 1.0 / 3.0) < 0.03, "text covers \(fraction) of the frame")
+        #expect(abs(fraction - 1.0 / 4.0) < 0.03, "text covers \(fraction) of the frame")
+    }
+
+    @Test("A label is drawn in the corner its position names",
+          arguments: [(FrameLabelPosition.topLeft, true, true), (.topRight, true, false),
+                      (.bottomLeft, false, true), (.bottomRight, false, false)])
+    func labelSitsInItsNamedCorner(position: FrameLabelPosition, top: Bool, left: Bool) throws {
+        let width = 400, height = 225
+        let result = makeProcessor().addTimestampToImage(
+            image: makeImage(width: width, height: height, red: 0, green: 0, blue: 0),
+            timestamp: "00:00:00", size: CGSize(width: width, height: height),
+            labelConfig: FrameLabelConfig(position: position, backgroundStyle: .none))
+
+        let context = try #require(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(result, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let pixels = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        // Row 0 of the buffer is the top of the image.
+        let lit = (0..<(width * height)).filter { pixels[$0 * 4] > 128 }
+        #expect(!lit.isEmpty)
+        #expect(lit.allSatisfy { ($0 / width < height / 2) == top })
+        #expect(lit.allSatisfy { ($0 % width < width / 2) == left })
     }
 
     // MARK: - addTimestampToImage: FrameLabelFormat variants
