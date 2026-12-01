@@ -23,7 +23,7 @@ the screen, filled with as many readable frames as fit.
 ## Rules
 
 - **Screen:** the one with the most pixels, full screen (menu bar and Dock included).
-- **Minimum frame width:** `160 / √density.factor` points × the screen's scale. `.m` is 160 pt;
+- **Minimum frame width:** `200 / √density.factor` points × the screen's scale. `.m` is 200 pt;
   a denser setting gives narrower frames and more of them.
 - **Grid:** columns and rows are each the maximum that keeps the letterboxed frame at least that
   wide, within the fixed-grid limits (50 per axis, 1000 cells).
@@ -40,13 +40,13 @@ the screen, filled with as many readable frames as fit.
    limited to the five `AspectRatio` presets.
 3. Revert the pre-2.0.1 code: fails the goals above.
 
-For the minimum width: a fixed 160 pt (a wrong guess needs a release), a new parameter (not
+For the minimum width: a fixed width (a wrong guess needs a release), a new parameter (not
 "auto" any more) and two `auto-*` layout names (two persisted names for two steps) were rejected
 in favour of reusing density.
 
-## Open
+## Decided from samples
 
-- The 160 pt base is confirmed from samples at 120, 160 and 200 pt rendered from a real video.
+200 pt, chosen over 120 and 160 from renders of a real video on a 5120×2880 screen.
 
 ## Left to the builder
 
