@@ -86,6 +86,12 @@ struct AutoLayoutTests {
         #expect(config(unscaled).configurationHash.hasSuffix("_auto-5120x2880"))
     }
 
+    @Test("The hash leaves out the ignored width and aspect ratio")
+    func hashOmitsIgnoredValues() {
+        #expect(config(Self.fiveK).configurationHash == "XXL_auto-5120x2880@2x")
+        #expect(config(Self.fullHD).configurationHash == "XXL_auto-1920x1080")
+    }
+
     @Test("A header taller than the screen makes a taller image instead of failing")
     func oversizedHeader() async throws {
         var config = config(Self.fullHD)

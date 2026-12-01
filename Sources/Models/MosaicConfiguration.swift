@@ -359,7 +359,11 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// Generate a configuration hash string for folder naming
     /// Format: "{width}_{density}_{aspectRatio}_{layoutType}"
     /// Example: "5120_XL_16-9_custom"
+    ///
+    /// `.auto` ignores width and aspect ratio, so its hash leaves them out and ends with the
+    /// screen resolution: `"M_auto-5120x2880@2x"`.
     public var configurationHash: String {
+        if layout.layoutType == .auto { return "\(density.name)_\(layoutToken)" }
         let aspectRatioString = layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-")
         return "\(width)_\(density.name)_\(aspectRatioString)_\(layoutToken)"
     }
