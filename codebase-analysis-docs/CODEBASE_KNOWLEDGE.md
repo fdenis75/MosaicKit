@@ -152,7 +152,7 @@ compute shaders for compositing, and ImageIO for encoding. On macOS, previews ca
 transcoded by an external `ffmpeg` binary.
 
 - **Platforms:** macOS 26+, iOS 26+, macCatalyst 26+ (`Package.swift` `platforms:`)
-  [[F:Package.swift#8#721e2854]].
+  [[F:Package.swift#8#78172835]].
 - **Language/tooling:** Swift 6.2 (`swift-tools-version: 6.2`), strict concurrency (CI builds
   iOS with `SWIFT_STRICT_CONCURRENCY=complete`).
 - **License:** Apache 2.0 (`LICENSE`).
@@ -170,8 +170,8 @@ The package is a library. Nothing in this repo is an end-user app. Its consumers
 | **Apps with persisted work queues** | Stable job IDs, pause, retry, and cancel | `VideoSource` (`GenerationJobController` was removed in 2.0) (Codable, no I/O on construction) |
 | **Web/social publishing workflows** | Web-friendly formats and animated teasers | `.webp` still/animated output, `GifSize` presets, `AspectRatio.vertical` (9:16) |
 
-The fields `postID` and `VideoMetadata.custom`, plus the removed `serviceName`/`creatorName`
-fields (README "New in 1.3.0"), show that the library was first built for an app that organized
+The field `VideoMetadata.custom`, plus the removed `serviceName`/`creatorName`
+(README "New in 1.3.0") and `postID` (removed in 2.0.3) fields, show that the library was first built for an app that organized
 downloaded videos by **service/creator/post**. That coupling has mostly been removed, but a few
 traces remain. For example, `{service}` and `{creator}` are still listed as filename tokens in
 the `MosaicConfiguration.filenameTemplate` doc comment.
@@ -196,7 +196,7 @@ the `MosaicConfiguration.filenameTemplate` doc comment.
 | Package | Pinned | Linked into | Actual use |
 |---|---|---|---|
 | ~~`apple/swift-log`~~ | — | — | **Removed in S-1 (#38).** It was declared but never imported; all logging uses OSLog's `Logger(subsystem: "com.mosaicKit", …)`. |
-| `DenDmitriev/DominantColors` | 1.2.2 | `MosaicKit` | Dominant-color extraction for the gradient mosaic background (`MetalImageProcessor.swift` ~L593–601) |
+| ~~`DenDmitriev/DominantColors`~~ | — | — | **Removed in 2.0.3.** The background colors come from `MosaicPalette`. |
 | `samsonjs/SJSAssetExportSession` | 0.4.0 | `MosaicKit` | `.sjs` preview export mode; its `VideoOutputSettings.Codec` type also appears in the public models (`VideoFormat.swift`, `PreviewConfiguration.swift`, `PreviewExportDescription.swift`) |
 | `awxkee/webp.swift` (→ `libwebp-ios` 1.1.1, a **binary xcframework**) | 1.1.2 | **`MosaicKitWebP` only** | Still and animated WebP encoding |
 
@@ -229,7 +229,6 @@ graph LR
   P2 --> T2
   T2 --> T1
   T2 --> W[webp.swift → libwebp-ios xcframework]
-  T1 --> D2[DominantColors]
   T1 --> D3[SJSAssetExportSession]
   T3 --> T1
   T3 --> T2
@@ -276,7 +275,8 @@ work as the package stands. The files in `Examples/` are reference snippets only
 │   │   ├── FFmpeg/                    Opt-in macOS ffmpeg fallback for sources AVFoundation can't read (2.0, I-38)
 │   │   ├── LayoutProcessor.swift      Thumbnail count + layout algorithms + cache
 │   │   ├── ThumbnailProcessor.swift   Frame extraction/streaming, labels, metadata header rendering
-│   │   ├── MetalImageProcessor.swift  Metal pipeline + DominantColors background
+│   │   ├── MetalImageProcessor.swift  Metal pipeline + mesh background
+│   │   ├── MosaicPalette.swift        background colors and mesh math (pure)
 │   │   ├── OverlayProcessor.swift     Color DNA strip, watermark, average color
 │   │   ├── AnimatedGifGenerator.swift GIF/HEICS/WebP animation writer
 │   │   ├── OutputTransaction.swift    Staging file + atomic rename/exclusive-create commit
@@ -314,7 +314,7 @@ Each feature has a stable ID (F1…F13) that later phases reuse.
 | **F2** | **Video input & inspection** | Load the metadata that sizing and labels depend on (duration, dimensions, fps, codec, bitrate, size) once, validate it, and make it serializable for queues. | `VideoSource` (Codable; `inspect()` loads metadata), `VideoInput` (inspected; `init(from:)` throws, while the legacy `init(url:…) async` never throws and falls back to the values you passed in), `VideoInput.validate()`, `VideoMetadataExtractor` actor. |
 | **F3** | **Mosaic generation** | Core product: a single image that summarizes a whole video, for browsing, cataloguing, and sharing. | `MetalMosaicGenerator.generate(for:config:forIphone:) → URL`, `generateMosaicImage(…) → CGImage` (in memory, nothing saved), `generateallcombinations` (3 widths × 7 densities, always HEIF). Rejects videos shorter than **5 s**. |
 | **F4** | **Layout engine** | Choose how many frames and how to arrange them so the sheet is readable at the target size and aspect ratio. | `LayoutProcessor.calculateThumbnailCount` + `calculateLayout`. 6 `LayoutType`s (`dynamic` was removed in 2.0): `custom` (default, three-zone), `classic`, `auto` (screen-shaped, not cached), `iphone` (deprecated), `fixedGrid` (caller-chosen rows × columns with four fit modes; `planFixedGrid` plans one without a video, for live previews), `uneven` (tiles in several sizes, U-2). 5 `AspectRatio`s. `DensityConfig` scales frame count from 0.25× to 4×. |
-| **F5** | **Overlays & annotations** | Make the sheet informative and brandable: timestamps show *where* each frame comes from, the header shows *what* the file is, the watermark shows ownership, and Color DNA gives a visual fingerprint. | `OverlayConfiguration` (`FrameLabelConfig`, `HeaderConfig` with `MetadataField`s, `WatermarkConfig`, `ColorDNAConfig`). Rendering is split between `ThumbnailProcessor` (labels, header), `OverlayProcessor` (DNA, watermark), and `MetalImageProcessor` (borders/shadow, dominant-color background). |
+| **F5** | **Overlays & annotations** | Make the sheet informative and brandable: timestamps show *where* each frame comes from, the header shows *what* the file is, the watermark shows ownership, and Color DNA gives a visual fingerprint. | `OverlayConfiguration` (`FrameLabelConfig`, `HeaderConfig` with `MetadataField`s, `WatermarkConfig`, `ColorDNAConfig`). Rendering is split between `ThumbnailProcessor` (labels, header), `OverlayProcessor` (DNA, watermark), and `MetalImageProcessor` (borders/shadow, mesh background; the header's default text color follows it). |
 | **F6** | **Animated export** | A lightweight animated teaser (GIF/HEICS/WebP) for places where a big still or a video is not suitable. | `MosaicConfiguration.gifMode` (`.disabled` / `.withMosaic` / `.gifOnly`), `gifSize`, `animatedFormat` (default `.webp`), `gifFps` (default 10). Written by `AnimatedGifGenerator.save`. |
 | **F7** | **Optional WebP support** | Offer web-optimized output without making every client pay the SwiftUI-Preview cost of a binary xcframework. | `MosaicKitWebP` product, `MosaicKitWebPEncoding` protocol, `MosaicKitWebPSupport.encoder` registry. |
 | **F8** | **Preview video (highlight reel)** | A short watchable summary of a long video. It can play instantly (`AVPlayerItem`) or be saved to a file for sharing or storage. | `PreviewVideoGenerator.generate(for:config:progressHandler:) → URL` and `generateComposition(…) → AVPlayerItem`. Implemented by `PreviewGenerationLogic` (validate → timestamps → compose → export). Clip count comes from `PreviewConfiguration.extractCount(forVideoDuration:)`, which is a density base (4…48) plus a log-duration adjustment. |
@@ -465,7 +465,7 @@ register:
 2. **Mosaic output-dimension limit.** `MetalMosaicGenerator` rejects `config.width > 16_384`
    inside generation (not in `validate()`) and videos shorter than 5 s, both as
    `MosaicError.invalidVideo`.
-   [[F:Sources/Processing/MetalMosaicGenerator.swift#314-317#e760c64b]]
+   [[F:Sources/Processing/MetalMosaicGenerator.swift#328-331#38df9ea0]]
 3. **Preview skip-if-exists never matches in default naming mode.** With `fullPathInName ==
    false` and no `filenameTemplate`, `PreviewConfiguration.generateFilename` embeds a
    run-time timestamp (`yyyy-MM-dd_HH-mm-ss`). As a result, `overwrite == false` never finds an
@@ -608,7 +608,7 @@ Full version with more edges: `codebase-analysis-docs/assets/component-map.mmd`.
 | `SourceRouter` (2.0) | internal `enum` (static); verdicts in a `Mutex` | verdict per source and contents (≤ 1024) | `ContainerSniffer`, `ffprobe`/`ffmpeg` (`FFmpegRunner`), `FFmpegCache`, `RemuxJobs` (`actor`) |
 | `LayoutProcessor` | `public final class` (not `Sendable`); `NSRecursiveLock` guards `calculateLayout` and the aspect-ratio property | `storedAspectRatio`, `layoutCache` (≤ 64 entries) | `NSScreen` / `UIScreen` (for `.auto`) |
 | `ThumbnailProcessor` | `final class: Sendable` (immutable) | none (config snapshot, `decodeQualityScale` clamped 1…4) | `AVAssetImageGenerator`, CoreText/CoreGraphics |
-| `MetalImageProcessor` | `final class: @unchecked Sendable` | `MTLDevice`, one `MTLCommandQueue`, 4 pipelines, `CVMetalTextureCache`, `CIContext`, metrics `Mutex` | Metal, DominantColors, CoreImage |
+| `MetalImageProcessor` | `final class: @unchecked Sendable` | `MTLDevice`, one `MTLCommandQueue`, 4 pipelines, `CVMetalTextureCache`, `CIContext`, metrics `Mutex` | Metal, CoreImage |
 | `OverlayProcessor` | `enum` (static) | none | CoreGraphics |
 | `AnimatedGifGenerator` | `struct` (static `save`) | none | ImageIO, `MosaicKitWebPSupport` |
 | `FFmpegEncoder` | `enum` (static); `encode`/`exportPassthrough` are **`@MainActor`**, `runFFmpeg` nonisolated | none | `Process`, `AVAssetExportSession` |
@@ -630,7 +630,7 @@ sequenceDiagram
   Gen->>Gen: validate · skip-if-exists · layout
   Gen->>Thumb: processedFramesStream(layout)
   Thumb-->>GPU: (index, labeled CGImage) stream
-  GPU->>GPU: bg from first 5 frames · 20-frame cmd buffers · barrier · readback
+  GPU->>GPU: 20-frame cmd buffers · barrier · mesh under tiles · readback
   GPU-->>Gen: CGImage
   Gen->>Gen: Color DNA · watermark
   Gen->>FS: encode → staging → commit
@@ -642,9 +642,9 @@ Full sequence including the coordinator: `codebase-analysis-docs/assets/mosaic-s
 #### Stage-by-stage table
 
 The stage body is `MetalMosaicGenerator.generate`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#79-229#e760c64b]]. Since S-2, stages 2–5 run in
+[[F:Sources/Processing/MetalMosaicGenerator.swift#93-243#38df9ea0]]. Since S-2, stages 2–5 run in
 `planMosaic`, stages 6–12 in `composeMosaic` and stage 14 in `exportAnimation`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#305-657#e760c64b]]. `generateMosaicImage` calls
+[[F:Sources/Processing/MetalMosaicGenerator.swift#319-705#38df9ea0]]. `generateMosaicImage` calls
 the same `planMosaic` + `composeMosaic`, so both entry points compose the same image.
 
 | # | Stage | Code | Runs on | Key facts |
@@ -655,14 +655,14 @@ the same `planMosaic` + `composeMosaic`, so both entry points compose the same i
 | 3 | Thumbnail count | `LayoutProcessor.calculateThumbnailCount` [[F:Sources/Processing/LayoutProcessor.swift#207-237#8c8a3b82]] | generator actor | `count = clamp((width/200 + 10·ln(duration)) × density.factor, 4, 800)`. `.auto` uses the same formula since 2.0.1 (I-41). `.fixedGrid` returns exactly `rows × columns`, before the short-video rule (G-2). |
 | 4 | Layout | `LayoutProcessor.calculateLayout` [[F:Sources/Processing/LayoutProcessor.swift#82-180#8c8a3b82]] | generator actor (under `NSRecursiveLock`) | Cache key: `aspectRatio-originalAR-count-width-density-layoutType`. `.auto` is never cached. For `.fixedGrid` the key gains `-grid=<R>x<C>-<fit>-<tol>-<fill>-sp=<spacing>-rh=<reservedHeight>`; for `.uneven`, `-rh=<reservedHeight>`. Invalid input returns an **empty** layout, which later throws "Empty mosaic layout" (a grid is planned first by `makeLayout`, so it throws its own typed error instead). The deprecated `.iphone` (the switch's `default`) forces width 1200, 1 column, max height 8000. |
 | 5 | Aspect normalization | `planMosaic`: `adjustedConfig.updateAspectRatio(AspectRatio.findNearest(to: layout.mosaicSize))` | generator actor | The config passed down may carry a **different** `layout.aspectRatio` than the caller set. Path/filename generation still uses the caller's original `config`. |
-| 6 | Header | `ThumbnailProcessor.createMetadataHeader` | generator actor (synchronous CPU) | Only when `includeMetadata`. Height is added on top of the layout height. |
-| 7 | Frame extraction | `ThumbnailProcessor.processedFramesStream` [[F:Sources/Processing/ThumbnailProcessor.swift#254-341#a0bbce76]] | producer `Task` on the global executor | Native and remuxed sources (`.ffmpeg`-route sources are decoded by `FFmpegFrames`, one pass per tile size, always at exact times; §F2). One `AVAssetImageGenerator` with the batched `images(for:)` API. `maximumSize` = largest cell × `decodeQualityScale` (1). Exception (U-3): when the largest cell is more than 2.05× the smallest (`.uneven`), `extractionGroups` splits the indices by tile size and each group gets its own generator sized to its tile; groups decode in parallel (one feeder each, 8-frame labeling window each), each in time order. Tolerance ±1 s, 0 when `useAccurateTimestamps`, unbounded (nearest keyframe) when `reduceSourceReads` (I-33). Sampling: first 20 % of frames in the first 33 % of the 5–95 % window, 60 % in the middle, 20 % in the last third [[F:Sources/Processing/ThumbnailProcessor.swift#558-596#a0bbce76]]. Any `.failure` throws: mosaics are strict (**no placeholder frames**). |
+| 6 | Header | `prepareMetadataHeader` → `createMetadataHeader` | generator actor, drawn in stage 9 or 10 | Only when `includeMetadata`. Height (`metadataHeaderHeight`) is added on top of the layout height; the drawing is deferred so its text color can follow the background. |
+| 7 | Frame extraction | `ThumbnailProcessor.processedFramesStream` [[F:Sources/Processing/ThumbnailProcessor.swift#254-341#56220fd2]] | producer `Task` on the global executor | Native and remuxed sources (`.ffmpeg`-route sources are decoded by `FFmpegFrames`, one pass per tile size, always at exact times; §F2). One `AVAssetImageGenerator` with the batched `images(for:)` API. `maximumSize` = largest cell × `decodeQualityScale` (1). Exception (U-3): when the largest cell is more than 2.05× the smallest (`.uneven`), `extractionGroups` splits the indices by tile size and each group gets its own generator sized to its tile; groups decode in parallel (one feeder each, 8-frame labeling window each), each in time order. Tolerance ±1 s, 0 when `useAccurateTimestamps`, unbounded (nearest keyframe) when `reduceSourceReads` (I-33). Sampling: first 20 % of frames in the first 33 % of the 5–95 % window, 60 % in the middle, 20 % in the last third [[F:Sources/Processing/ThumbnailProcessor.swift#558-596#56220fd2]]. Any `.failure` throws: mosaics are strict (**no placeholder frames**). |
 | 8 | Labeling + color sampling | same | child tasks, **≤ 8 in flight** | Each frame is labeled (`addTimestampToImage`). If Color DNA is on, `OverlayProcessor.averageColor` goes into `FrameColorCollector`. Results are yielded **out of order**; the index travels with each frame. |
-| 9 | Background | `processImagesToMTLTexture` [[F:Sources/Processing/MetalImageProcessor.swift#580-735#7bc6bf90]] | caller of `generateMosaicStream` (nonisolated) | Takes the first ≤ 5 frames. Up to 3 of them go to `DominantColors` (`.fair`, `.euclidean`, excluding black, white, and gray). The 3 lightest colors form a diagonal gradient, blurred with a CIGaussianBlur of radius 12. Falls back to gray 0.1 (or 0.5 inside the helper). When `useMovieColorsForBg == false`, uses a solid `backgroundColor`. |
-| 10 | Compositing | `generateMosaicStream` [[F:Sources/Processing/MetalImageProcessor.swift#736-871#7bc6bf90]], `processBatch` @L872, `renderFrame` @L949 | nonisolated async | One setup command buffer (fill + header), awaited. Frames are then rendered in **20-frame command buffers**, committed without waiting. Each frame: `createTexture(from: CGImage)`, `scaleTexture` if the size differs, `compositeTexture`, optional `addBorder`. The shadow path draws a CPU `CGContext` shadow and composites that. Duplicate or out-of-range indices throw. **All** positions must be filled, or it throws "Missing mosaic frames". |
+| 9 | Background | `paintBackground`, `MosaicPalette` | `renderMosaic`, after the last tile | `composeMosaic` samples (24 × 14 pixels) the unlabeled tiles taken at 25–75 % of the duration, or all tiles if none is there. The pixels are clustered in CIELAB (k-means, deterministic); groups with L* < 15 or > 90 are dropped unless the dark (or light) ones together cover more than half, or the mid tones cover under 10 %; the 5 largest colors are used as found. A 3 × 3 mesh is computed at 256 × 256, upscaled by `scaleTexture`, the header composited on it, then the tile canvas. No colors gives gray 0.1. With `useMovieColorsForBg == false` the canvas is filled with `backgroundColor` first and nothing is sampled. |
+| 10 | Compositing | `renderMosaic` (behind `generateMosaicStream`), `processBatch`, `renderFrame` | nonisolated async | One setup command buffer (canvas fill: transparent with movie colors; otherwise `backgroundColor` + header), awaited. Frames are then rendered in **20-frame command buffers**, committed without waiting. Each frame: `createTexture(from: CGImage)`, `scaleTexture` if the size differs, `compositeTexture`, optional `addBorder`. The shadow path draws a CPU `CGContext` shadow and composites that. Duplicate or out-of-range indices throw. **All** positions must be filled, or it throws "Missing mosaic frames". |
 | 11 | GPU sync + readback | `synchronizeGPU` @L930, `createCGImage(from:)` | nonisolated | An empty barrier command buffer is committed last and awaited. GPU errors from completion handlers are collected in `CommandBufferErrorState` and rethrown as `MetalProcessorError.commandBufferExecutionFailed`. |
 | 12 | Have the macOS stall retry wait until the app is active again, as iOS waits for foreground, and document background exporting for apps. Done: mechanism reproduced (background scheduling, background QoS cap; #46), CI attributed to the runner VM (known issue there, #47) | I-26 | A stalled export fails after 120 s and retries while still throttled | S |
-| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#764-810#e760c64b]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
+| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#811-857#38df9ea0]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
 | 14 | Animation | `exportAnimation` (`extractFramesForGif` + `AnimatedGifGenerator.save`), shared by the `.gifOnly`, `.withMosaic` and skip-if-exists backfill sites | generator actor → global | This is a **second, full decode pass** with a separate generator (`ThumbnailProcessor.forEachFrame`, shared with the public thumbnail extraction): `.large` caps at 1280×720, `.small` at 960×540. Any failed frame throws. `frameDelay = 1 / gifFps`. |
 
 **Progress reported to handlers** (`MosaicGenerationProgress.progress`):
@@ -974,7 +974,6 @@ graph LR
 
 | Dependency | Boundary / adapter | What would break if replaced |
 |---|---|---|
-| DominantColors | one call in `MetalImageProcessor.processImagesToMTLTexture` | Background gradient only. Failures are logged and fall back to gray. |
 | SJSAssetExportSession | `exportWithSJSSession`, **plus public model types**: `SjSExportPreset.SJSCodec → VideoOutputSettings.Codec`, and `import SJSAssetExportSession` in `VideoFormat.swift`, `PreviewConfiguration.swift`, `PreviewExportDescription.swift` | Public API surface. Replacing it is a breaking change. |
 | webp.swift / libwebp | isolated behind the `MosaicKitWebPEncoding` protocol in a separate product | Nothing in core |
 | swift-log | none | Removed from `Package.swift` in S-1 (#38) |
@@ -1138,9 +1137,9 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   codec, bitrate, file size) **once**, validate them, and keep them serializable so apps can
   queue work.
 - **Entry points:**
-  - `VideoSource(url:title:postID:)` performs no I/O. `.inspect(id:)` / `.inspect(preserving:)`
+  - `VideoSource(url:title:)` performs no I/O. `.inspect(id:)` / `.inspect(preserving:)`
     load metadata.
-  - `VideoInput(from:postID:) async throws` is the recommended way to inspect a URL.
+  - `VideoInput(from:) async throws` is the recommended way to inspect a URL.
   - `VideoInput(url:…) async` (legacy) **never throws**. On failure it silently returns the
     supplied values, possibly with `duration == nil`.
   - `VideoInput(canonicalID:…)` performs no I/O. `withID(_:)` clones an input with a new ID.
@@ -1263,7 +1262,6 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   - Its `id` is the key for progress handlers and cancellation in the generators and in the
     mosaic coordinator.
   - `title` feeds the header.
-  - `postID` feeds filenames (F12).
   - `metadata.custom` is carried through, but no built-in feature renders it. Only
     `.custom(label:value:)` header fields render custom text, and those take literal values.
 - **Edge cases & hidden dependencies:**
@@ -1314,7 +1312,8 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
     `FFmpegFrames`.
 - **How it works:** see the stage table in §2.3 (M0–M14). Also, `forIphone: true` forces
   the deprecated `.iphone` layout (except for `.fixedGrid`, which wins: `effectiveLayoutType`, G-2) and smaller header fonts. `planMosaic` and the animation backfill compute the layout through one `makeLayout` helper (P2). It no longer affects background color; that is now
-  controlled by `useMovieColorsForBg`.
+  controlled by `useMovieColorsForBg`, which also lets the background pick the header text color
+  when `overlay.header.textColor` is `nil`.
 - **Interactions:**
   - Uses F4 (layout), F5 (labels, header, overlays), F6 (animation), F7 (WebP), and F12 (paths
     + commit).
@@ -1696,11 +1695,11 @@ kept so references stay valid.
     - Unknown tokens are left verbatim.
   - Filename:
     - template: `{name}` `{ext}` `{width}` `{density}` `{aspectRatio}` `{layout}` `{hash}`
-      `{postID}` `{date}`, with `.ext` appended if missing;
+      `{date}`, with `.ext` appended if missing; with `fullPathInName`, `{name}` includes the path, trimmed from the front to 200 bytes;
     - `<name>` is `VideoInput.outputBaseName`: the file name without extension, except for a
       remote URL with no video extension, which uses a supplied `title`, else
       `<last path component>-<8 hex of SHA-256(url)>` (I-30);
-    - otherwise the default is `[<postID>_]<sanitized name>_<hash>.<ext>`, or with
+    - otherwise the default is `<sanitized name>_<hash>.<ext>`, or with
       `fullPathInName`, `_<sanitized path parts>_<name>_<hash>.<ext>`. The base is truncated
       to 200 characters.
   - Sanitizing replaces `/:@#$%^&*(){}[]|\<>?"'+,=!`~;` and spaces with `_`.
@@ -1828,7 +1827,8 @@ none. F11 was removed in 2.0.
 | `OutputTransaction` | F3, F6, F8, F9, F12 |
 | `DensityConfig` | F4 frame count, F8 clip count, and the folder/filename hash |
 | `VideoInput.id` | progress and cancellation keys in F3, F8, F10 |
-| `ThumbnailProcessor.calculateExtractionTimes` | F3 and F6 frame times |
+| `ThumbnailProcessor.calculateExtractionTimes` | F3 and F6 frame times, and which tiles color the F3 background |
+| Mesh background (`MosaicPalette`) | F3 image, and F5 header text color when `textColor` is `nil` |
 | `PreviewGenerationLogic.calculateExtractTimestamps` | F8 clip times (same 20/60/20 policy, separate implementation) |
 
 ### 3.15 How the features combine into product capabilities
@@ -2012,10 +2012,12 @@ robustness, performance, or cosmetic.
 | I-40 | F4 | **`.custom` (default) count plateaus and is not monotonic in width.** Wider mosaics often give the same count, sometimes fewer cells. | **Fixed** (2.0.1, L-1) | Low | `calculateCustomLayout` [[F:Sources/Processing/LayoutProcessor+Grids.swift#54-104#3acf2c48]]. Before the fix, 16:9: a 10 min source stayed at 110 cells from 4500 to 10 000 px (density M); at factor 4, 1 h: 459 → 444 as width grew | Fewest columns whose three zones hold the request; the 0.5×–2.5× range and the 0.8× retry are gone. Counts change (median 1.15× over 525 combinations of a 16:9 source, `MIGRATING-TO-2.0.1.md`). A narrow mosaic at the 50 px floor can still give equal counts for neighboring requests. **Tests:** `LayoutCoherenceTests` (`monotonic`, `honorsSettings`) |
 | I-41 | F4 | **`.auto` ignores the requested width and density.** Count and canvas come from the largest screen only. | **Fixed** (2.0.1, L-1) | Low | `calculateAutoLayout` [[F:Sources/Processing/LayoutProcessor+Grids.swift#107-111#3acf2c48]] and its call in `calculateLayout` [[F:Sources/Processing/LayoutProcessor.swift#124-132#8c8a3b82]] | Count uses the density formula and the canvas the configured width; only the shape comes from the screen. **Tests:** `LayoutCoherenceTests` (all three, `autoScreenShape`), `LayoutProcessorTests.autoLayoutOnIPhoneScreen` |
 | I-42 | F4 | **`.iphone` layout was to be deprecated** (one column, fixed 1200 px, ignores `config.width`). | **Done** (deprecated in 2.0.1, L-1; maintainer decision D8) | Low | `LayoutType` [[F:Sources/Models/LayoutConfiguration.swift#74-108#cc1f2338]]; `calculateiPhoneLayout` [[F:Sources/Processing/LayoutProcessor.swift#239-301#8c8a3b82]] | `@available(*, deprecated)`, removed from `allCases`, raw value still decodes (rules card #3); `forIphone:` still selects it. **Tests:** `LayoutProcessorTests` (`allCasesList`, iPhone layout tests) |
-| I-43 | F5 | **The header bitrate is labelled MB/s or KB/s but the value is bits per second** (about 8× overstated as read). | Confirmed (static); open, planned after 2.0 | Medium | `VideoMetadataExtractor.calculateBitrate` returns `fileSize × 8 / duration` [[F:Sources/Processing/VideoMetadataExtractor.swift#174-187#c5f24084]]; `formatBitrate` formats it with a byte formatter (binary) and appends `/s` [[F:Sources/Processing/ThumbnailProcessor.swift#958-978#a0bbce76]] | Format as kbit/s or Mbit/s (changes header text only). |
+| I-43 | F5 | **The header bitrate is labelled MB/s or KB/s but the value is bits per second** (about 8× overstated as read). | Confirmed (static); open, planned after 2.0 | Medium | `VideoMetadataExtractor.calculateBitrate` returns `fileSize × 8 / duration` [[F:Sources/Processing/VideoMetadataExtractor.swift#174-187#c5f24084]]; `formatBitrate` formats it with a byte formatter (binary) and appends `/s` [[F:Sources/Processing/ThumbnailProcessor.swift#972-992#56220fd2]] | Format as kbit/s or Mbit/s (changes header text only). |
 | I-44 | F2/F8 | **Player-composition extracts can take the ffmpeg cache past its size limit.** `generateComposition` writes `.ffmpeg`-route extracts into the cache, but eviction runs only before a stream copy. | Confirmed (static); open | Low | Found by the 2.0 review | Evict after making cached extracts. |
 | I-45 | F2 | **`RemuxJobs.cancelledBeforeJoining` can keep entries.** A cancel arriving after the job completed adds an ID nothing removes. | Confirmed (static); open | Low | Found by the 2.0 review | Track waiters that already finished. |
 | I-46 | F2/F8 | **Little cancellation coverage for the ffmpeg fallback.** No test cancels a running ffmpeg, hits its time limit, or runs two player compositions of one source. | Open (tests) | Low | Found by the 2.0 review | Add those tests. |
+| I-47 | F3/F12 | **`MosaicConfiguration()` and `init(density:)` turned movie colors off**, while `init(width:)`, `.default` and the property documentation had them on. | **Fixed** (unreleased): every initializer defaults `useMovieColorsForBg` to `true`; the deprecated `forIphone: true` still gives a solid background. Stored configs keep their saved value. | Medium | Maintainer report, 2026-11-30 | `MosaicBackgroundTests.movieColorsDefaultOn` |
+| I-48 | F3 | **Movie-color background faded to transparent at its edges**, and a single-color video got a fully transparent one. | **Fixed** (unreleased): the blurred gradient was replaced by the opaque mesh background (2.0.3). | Medium | Found while documenting the background, 2026-11-30 | `MosaicBackgroundTests.singleColorMovieGivesOpaqueMatchingBackground` |
 
 ### 4.3 Performance: hotspots & budgets
 
@@ -2028,8 +2030,8 @@ budgets, because throughput depends on the hardware.
 
 | Allocation | Size | Where |
 |---|---|---|
-| Mosaic `MTLTexture` (+ header rows) | ~59 MB | `generateMosaicStream` |
-| Gradient background (CGContext → CIImage blur → CGImage → texture) | ~2–3 × 59 MB, transient | `processImagesToMTLTexture` |
+| Tile canvas `MTLTexture` (+ header rows) | ~59 MB | `renderMosaic` |
+| Background `MTLTexture` (movie colors only), alive with the canvas until composited | ~59 MB | `paintBackground` |
 | Readback: `[UInt8]` buffer **and** `Data` copy **and** `CGImage` | ~2 × 59 MB | `createCGImage(from:)` copies twice |
 | Color DNA / watermark: each redraws the full mosaic into a new context | +59 MB each | `OverlayProcessor` |
 | HEIF/JPEG encoder working set | tens of MB | `CGImageDestinationFinalize` |
@@ -2091,8 +2093,8 @@ budgets, because throughput depends on the hardware.
 | Frame sampling window & weights | 5 %–95 % of duration; 20 % / 60 % / 20 % over thirds | `ThumbnailProcessor.calculateExtractionTimes` (+ preview copy) |
 | Decode tolerance | ±1 s (0 with `useAccurateTimestamps`, nearest keyframe with `reduceSourceReads`) | `ThumbnailProcessor.applyTimeTolerance` (generators, animation, palette swatches) |
 | Frame labeling parallelism / GPU batch | 8 / 20 frames per command buffer | `processedFramesStream` / `generateMosaicStream` |
-| Background sampling | first ≤ 5 frames, ≤ 3 analyzed, 5 colors each, top 3 lightest, blur radius 12 | `processImagesToMTLTexture` |
-| Label font | text spans ⅓ of the decoded frame's width (so ⅓ of the cell once composited); at least 8 px, at most 25 % of the frame height; sized from a fixed template (`00:00:00`, or `Frame 000`, which is the one that spans ⅓) | `overlayFontSize` |
+| Background sampling | tiles at 25–75 % of the duration, 24 × 14 px each, ≤ 20 000 pixels clustered (12 clusters, 10 iterations, merge ΔE 8), 5 colors, mesh 256 × 256 | `MosaicPalette` |
+| Label font | text spans ¼ of the decoded frame's width (so ¼ of the cell once composited); at least 8 px, at most 25 % of the frame height; sized from a fixed template (`00:00:00`, or `Frame 000`, which is the one that spans ¼) | `overlayFontSize` |
 | Frame corner radius / vignette | 8 % of min side; 35 % black from 65 % radius | `addTimestampToImage` |
 | Header minimum height | thumbHeight × (0.3…1.0 from density M…XXS), ×2 for portrait | `minimumHeaderHeightFraction` |
 | iPhone layout (deprecated in 2.0.1) | 1200 px wide, 1 column, ≤ 8000 px tall | `calculateiPhoneLayout` |
@@ -2124,7 +2126,7 @@ budgets, because throughput depends on the hardware.
 | Stored detached task for SJS | SJS has no cancel API; only Task cancellation stops its writer | Keep a handle to the task |
 | Pull-based `MosaicFrameSource` was reverted, then removed (S-1, #38) | **Confirmed by the maintainer:** it shipped in 1.7.0 as a reliability-spec deliverable (bounded memory), then was reverted (PR #29, with PR #28 restoring pipelined GPU batches) because generation was **30–45 % slower** than the batched `images(for:)` path | Throughput is a hard requirement. The dead type was removed in S-1 (#38); the design stays in git history. Any backpressure must be benchmarked against the batched path; prefer producer credits over per-frame pulls (§2.6). |
 | 20-frame command buffers | PR #28 "Restore pipelined Metal mosaic batches": 8-frame batches increased submissions ~2.5× | Don't shrink batches without measuring |
-| Background from the first 5 frames only | Keeps GPU rendering incremental (it must start before all frames are decoded) | Better palettes need a second pass or deferred background compositing |
+| Background painted after the tiles | Its colors come from the middle of the movie, known only then; tiles go on a transparent canvas | Costs a second mosaic-sized texture for the composite |
 | `PreviewConfiguration` stores the max resolution as a raw `String` | Keeps the struct Codable without availability gating on `ExportMaxResolution` | Both are now OS 26+, so this could be simplified |
 
 ### 4.7 Tricky code explained
@@ -2282,7 +2284,7 @@ def dynamic(n,W,ar):
 | **Frame label** | Timestamp or "Frame N" drawn on a frame | `FrameLabelConfig` |
 | **Metadata header** | Band above the grid with title, duration, size, codec, … | `HeaderConfig`, `createMetadataHeader` |
 | **Color DNA** | Strip where each column is the average color of one frame ("movie barcode") | `ColorDNAConfig`, `OverlayProcessor` |
-| **Smart background** | Blurred gradient built from dominant colors of the first frames | `processImagesToMTLTexture` |
+| **Smart background** | Mesh gradient of the dominant colors from the middle of the movie | `MosaicPalette`, `paintBackground` |
 | **Animated export** | GIF / HEICS / animated WebP made from the mosaic's frame times | `GifCreationMode`, `AnimatedGifGenerator` |
 | **Configuration hash** | `"<width>_<density>_<W-H>_<layoutToken>"`, the default mosaic sub-folder and filename suffix | `MosaicConfiguration.configurationHash` |
 | **Skip-if-exists** | With `overwrite == false`, return the existing output URL without generating | generators |
@@ -2362,7 +2364,7 @@ Computed and methods: `configurationHash` (uses the internal `layoutToken`), `va
 
 Other initializers and their deviations from the main init:
 - the overlay init without `gifMode`: `gifSize .small`;
-- the density-only init: width 2500, q 0.3, movie-color background off;
+- the density-only init: width 2500, q 0.3, movie-color background on;
 - the deprecated `forIphone:` init: `animatedFormat .gif`;
 - `.default`: width 4000, density `.xl`.
 
@@ -2430,8 +2432,8 @@ Factory: `from(quality:format:)` (see F9; `forPreview(quality:)` was removed in 
 
 | Type | Fields |
 |---|---|
-| `VideoSource` | `url`, `title?`, `postID?`. `inspect(id:)`, `inspect(preserving:)` |
-| `VideoInput` | `id: UUID`, `url`, `title` (defaults to the filename), `duration?`, `width?`, `height?`, `frameRate?`, `fileSize?`, `metadata: VideoMetadata`, `postID?`. Computed `resolution`, `aspectRatio`, `outputBaseName` (the name outputs are built from; I-30). `validate()`, `withID(_:)` |
+| `VideoSource` | `url`, `title?`. `inspect(id:)`, `inspect(preserving:)` |
+| `VideoInput` | `id: UUID`, `url`, `title` (defaults to the filename), `duration?`, `width?`, `height?`, `frameRate?`, `fileSize?`, `metadata: VideoMetadata`. Computed `resolution`, `aspectRatio`, `outputBaseName` (the name outputs are built from; I-30). `validate()`, `withID(_:)` |
 | `VideoMetadata` | `codec?`, `bitrate?` (bits/s, computed from file size), `custom: [String: String]` |
 | `MosaicLayout` / `Position` | `rows`, `cols`, `thumbnailSize`, `positions: [Position(x, y)]`, `thumbCount`, `thumbnailSizes`, `mosaicSize`. `description()` (`drawMosaicASCIIArt()` removed in 2.0) |
 | `ThumbnailExtractionOptions` (`Codable`, every key optional on decode) | `count` (1…`maximumCount` = 10 000, default 10), `maximumSize: CGSize?` (`nil` = display size), `sampling: ThumbnailSampling` (`.uniform` default = `FrameSamplingPolicy.uniform`; `.weighted` = the mosaic 20/60/20 split), `accurate` (default `false`, ±1 s), `format: OutputFormat` (default `.jpeg`, files only), `compressionQuality` (0.8). `validate()` in `ConfigurationValidation.swift` |
@@ -2678,7 +2680,7 @@ for total in RemoteReadLedger.shared.fileTotals {   // per file
 
 | Artifact | Default path (no templates) | Example |
 |---|---|---|
-| Mosaic | `<outputdirectory or video folder>/<configurationHash>/<[postID_]name>_<configurationHash>.<ext>` (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_5120_M_16-9_custom.heic` |
+| Mosaic | `<outputdirectory or video folder>/<configurationHash>/<name>_<configurationHash>.<ext>` (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_5120_M_16-9_custom.heic` |
 | Mosaic (`createOutputSubdirectory = false`) | `<root>/<name>_<hash>.<ext>` | `…/holiday_5120_M_16-9_custom.heic` |
 | Animation | same directory: `"<gifSize> -<mosaic base name>.<gif|heics|webp>"` | `…/small -holiday_5120_M_16-9_custom.webp` |
 | Preview | `<outputDirectory or video folder>/_preview_<name>_<dur>_<density>_<fmt>_<audio>_<export>_<res>[_<timing>].<ext>` (no run timestamp since F-3; `{time}` is an opt-in template token) | `…/_preview_holiday_1m_M_mp4_audio_HEVC_High_nat_1080p.mp4` |
@@ -2755,6 +2757,7 @@ with the code.
 | 20 | ~~Layout fixes: `.classic` row search, `.custom` monotonic counts, `.auto` honoring width/density; deprecate `.iphone`~~ **Done** (2.0.1) | I-39, I-40, I-41, I-42 | Wrong or surprising layouts | done |
 | 21 | Header bitrate unit (bits/s shown as bytes/s), after 2.0 | I-43 | Wrong header text | S |
 | 22 | ffmpeg fallback follow-ups: cache limit for player extracts, waiter bookkeeping, cancellation tests | I-44, I-45, I-46 | Left from the 2.0 review | S |
+| 23 | ~~Movie colors on by default; opaque background; mesh background from the middle of the movie~~ **Done** (unreleased) | I-47, I-48 | Maintainer request | done |
 
 ### 6.2 Open questions (still unresolved)
 
@@ -2803,8 +2806,8 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 
 | # | Pri | Path | Type | Lines | Hash8 | Notes |
 |---|---|---|---|---|---|---|
-| 1 | P0 | `Package.swift` | config | 61 | 721e2854 | Products, targets, deps, platforms |
-| 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 821 | e760c64b | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
+| 1 | P0 | `Package.swift` | config | 59 | 78172835 | Products, targets, deps, platforms |
+| 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 868 | 38df9ea0 | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
 | 3 | P0 | `Sources/Processing/MosaicGeneratorProtocol.swift` | code | 46 | 8b3cc16e | Actor protocol |
 | 4 | P0 | `Sources/Processing/MosaicGeneratorCoordinator.swift` | code | 730 | 62277ee6 | Batch actor (per-attempt tracking, `runBatch`), progress/result/status types, factory funcs at the end |
 | 5 | P0 | `Sources/Processing/Preview/PreviewVideoGenerator.swift` | code | 1536 | 3fdd8a53 | Preview actor + `PreviewGenerationLogic` (compose, export paths) |
@@ -2812,7 +2815,7 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | 7 | P0 | `Sources/Models/MosaicConfiguration.swift` | model | 698 | a2091850 | Config + path templating + format enums |
 | 8 | P0 | `Sources/Models/PreviewConfiguration.swift` | model | 817 | ee2900f9 | Config + extract math + path templating |
 | 9 | P1 | `Sources/Processing/ThumbnailProcessor.swift` | code | 1573 | 9f9efa33 | Frame stream, GIF frames, header |
-| 10 | P1 | `Sources/Processing/MetalImageProcessor.swift` | code | 1208 | 7bc6bf90 | Metal pipeline, `generateMosaicStream`, DominantColors |
+| 10 | P1 | `Sources/Processing/MetalImageProcessor.swift` | code | 1146 | 17415f17 | Metal pipeline, `renderMosaic`, mesh background |
 | 11 | P1 | `Sources/Processing/LayoutProcessor.swift` | code | 301 | 8c8a3b82 | Layout algorithms, cache |
 | 12 | P1 | `Sources/Models/VideoInput.swift` | model | 139 | 6b6bfcbf | Unit of work |
 | 13 | P1 | `Sources/Models/VideoSource.swift` | model | 61 | 4e63687f | Lazy source + inspect + validate |
@@ -2899,7 +2902,7 @@ non-existent `.xcodeproj`), `tasks/TASKS.md` (empty backlog).
 
 | # | Assumption | Confidence | How to confirm |
 |---|---|---|---|
-| A1 | The original host app organized videos by service/creator/post (explains `postID`, `custom`, removed fields) | Medium | README 1.3.0 notes; git history |
+| A1 | The original host app organized videos by service/creator/post (explains `custom` and the removed fields, `postID` among them) | Medium | README 1.3.0 notes; git history |
 | A2 | `Examples/*.swift` were once executable targets and were removed from `Package.swift` | Low | `git log -S SimpleExample -- Package.swift` finds nothing in the available (84-commit) history, so the examples may never have been wired up |
 | A3 | `Makefile`/`scripts/` come from a generic multi-agent template and are unused for this package | High | The Makefile targets a `MosaicKit.xcodeproj` that doesn't exist (`scripts/xcbuild.sh` itself is present) |
 | A4 | The `spec.md` stages beyond what is present (plans, handles, ledger) were deferred, not dropped | Low | Ask maintainer / PR history (#29, #30 and earlier) |

@@ -46,9 +46,6 @@ public struct VideoInput: Codable, Hashable, Sendable {
     /// Additional metadata details like codec and bitrate.
     public let metadata: VideoMetadata
 
-    /// An optional post ID associated with the video, used in naming outputs.
-    public let postID: String?
-
     // MARK: - Computed Properties
 
     /// The resolution of the video as a `CGSize`, if available.
@@ -70,7 +67,7 @@ public struct VideoInput: Codable, Hashable, Sendable {
         canonicalID: UUID = UUID(), url: URL, title: String? = nil,
         duration: TimeInterval? = nil, width: Double? = nil, height: Double? = nil,
         frameRate: Double? = nil, fileSize: Int64? = nil,
-        metadata: VideoMetadata = VideoMetadata(), postID: String? = nil
+        metadata: VideoMetadata = VideoMetadata()
     ) {
         self.id = canonicalID
         self.url = url
@@ -81,14 +78,13 @@ public struct VideoInput: Codable, Hashable, Sendable {
         self.frameRate = frameRate
         self.fileSize = fileSize
         self.metadata = metadata
-        self.postID = postID
     }
 
     /// Copies inspected metadata with a new execution identity, without reading the source.
     public func withID(_ id: UUID) -> VideoInput {
         VideoInput(canonicalID: id, url: url, title: title, duration: duration,
                    width: width, height: height, frameRate: frameRate, fileSize: fileSize,
-                   metadata: metadata, postID: postID)
+                   metadata: metadata)
     }
 
     /// Initializes a video input and tries to fill in missing metadata from the file.
@@ -96,7 +92,7 @@ public struct VideoInput: Codable, Hashable, Sendable {
     /// This initializer never throws: if the file can't be inspected (unreadable, no video track,
     /// invalid geometry), the error is swallowed and the input keeps only the values you passed,
     /// with no duration or dimensions (I-19). Values you pass are always kept, never overridden.
-    /// Prefer `VideoInput(from:postID:)` or `VideoSource.inspect()`, which throw so you can show
+    /// Prefer `VideoInput(from:)` or `VideoSource.inspect()`, which throw so you can show
     /// the real error.
     ///
     /// - Parameters:
@@ -109,7 +105,6 @@ public struct VideoInput: Codable, Hashable, Sendable {
     ///   - frameRate: The frame rate.
     ///   - fileSize: The file size in bytes.
     ///   - metadata: Additional video metadata.
-    ///   - postID: An optional post ID.
     public init(
         id: UUID = UUID(),
         url: URL,
@@ -119,21 +114,20 @@ public struct VideoInput: Codable, Hashable, Sendable {
         height: Double? = nil,
         frameRate: Double? = nil,
         fileSize: Int64? = nil,
-        metadata: VideoMetadata = VideoMetadata(),
-        postID: String? = nil
+        metadata: VideoMetadata = VideoMetadata()
     ) async {
         let supplied = VideoInput(canonicalID: id, url: url, title: title,
                                   duration: duration, width: width, height: height,
                                   frameRate: frameRate, fileSize: fileSize,
-                                  metadata: metadata, postID: postID)
+                                  metadata: metadata)
         // Preserve the legacy nonthrowing entry point. New callers should use inspect().
-        self = (try? await VideoSource(url: url, title: title, postID: postID)
+        self = (try? await VideoSource(url: url, title: title)
             .inspect(preserving: supplied)) ?? supplied
     }
 
     /// Inspects a URL once. Security-scoped access is balanced when available;
     /// ordinary readable file URLs do not require a security-scope grant.
-    public init(from url: URL, postID: String? = nil) async throws {
-        self = try await VideoSource(url: url, postID: postID).inspect()
+    public init(from url: URL) async throws {
+        self = try await VideoSource(url: url).inspect()
     }
 }

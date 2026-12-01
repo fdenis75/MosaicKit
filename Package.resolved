@@ -1,15 +1,6 @@
 {
-  "originHash" : "721e28545848552d6eaa8fe9e12b6972d87341f407ad180441dcf51e45edff64",
+  "originHash" : "7817283523ed51752ba5806d682b7ad4b90e935e841eeb0d700ef2594d5b3c94",
   "pins" : [
-    {
-      "identity" : "dominantcolors",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/DenDmitriev/DominantColors.git",
-      "state" : {
-        "revision" : "a05327d36092c47e9ddc77ce565eb35a5b4a4a6e",
-        "version" : "1.2.2"
-      }
-    },
     {
       "identity" : "libwebp-ios",
       "kind" : "remoteSourceControl",

@@ -4,17 +4,15 @@ import Foundation
 public struct VideoSource: Codable, Hashable, Sendable {
     public let url: URL
     public let title: String?
-    public let postID: String?
 
-    public init(url: URL, title: String? = nil, postID: String? = nil) {
+    public init(url: URL, title: String? = nil) {
         self.url = url
         self.title = title
-        self.postID = postID
     }
 
     /// Loads metadata once and validates that the source contains usable video.
     public func inspect(id: UUID = UUID()) async throws -> VideoInput {
-        try await inspect(preserving: VideoInput(canonicalID: id, url: url, title: title, postID: postID))
+        try await inspect(preserving: VideoInput(canonicalID: id, url: url, title: title))
     }
 
     /// Loads missing metadata while retaining every explicitly supplied value and custom field.
@@ -37,8 +35,7 @@ public struct VideoSource: Codable, Hashable, Sendable {
             fileSize: supplied.fileSize ?? values.fileSize,
             metadata: VideoMetadata(codec: supplied.metadata.codec ?? values.videoCodec,
                                     bitrate: supplied.metadata.bitrate ?? values.bitrate,
-                                    custom: supplied.metadata.custom),
-            postID: supplied.postID ?? postID
+                                    custom: supplied.metadata.custom)
         )
         try input.validate()
         return input

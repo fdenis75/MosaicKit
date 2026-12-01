@@ -21,8 +21,21 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
-- **Behavior change: timestamp and frame labels scale with their thumbnail.** The label text now spans about a third of the
+- **Behavior change: timestamp and frame labels scale with their thumbnail.** The label text now spans about a quarter of the
   thumbnail's width at every mosaic width (it was too large on narrow mosaics and too small on wide ones).
+- **Behavior change: label positions match their names.** `topLeft` and `topRight` labels used to be drawn at the bottom, and
+  `bottomLeft` and `bottomRight` at the top.
+- **Behavior change: movie colors are on by default in every initializer.** `MosaicConfiguration()` and
+  `MosaicConfiguration(density:)` used to give a solid gray background. Pass `useMovieColorsForBg = false` to keep it.
+- **The movie-color background no longer fades to transparent at its edges.** A video with a single
+  dominant color no longer gets a fully transparent background.
+- **Behavior change: the movie-color background is a mesh gradient** of five dominant colors taken from the
+  middle of the video (25 % to 75 %), used as found; very dark and very light tones only when they dominate.
+  Header text turns white or black to match unless `overlay.header.textColor` is set. Existing mosaics change
+  only when regenerated with `overwrite`. The `DominantColors` dependency is gone.
+- **Breaking: `postID` is removed** from `VideoInput` and `VideoSource`, with the `{postID}` filename token.
+  Default filenames no longer start with it. See [`MIGRATING-TO-2.0.3.md`](MIGRATING-TO-2.0.3.md).
+- **Behavior change: `fullPathInName` also applies to the `{name}` token** of a mosaic `filenameTemplate`.
 
 ## New in 2.0.1
 
@@ -756,8 +769,8 @@ config.outputDirectoryTemplate = "{root}/{date}/{time}"
 Set `filenameTemplate` to a token string. If no file extension is present in the resolved name, `.{ext}` is appended automatically.
 
 ```swift
-// Mosaic: prefix with post ID, include density
-config.filenameTemplate = "{postID}_{name}_{density}.{ext}"
+// Mosaic: include density
+config.filenameTemplate = "{name}_{density}.{ext}"
 
 // Preview: include duration and audio flag
 previewConfig.filenameTemplate = "{name}_prev_{duration}_{audio}.{ext}"
@@ -767,14 +780,13 @@ previewConfig.filenameTemplate = "{name}_prev_{duration}_{audio}.{ext}"
 
 | Token | Value |
 |---|---|
-| `{name}` | Original filename without extension (sanitized) |
+| `{name}` | Original filename without extension (sanitized); preceded by the folder path when `fullPathInName` is set |
 | `{ext}` | Output format extension (`heic`, `jpg`, `png`, `webp`) |
 | `{width}` | Output width |
 | `{density}` | Density name |
 | `{aspectRatio}` | Aspect ratio raw value |
 | `{layout}` | Layout type raw value |
 | `{hash}` | Full configuration hash |
-| `{postID}` | `videoInput.postID` |
 | `{date}` | `yyyy-MM-dd` |
 
 **Available tokens — `PreviewConfiguration`**
@@ -872,7 +884,7 @@ producing an input without metadata:
 let video = try await VideoSource(url: videoURL, title: "My Video").inspect()
 ```
 
-`VideoInput(from:postID:)` (used elsewhere in this guide) is the same call without a custom
+`VideoInput(from:)` (used elsewhere in this guide) is the same call without a custom
 title. Both are throwing and async: they acquire security-scoped access to the URL, load the
 metadata once, and throw `MosaicError.invalidVideo` (or `VideoError` on iOS for undecodable
 video) if the file can't be used.
@@ -1287,7 +1299,6 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 - Uses Metal for GPU-accelerated processing
 - VideoToolbox for hardware-accelerated frame extraction
 - [swift-log](https://github.com/apple/swift-log) for structured logging
-- [DominantColors](https://github.com/DenDmitriev/DominantColors) for color analysis
 
 ## Support
 

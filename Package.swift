@@ -25,7 +25,6 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/DenDmitriev/DominantColors.git", .upToNextMajor(from: "1.2.0")),
         .package(url: "https://github.com/samsonjs/SJSAssetExportSession.git", .upToNextMajor(from: "0.4.0")),
         .package(url: "https://github.com/awxkee/webp.swift.git", from: "1.1.2")
     ],
@@ -33,7 +32,6 @@ let package = Package(
         .target(
             name: "MosaicKit",
             dependencies: [
-                .product(name: "DominantColors", package: "DominantColors"),
                 .product(name: "SJSAssetExportSession", package: "SJSAssetExportSession")
             ],
             path: "Sources",

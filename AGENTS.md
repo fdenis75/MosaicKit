@@ -117,7 +117,7 @@ MosaicKit/
      reverted because it was 30–45 % slower; its `MosaicFrameSource` was removed in S-1.
   3. Layout (`LayoutProcessor`, cached).
   4. GPU composition in pipelined 20-frame Metal command buffers (`MetalImageProcessor`).
-  5. Dominant-color background (`DominantColors`).
+  5. Mesh-gradient background from the movie's dominant colors (`MosaicPalette`).
   6. Overlays (`OverlayProcessor`).
   7. Encode and publish through `OutputTransaction` (staging file + `rename`).
 - **Animated export:** `AnimatedGifGenerator` writes GIF/HEICS via ImageIO, and WebP via the
@@ -139,6 +139,7 @@ MosaicKit/
 | `UnevenTilePacker`, `calculateUnevenLayout` | `Processing/UnevenTilePacker.swift`, `Processing/LayoutProcessor+Uneven.swift` | Uneven-tiles packer (internal, pure) and its `LayoutType.uneven` wiring |
 | `ThumbnailProcessor` | `Processing/ThumbnailProcessor.swift` | Frame extraction |
 | `MetalImageProcessor` | `Processing/MetalImageProcessor.swift` | Metal shader dispatch |
+| `MosaicPalette` | `Processing/MosaicPalette.swift` | Background colors and mesh gradient (internal, pure) |
 | `OverlayProcessor` | `Processing/OverlayProcessor.swift` | Header, labels, watermark, ColorDNA |
 | `AnimatedGifGenerator` | `Processing/AnimatedGifGenerator.swift` | GIF / HEICS / WebP export |
 | `OutputTransaction` | `Processing/OutputTransaction.swift` | Staged output publication (shared by 6 features) |
@@ -293,7 +294,6 @@ logger.info("Processing started: \(url.lastPathComponent, privacy: .public)")
 
 | Package | Version | Use |
 |---|---|---|
-| `DominantColors` | ≥ 1.2.0 | Background color extraction |
 | `SJSAssetExportSession` | ≥ 0.4.0 | `.sjs` preview export |
 | `webp.swift` (→ `libwebp-ios`) | ≥ 1.1.2 | WebP encoding, **`MosaicKitWebP` target only**; core never imports `webp` |
 

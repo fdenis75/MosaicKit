@@ -189,7 +189,7 @@ extension VideoInput {
     /// name without its extension, as before. A remote URL without one (a download link such as
     /// `https://host/download/?fid=…`) would give every video the same name, so it uses
     /// ``title`` when you supplied one, otherwise the last path component plus 8 hex digits of
-    /// the URL's SHA-256 (I-30). Pass a `title` (or a `postID`) for names that survive a
+    /// the URL's SHA-256 (I-30). Pass a `title` for names that survive a
     /// refreshed signed link.
     public var outputBaseName: String {
         if url.isFileURL || RemoteVideoSupport.hasRecognizedExtension(url) {

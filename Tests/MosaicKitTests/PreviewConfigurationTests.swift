@@ -299,8 +299,7 @@ struct PreviewConfigurationTests {
             height: 1080,
             frameRate: 30,
             fileSize: 3_000_000,
-            metadata: VideoMetadata(codec: "hevc", bitrate: 2_000_000, custom: [:]),
-            postID: "post123"
+            metadata: VideoMetadata(codec: "hevc", bitrate: 2_000_000, custom: [:])
         )
     }
 }
