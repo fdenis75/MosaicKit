@@ -428,6 +428,7 @@ Follow `CONTRIBUTING.md`.
 | `swift.yml` | macOS: `swift build --build-tests` + `swift test --skip-build`. iOS Simulator: `xcodebuild build-for-testing` / `test-without-building` on the `MosaicKit-Package` scheme. Both set `MOSAICKIT_SUITE_MODE=none`; iOS gets it as `TEST_RUNNER_MOSAICKIT_SUITE_MODE`. On push and pull_request iOS also sets `MOSAICKIT_SKIP_ANIMATED=1` (the slow animated-export tests run only in the nightly schedule and `workflow_dispatch` runs of this workflow). |
 | `claude-code-review.yml` | Automated PR review. Runs only when code changes: `**/*.swift`, `**/*.metal`, `Package.resolved`, `Makefile`, `scripts/**`, `**/*.xctestplan`. |
 | `claude.yml` | `@claude` mentions |
+| `release.yml` | Pushing a tag `x.y.z` that is on `main` publishes the GitHub release (`MIGRATING-TO-<tag>.md` first, then generated notes). It does not wait for CI. |
 
 CI runs on pushes to `main` and `claude/**`, and on PRs to `main`.
 
