@@ -21,13 +21,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.3
+
+Upgrading? Read [MIGRATING-TO-2.0.3.md](MIGRATING-TO-2.0.3.md): this release removes `postID`.
+
 - **The ffmpeg cache holds its size limit and expires.** Files being written now count toward the limit, so parallel jobs
   can't overshoot it together, and preview extracts are covered too. A file unused for 48 hours is deleted, as is a partial
   file left by a killed run. Files being read are never deleted, so the folder can exceed the limit while they are.
-- **Behavior change: timestamp and frame labels scale with their thumbnail.** The label text now spans about a quarter of the
-  thumbnail's width at every mosaic width (it was too large on narrow mosaics and too small on wide ones).
-- **Behavior change: label positions match their names.** `topLeft` and `topRight` labels used to be drawn at the bottom, and
-  `bottomLeft` and `bottomRight` at the top.
 - **Behavior change: movie colors are on by default in every initializer.** `MosaicConfiguration()` and
   `MosaicConfiguration(density:)` used to give a solid gray background. Pass `useMovieColorsForBg = false` to keep it.
 - **The movie-color background no longer fades to transparent at its edges.** A video with a single
@@ -39,6 +39,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 - **Breaking: `postID` is removed** from `VideoInput` and `VideoSource`, with the `{postID}` filename token.
   Default filenames no longer start with it. See [`MIGRATING-TO-2.0.3.md`](MIGRATING-TO-2.0.3.md).
 - **Behavior change: `fullPathInName` also applies to the `{name}` token** of a mosaic `filenameTemplate`.
+
+## New in 2.0.2
+
+- **Behavior change: timestamp and frame labels scale with their thumbnail.** The label text now spans about a quarter of the
+  thumbnail's width at every mosaic width (it was too large on narrow mosaics and too small on wide ones).
+- **Behavior change: label positions match their names.** `topLeft` and `topRight` labels used to be drawn at the bottom, and
+  `bottomLeft` and `bottomRight` at the top.
 
 ## New in 2.0.1
 
@@ -411,7 +418,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.1")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.3")
 ]
 ```
 

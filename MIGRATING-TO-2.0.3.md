@@ -25,7 +25,9 @@ bare name. A very long value is trimmed from the front to 200 bytes.
 - MosaicKit no longer depends on `DominantColors`. An app that used it through MosaicKit must
   declare it.
 
-## Frame labels
+## Frame labels (already in 2.0.2)
+
+For apps coming from 2.0.1 or earlier:
 
 - Label text spans about a quarter of its thumbnail at every mosaic width.
 - Positions match their names: top positions used to be drawn at the bottom and the other way round.
