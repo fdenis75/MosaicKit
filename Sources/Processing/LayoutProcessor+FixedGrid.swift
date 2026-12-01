@@ -43,6 +43,23 @@ extension LayoutProcessor {
         reservedHeight: Int = 0,
         overlayHeight: Int = 0
     ) -> FixedGridPlan {
+        planFixedGrid(grid, sourceAspectRatio: sourceAspectRatio, mosaicAspectRatio: mosaicAspectRatio,
+                      mosaicWidth: mosaicWidth, spacing: spacing, reservedHeight: reservedHeight,
+                      overlayHeight: overlayHeight, canvasAspect: nil)
+    }
+
+    /// `canvasAspect`, when set, replaces the preset's ratio in the fixed-aspect modes:
+    /// ``LayoutType/auto`` passes the screen's.
+    func planFixedGrid(
+        _ grid: GridSpecification,
+        sourceAspectRatio: CGFloat,
+        mosaicAspectRatio: AspectRatio,
+        mosaicWidth: Int,
+        spacing: CGFloat,
+        reservedHeight: Int = 0,
+        overlayHeight: Int,
+        canvasAspect: Double?
+    ) -> FixedGridPlan {
         let axis = 1...GridSpecification.maximumAxisCount
         guard axis.contains(grid.rows), axis.contains(grid.columns) else {
             return .infeasible(.invalidCount(rows: grid.rows, columns: grid.columns), suggestions: [])
@@ -56,7 +73,7 @@ extension LayoutProcessor {
         }
         if grid.fit != .adaptCanvas {
             return planFixedAspect(
-                grid, sourceAspect: Double(sourceAspectRatio), mosaicAspect: Double(mosaicAspectRatio.ratio),
+                grid, sourceAspect: Double(sourceAspectRatio), mosaicAspect: canvasAspect ?? Double(mosaicAspectRatio.ratio),
                 width: mosaicWidth, spacing: spacing, overlayHeight: overlayHeight
             )
         }

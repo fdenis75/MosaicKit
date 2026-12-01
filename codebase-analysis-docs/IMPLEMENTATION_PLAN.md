@@ -135,6 +135,7 @@ flowchart LR
 - **2.0.1** (2026-11-28): `classic`, `custom` and `auto` layouts made coherent (L-1; I-39, I-40, I-41): counts never drop with duration, density or width, cells are at least 50 px, `auto` honors width and density; `LayoutType.iphone` deprecated (I-42). No API removed, no output name change; mosaics and animations look different. No benchmark run. See `MIGRATING-TO-2.0.1.md`.
 - **2.0.2** (2026-11-30): frame labels sized from their thumbnail and drawn in the corner their position names.
 - **2.0.3** (2026-12-01): mesh-gradient movie-color background, movie colors on by default (I-47, I-48), `postID` removed (source-breaking, #105); ffmpeg cache limit and expiry (I-44, I-49, #106). `MIGRATING-TO-2.0.3.md`.
+- **2.0.4** (2026-12-01): `.auto` fills the screen with a letterboxed grid of readable frames (L-2, I-50); no API change; `.auto` output names carry the screen size. No benchmark run. See `MIGRATING-TO-2.0.4.md`.
 
 ## 8. Tracking
 
@@ -180,6 +181,7 @@ Every PR updates its row here (status) and the matching §4.2 / §6.1 entries in
 | T-3 | opt-in macOS `FFmpegFallback` replaces `TransportStreamRemuxer`, I-38 | done, 2.0.0 (PR #101); with the fallback off, sources open as in 1.19.0; mosaic and animation A/B/A within noise (see PR #101) | |
 | S-8 | remove the S-6 deprecated API and `LayoutType.dynamic` | done, 2.0.0 (PR #101); removes unused code paths; mosaic and animation A/B/A within noise (see PR #101) | |
 | L-1 | layout issues I-39, I-40, I-41; deprecate `.iphone` (I-42) | done, 2.0.1 (branch `claude/i-39-layout-fixes`); tests `LayoutCoherenceTests`; no benchmark run: frame counts change by design (`custom` median 1.15×), per-frame pipeline unchanged | |
+| L-2 | screen-sized `auto` layout, I-50 | done, 2.0.4 (branch `feat/auto-screen-grid`); tests `AutoLayoutTests`; no benchmark run: only `.auto` frame counts change | |
 | H-1 | header bitrate unit, I-43 | planned after 2.0 | |
 
 ### 8.1 Benchmark baseline

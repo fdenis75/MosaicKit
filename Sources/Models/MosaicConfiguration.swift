@@ -164,6 +164,15 @@ public struct MosaicConfiguration: Codable, Sendable {
         static let reduceSourceReads = false
     }
 
+    /// The screen ``LayoutType/auto`` fills, resolved once per generation so the layout and the
+    /// file name agree. Not persisted; `nil` means "look the screen up now".
+    var pinnedScreen: AutoScreen?
+
+    /// ``pinnedScreen``, else the largest screen, else the configured width and aspect.
+    var autoScreen: AutoScreen {
+        pinnedScreen ?? AutoScreen.resolve(width: width, aspectRatio: layout.aspectRatio)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case width, density, format, layout, includeMetadata, useAccurateTimestamps,
              compressionQuality, outputdirectory, fullPathInName, useMovieColorsForBg,
@@ -363,7 +372,15 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// file when `overwrite` is off:
     /// `fixedGrid-6x8-sp4` for `.adaptCanvas`, `fixedGrid-6x8-letterbox-tol0.02-sp4` otherwise.
     /// `minimumFill` is left out on purpose: it only decides whether a request is accepted.
+    ///
+    /// A `.auto` token carries the screen's pixel size, and its scale when that isn't 1 (the
+    /// frame size depends on it): `auto-1920x1080`, `auto-5120x2880@2x` (I-50).
     internal var layoutToken: String {
+        if layout.layoutType == .auto {
+            let screen = autoScreen
+            let size = "\(layout.layoutType.rawValue)-\(screen.pixelWidth)x\(screen.pixelHeight)"
+            return screen.scale == 1 ? size : "\(size)@\(Self.tokenNumber(Double(screen.scale)))x"
+        }
         guard layout.layoutType == .fixedGrid, let grid = layout.grid else { return layout.layoutType.rawValue }
         // The renderer never uses a gutter below 4 px, but it insets every cell by the exact
         // spacing, so the token keeps the exact value: `6.6` and `7.4` give different pixels.

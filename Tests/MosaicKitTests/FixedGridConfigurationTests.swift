@@ -74,7 +74,8 @@ struct FixedGridConfigurationTests {
 
     @Test("Existing layouts keep exactly the hashes they had")
     func existingHashesAreUnchanged() {
-        for layoutType in [LayoutType.custom, .classic, .auto, .iphone] {
+        // `.auto` carries the screen size since I-50 (`AutoLayoutTests`).
+        for layoutType in [LayoutType.custom, .classic, .iphone] {
             #expect(config(grid: nil, layoutType: layoutType).configurationHash == "5120_M_16-9_\(layoutType.rawValue)")
         }
         // A grid left on a non-grid layout is ignored by the hash.

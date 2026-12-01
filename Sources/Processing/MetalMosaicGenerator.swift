@@ -102,6 +102,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         defer { signposter.endInterval("generate", intervalState) }
         try config.validate()
         try config.validateOutputLocation(for: video)
+        let config = Self.pinningScreen(config)
         let videoID = video.id
 
         try Task.checkCancellation()
@@ -148,7 +149,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                                 let (_, layout) = try makeLayout(for: video, duration: duration, config: config,
                                                                  forIphone: forIphone, progressHandler: nil)
                                 // `config.overwrite` is false on this path.
-                                try await exportAnimation(for: video, source: source, layout: layout, config: config, to: animationURL)
+                                try await exportAnimation(for: video, source: source, layout: layout, config: config,
+                                              forIphone: forIphone, to: animationURL)
                             }
                         }
                         return mosaicURL
@@ -176,7 +178,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                         attributes: nil
                     )
                 }
-                try await exportAnimation(for: video, source: source, layout: layout, config: plannedConfig, to: animURL)
+                try await exportAnimation(for: video, source: source, layout: layout, config: plannedConfig,
+                                              forIphone: forIphone, to: animURL)
                 logger.debug("💾 Animation-only saved to: \(animURL.path)")
                 return animURL
             }
@@ -211,7 +214,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 if FileManager.default.fileExists(atPath: animURL.path) && !plannedConfig.overwrite {
                     logger.debug("⏭️ Animation already exists, skipping animation save: \(animURL.path)")
                 } else {
-                    try await exportAnimation(for: video, source: source, layout: layout, config: plannedConfig, to: animURL)
+                    try await exportAnimation(for: video, source: source, layout: layout, config: plannedConfig,
+                                              forIphone: forIphone, to: animURL)
                     logger.debug("💾 Animation saved to: \(animURL.path)")
                 }
             }
@@ -253,6 +257,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         let intervalState = signposter.beginInterval("generateMosaicImage")
         defer { signposter.endInterval("generateMosaicImage", intervalState) }
         try config.validate()
+        let config = Self.pinningScreen(config)
         let videoID = video.id
         let attemptID = UUID()
         layoutProcessor.mosaicAspectRatio = config.layout.aspectRatio.ratio
@@ -364,6 +369,19 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         }
     }
 
+    /// `config` with the screen resolved, for ``LayoutType/auto``.
+    private static func pinningScreen(_ config: MosaicConfiguration) -> MosaicConfiguration {
+        guard config.layout.layoutType == .auto else { return config }
+        var pinned = config
+        pinned.pinnedScreen = config.autoScreen
+        return pinned
+    }
+
+    /// Whether the mosaic is laid out by ``LayoutType/auto``: `forIphone` replaces it.
+    private static func isAuto(_ config: MosaicConfiguration, forIphone: Bool) -> Bool {
+        effectiveLayoutType(config: config, forIphone: forIphone) == .auto
+    }
+
     /// The layout type that is actually calculated.
     ///
     /// An explicit rows × columns request wins over `forIphone` (P1): `forIphone` still selects the
@@ -374,10 +392,10 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         return forIphone ? .phone : config.layout.layoutType
     }
 
-    /// How frames are spread over the video: evenly for a fixed grid (read left to right, equal
-    /// time steps), the weighted 20/60/20 split for every other layout (KB rules card #9).
-    static func samplingPolicy(for config: MosaicConfiguration) -> ThumbnailProcessor.FrameSamplingPolicy {
-        config.layout.layoutType == .fixedGrid ? .uniform : .weighted
+    /// How frames are spread over the video: evenly for a fixed or `.auto` grid (read left to
+    /// right, equal time steps), the weighted 20/60/20 split for every other layout (KB rules card #9).
+    static func samplingPolicy(for config: MosaicConfiguration, forIphone: Bool = false) -> ThumbnailProcessor.FrameSamplingPolicy {
+        config.layout.layoutType == .fixedGrid || isAuto(config, forIphone: forIphone) ? .uniform : .weighted
     }
 
     /// The crop a fixed grid in `.crop` mode applies to every frame: the drawn frame's aspect (the
@@ -405,6 +423,16 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         return Int((0.9 * duration * frameRate).rounded(.down))
     }
 
+    /// The most cells ``LayoutType/auto`` fills without repeating pictures: the video's distinct
+    /// frames, and in fast mode one per half second, because closer requests snap to the same
+    /// frame. `nil` when neither limit is known.
+    static func autoCellBudget(duration: Double, frameRate: Double?, accurate: Bool) -> Int? {
+        let frames = distinctFrameBudget(duration: duration, frameRate: frameRate)
+        guard !accurate, duration.isFinite, duration > 0 else { return frames }
+        let spaced = Int((0.9 * min(duration, 1_000_000) / 0.5).rounded(.down))
+        return min(frames ?? spaced, spaced)
+    }
+
     /// An upper bound for the height the header and the ColorDNA strip add on top of the cells,
     /// so a grid never plans a canvas the pipeline would reject (§3.4 of the fixed-grid spec).
     /// Also used by ``LayoutType/uneven``. A fixed header taller than the estimate reserves its
@@ -419,8 +447,11 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     /// The exact height the header and the ColorDNA strip add for the fixed-aspect grid modes, so the
     /// planner can subtract it and the final image keeps the configured aspect. The header is sized
     /// from `W/20` (see `makeMetadataHeader`), so it does not depend on the cells.
-    func fixedGridOverlayHeight(for video: VideoInput, config: MosaicConfiguration, forIphone: Bool) -> Int {
-        let width = LayoutProcessor.fixedGridCanvasWidth(requestedWidth: config.width, mosaicAspectRatio: config.layout.aspectRatio)
+    func fixedGridOverlayHeight(
+        for video: VideoInput, config: MosaicConfiguration, forIphone: Bool, canvasWidth: Int? = nil
+    ) -> Int {
+        let width = canvasWidth
+            ?? LayoutProcessor.fixedGridCanvasWidth(requestedWidth: config.width, mosaicAspectRatio: config.layout.aspectRatio)
         let header = config.includeMetadata
             ? thumbnailProcessor.metadataHeaderHeight(
                 for: video, width: width, thumbnailHeight: CGFloat(width) / 20,
@@ -449,6 +480,26 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         let reservedHeight = layoutType == .fixedGrid || layoutType == .uneven ? Self.fixedGridReservedHeight(for: config) : 0
         let fixedAspect = layoutType == .fixedGrid && (config.layout.grid?.fit ?? .adaptCanvas) != .adaptCanvas
         let overlayHeight = fixedAspect ? fixedGridOverlayHeight(for: video, config: config, forIphone: forIphone) : 0
+
+        if layoutType == .auto {
+            progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .countingThumbnails))
+            let screen = config.autoScreen
+            let overlay = fixedGridOverlayHeight(for: video, config: config, forIphone: forIphone,
+                                                 canvasWidth: screen.pixelWidth)
+            progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .computingLayout))
+            // A short video gets larger frames rather than repeated ones.
+            switch layoutProcessor.planAutoGrid(
+                screen: screen, sourceAspect: aspectRatio, density: config.density, spacing: spacing,
+                overlayHeight: overlay,
+                maximumCells: Self.autoCellBudget(duration: duration, frameRate: video.frameRate,
+                                                  accurate: config.useAccurateTimestamps)
+            ) {
+            case .layout(let layout, _, _):
+                return (layout.thumbCount, layout)
+            case .infeasible(let issue, _):
+                throw MosaicError.invalidConfiguration(issue.explanation)
+            }
+        }
 
         if layoutType == .fixedGrid {
             guard let grid else { throw MosaicError.invalidConfiguration("The fixedGrid layout needs LayoutConfiguration.grid (rows and columns)") }
@@ -551,7 +602,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         // makes at that width.
         // The fixed-aspect modes size it from exactly W/20, so the planner can know the header
         // height before the cells exist (`fixedGridOverlayHeight`).
-        let fixedAspect = config.layout.layoutType == .fixedGrid && (config.layout.grid?.fit ?? .adaptCanvas) != .adaptCanvas
+        // `.auto` is a fixed-aspect grid too.
+        let fixedAspect = Self.isAuto(config, forIphone: forIphone)
+            || config.layout.layoutType == .fixedGrid && (config.layout.grid?.fit ?? .adaptCanvas) != .adaptCanvas
         let cellHeight = fixedAspect
             ? layout.mosaicSize.width / 20
             : config.layout.layoutType == .fixedGrid
@@ -604,7 +657,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         if sampleCollector != nil {
             let times = thumbnailProcessor.calculateExtractionTimes(
                 duration: video.duration ?? 0, count: layout.positions.count,
-                policy: Self.samplingPolicy(for: config))
+                policy: Self.samplingPolicy(for: config, forIphone: forIphone))
             backgroundTiles = times.isEmpty
                 ? Set(layout.positions.indices)
                 : MosaicPalette.windowIndices(times: times.map(\.seconds), duration: video.duration)
@@ -626,7 +679,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 accurate: config.useAccurateTimestamps,
                 snapToKeyframes: config.reduceSourceReads,
                 labelConfig: overlayConfig.frameLabel,
-                sampling: Self.samplingPolicy(for: config),
+                sampling: Self.samplingPolicy(for: config, forIphone: forIphone),
                 crop: crop,
                 collectColor: collectColor
             )
@@ -634,7 +687,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             thumbnailProcessor.processedFramesStream(
                 from: source, layout: layout, duration: video.duration,
                 labelConfig: overlayConfig.frameLabel,
-                sampling: Self.samplingPolicy(for: config),
+                sampling: Self.samplingPolicy(for: config, forIphone: forIphone),
                 crop: crop,
                 collectColor: collectColor
             )
@@ -689,6 +742,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         source: PreparedSource,
         layout: MosaicLayout,
         config: MosaicConfiguration,
+        forIphone: Bool,
         to url: URL
     ) async throws {
         let frames = try await thumbnailProcessor.extractAnimationFrames(
@@ -698,7 +752,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             gifSize: config.gifSize,
             accurate: config.useAccurateTimestamps,
             snapToKeyframes: config.reduceSourceReads,
-            policy: Self.samplingPolicy(for: config)
+            policy: Self.samplingPolicy(for: config, forIphone: forIphone)
         )
         try AnimatedGifGenerator.save(frames: frames, to: url, format: config.animatedFormat,
                                       frameDelay: 1.0 / config.gifFps, overwrite: config.overwrite)

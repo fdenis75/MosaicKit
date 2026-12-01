@@ -51,13 +51,14 @@ struct FixedGridSamplingAndOverlayTests {
         #expect(uniform(100, 0).isEmpty && uniform(0, 4).isEmpty && uniform(.nan, 4).isEmpty)
     }
 
-    @Test("A fixed grid samples uniformly; every other layout keeps the weighted split")
+    @Test("Fixed and auto grids sample uniformly; every other layout keeps the weighted split")
     func samplingPolicyPerLayout() {
         func config(_ type: LayoutType) -> MosaicConfiguration {
             MosaicConfiguration(layout: LayoutConfiguration(layoutType: type, grid: GridSpecification(rows: 2, columns: 3)))
         }
         #expect(MetalMosaicGenerator.samplingPolicy(for: config(.fixedGrid)) == .uniform)
-        for type in [LayoutType.custom, .classic, .auto, .iphone] {
+        #expect(MetalMosaicGenerator.samplingPolicy(for: config(.auto)) == .uniform)
+        for type in [LayoutType.custom, .classic, .iphone] {
             #expect(MetalMosaicGenerator.samplingPolicy(for: config(type)) == .weighted, "\(type)")
         }
     }
