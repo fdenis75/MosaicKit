@@ -1,8 +1,8 @@
 import CoreGraphics
 
-/// The `classic`, `custom` and `auto` grids (I-39, I-40, I-41).
+/// The `classic` and `custom` grids (I-39, I-40, I-41). `auto` is in `LayoutProcessor+Auto.swift`.
 ///
-/// All three pick their grid by its number of columns, from a cell count that depends only on the
+/// Both pick their grid by its number of columns, from a cell count that depends only on the
 /// columns and the two aspect ratios, never on pixels. So a longer video, a higher density or a
 /// wider mosaic can't give fewer thumbnails.
 extension LayoutProcessor {

@@ -180,6 +180,7 @@ Every PR updates its row here (status) and the matching §4.2 / §6.1 entries in
 | T-3 | opt-in macOS `FFmpegFallback` replaces `TransportStreamRemuxer`, I-38 | done, 2.0.0 (PR #101); with the fallback off, sources open as in 1.19.0; mosaic and animation A/B/A within noise (see PR #101) | |
 | S-8 | remove the S-6 deprecated API and `LayoutType.dynamic` | done, 2.0.0 (PR #101); removes unused code paths; mosaic and animation A/B/A within noise (see PR #101) | |
 | L-1 | layout issues I-39, I-40, I-41; deprecate `.iphone` (I-42) | done, 2.0.1 (branch `claude/i-39-layout-fixes`); tests `LayoutCoherenceTests`; no benchmark run: frame counts change by design (`custom` median 1.15×), per-frame pipeline unchanged | |
+| L-2 | screen-sized `auto` layout, I-50 | done, 2.0.4 (branch `feat/auto-screen-grid`); tests `AutoLayoutTests`; no benchmark run: only `.auto` frame counts change | |
 | H-1 | header bitrate unit, I-43 | planned after 2.0 | |
 
 ### 8.1 Benchmark baseline
