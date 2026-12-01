@@ -35,3 +35,14 @@ bare name. A very long value is trimmed from the front to 200 bytes.
 
 `MosaicConfiguration()` and `MosaicConfiguration(density:)` used to give a solid gray background.
 Set `useMovieColorsForBg = false` to keep it.
+
+## The ffmpeg cache expires files
+
+- A cached file unused for 48 hours is deleted while a process uses the fallback. `enable` deletes
+  expired files in its folder.
+- Files being written count toward `maximumCacheBytes`, and the folder is trimmed again when a file
+  is written or released. A file larger than the limit is deleted as soon as nothing reads it, so
+  the next run makes it again.
+- Files read by this process are not deleted, so the folder can exceed the limit while they are. A
+  player item from `generateComposition` keeps its files until it is released.
+- No API change.
