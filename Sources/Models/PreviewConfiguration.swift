@@ -168,15 +168,6 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     /// pipeline to pass the preference through without requiring an `#available` context.
     var exportMaxResolutionRaw: String? { _exportMaxResolutionRaw }
 
-    /// Maximum output resolution for the export. Defaults to 1080p.
-    ///
-    /// Only effective on macOS 26+ / iOS 26+. The underlying downscaling relies on
-    /// `AVVideoComposition.Configuration` and related AVFoundation types introduced
-    /// in macOS 26 / iOS 26. On earlier OS versions the value is persisted and
-    /// round-trips correctly through `Codable`, but the export uses full source resolution.
-    ///
-    /// Wrap all read/write access in `if #available(macOS 26, iOS 26, *)`.
-    @available(macOS 26, iOS 26, *)
     /// The batch's start time: gives every file of a batch the same default-name timestamp. Set
     /// once by the generator or coordinator; not persisted. `nil`: each generation uses its own start.
     internal var runDate: Date?
@@ -188,6 +179,15 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         return copy
     }
 
+    /// Maximum output resolution for the export. Defaults to 1080p.
+    ///
+    /// Only effective on macOS 26+ / iOS 26+. The underlying downscaling relies on
+    /// `AVVideoComposition.Configuration` and related AVFoundation types introduced
+    /// in macOS 26 / iOS 26. On earlier OS versions the value is persisted and
+    /// round-trips correctly through `Codable`, but the export uses full source resolution.
+    ///
+    /// Wrap all read/write access in `if #available(macOS 26, iOS 26, *)`.
+    @available(macOS 26, iOS 26, *)
     public var exportMaxResolution: ExportMaxResolution? {
         get { _exportMaxResolutionRaw.flatMap(ExportMaxResolution.init(rawValue:)) }
         set { _exportMaxResolutionRaw = newValue?.rawValue }
@@ -510,7 +510,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
 
     /// Generate filename for the preview video
     ///
-    /// The default name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>` (2.0.5, as for mosaics):
+    /// The default name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>` (2.0.6, as for mosaics):
     /// all files of one batch share the timestamp. Because the name holds the time, `overwrite == false`
     /// no longer finds an earlier preview unless `filenameTemplate` gives a stable name.
     /// - Parameters:
