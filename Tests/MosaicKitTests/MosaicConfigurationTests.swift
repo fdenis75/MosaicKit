@@ -4,6 +4,17 @@ import Testing
 @testable import MosaicKit
 
 struct MosaicConfigurationTests {
+    @Test("3:4 round-trips, names paths 3-4, and is the nearest preset for portrait sizes near it")
+    func standardVertical() throws {
+        let ratio = AspectRatio.standardVertical
+        #expect(ratio.ratio == 0.75)
+        #expect(AspectRatio.allCases.contains(ratio))
+        #expect(try JSONDecoder().decode(AspectRatio.self, from: Data("\"3:4\"".utf8)) == ratio)
+        #expect(AspectRatio.findNearest(to: CGSize(width: 1500, height: 2000)) == ratio)
+        let config = MosaicConfiguration(layout: LayoutConfiguration(aspectRatio: ratio, layoutType: .classic))
+        #expect(config.configurationHash.contains("_3-4_"))
+    }
+
     @Test("MosaicConfiguration default values are stable")
     func defaultValues() {
         let config = MosaicConfiguration.default

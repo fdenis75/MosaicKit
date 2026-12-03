@@ -205,6 +205,7 @@ config.compressionQuality = 0.6
 | `.square` | 1:1 | Social media |
 | `.ultrawide` | 21:9 | Cinematic |
 | `.vertical` | 9:16 | Mobile, Stories |
+| `.standardVertical` | 3:4 | Portrait tablet, print |
 
 ## 🔗 External Resources
 

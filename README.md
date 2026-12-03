@@ -21,6 +21,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.8
+
+Upgrading? Read [MIGRATING-TO-2.0.8.md](MIGRATING-TO-2.0.8.md): new 3:4 aspect ratio.
+
+- **New `AspectRatio.standardVertical` (3:4).** Mosaics whose finished shape is closest to 3:4 are now treated as 3:4
+  (they were treated as 1:1 or 9:16) when the generator normalizes the aspect ratio.
+
 ## New in 2.0.7
 
 Upgrading? Read [MIGRATING-TO-2.0.7.md](MIGRATING-TO-2.0.7.md): `.auto` frame counts and sizes.
@@ -456,7 +463,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.7")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.8")
 ]
 ```
 
@@ -590,6 +597,7 @@ layout.aspectRatio = .standard    // 4:3
 layout.aspectRatio = .square      // 1:1
 layout.aspectRatio = .ultrawide   // 21:9
 layout.aspectRatio = .vertical    // 9:16 (portrait)
+layout.aspectRatio = .standardVertical  // 3:4 (portrait)
 
 // Layout modes
 layout.layoutType = .custom       // Three-zone layout with large center thumbnails (default)

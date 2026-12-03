@@ -139,6 +139,7 @@ flowchart LR
 - **2.0.5** (2026-12-01): default width 2000 px everywhere; default file name `<name>_mosaic_<batch timestamp>`; `.auto` hash without width and aspect (📁); a pushed version tag publishes the release (`release.yml`).
 - **2.0.6** (2026-12-02): default preview file name `<name>_preview_<batch timestamp>`, as for mosaics (📁; reverses I-12 for the default name).
 - **2.0.7** (2026-12-03): `.auto` rows follow the real cell width and the base frame width comes from the screen (L-3, I-51); no API change. See `MIGRATING-TO-2.0.7.md`.
+- **2.0.8** (2026-12-03): new `AspectRatio.standardVertical` (3:4). See `MIGRATING-TO-2.0.8.md`.
 
 ## 8. Tracking
 
