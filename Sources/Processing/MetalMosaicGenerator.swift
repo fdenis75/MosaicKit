@@ -424,12 +424,12 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     }
 
     /// The most cells ``LayoutType/auto`` fills without repeating pictures: the video's distinct
-    /// frames, and in fast mode one per half second, because closer requests snap to the same
-    /// frame. `nil` when neither limit is known.
+    /// frames, and in fast mode one per second of video, because fast timestamps are not finer
+    /// than that. `nil` when neither limit is known.
     static func autoCellBudget(duration: Double, frameRate: Double?, accurate: Bool) -> Int? {
         let frames = distinctFrameBudget(duration: duration, frameRate: frameRate)
         guard !accurate, duration.isFinite, duration > 0 else { return frames }
-        let spaced = Int((0.9 * min(duration, 1_000_000) / 0.5).rounded(.down))
+        let spaced = Int(min(duration, 1_000_000).rounded(.down))
         return min(frames ?? spaced, spaced)
     }
 
@@ -489,8 +489,11 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .computingLayout))
             // A short video gets larger frames rather than repeated ones.
             switch layoutProcessor.planAutoGrid(
-                screen: screen, sourceAspect: aspectRatio, density: config.density, spacing: spacing,
-                overlayHeight: overlay,
+                screen: screen, sourceAspect: aspectRatio,
+                targetCount: LayoutProcessor.autoTargetCount(
+                    screen: screen, sourceAspect: aspectRatio, density: config.density,
+                    duration: duration, overlayHeight: overlay),
+                spacing: spacing, overlayHeight: overlay,
                 maximumCells: Self.autoCellBudget(duration: duration, frameRate: video.frameRate,
                                                   accurate: config.useAccurateTimestamps)
             ) {
@@ -672,6 +675,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 await collector.store(OverlayProcessor.averageColor(of: image), at: index)
             }
         }
+        // `.auto` with accurate timestamps labels tenths; fast timestamps are whole seconds (I-52).
+        let subsecondLabels = config.useAccurateTimestamps
+            && Self.effectiveLayoutType(config: config, forIphone: forIphone) == .auto
         let processedStream = switch plan.source {
         case .asset(let asset):
             thumbnailProcessor.processedFramesStream(
@@ -681,6 +687,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 labelConfig: overlayConfig.frameLabel,
                 sampling: Self.samplingPolicy(for: config, forIphone: forIphone),
                 crop: crop,
+                subsecondLabels: subsecondLabels,
                 collectColor: collectColor
             )
         case .ffmpeg(let source):
@@ -689,6 +696,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 labelConfig: overlayConfig.frameLabel,
                 sampling: Self.samplingPolicy(for: config, forIphone: forIphone),
                 crop: crop,
+                subsecondLabels: subsecondLabels,
                 collectColor: collectColor
             )
         }

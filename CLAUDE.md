@@ -186,7 +186,7 @@ knowledge base §5.2–§5.3.
 - **`LayoutType`:**
   - `custom`: three-zone, **default**.
   - `classic`: uniform grid. `custom` and `classic` choose their grid by column count, never pixels, so counts are monotonic; cells are at least 50 px (`LayoutProcessor+Grids.swift`, 2.0.1).
-  - `auto`: a letterboxed grid the exact pixel size of the largest screen, with as many frames as stay `base / √(density.factor / 2)` points wide (`base` = shorter screen side in points / 5, clamped 100–300, I-51); ignores width and aspect; named `auto-<W>x<H>[@<scale>x]` (`LayoutProcessor+Auto.swift`, `AutoScreen.swift`, I-50).
+  - `auto`: a centered grid of source-shaped frames on a canvas the exact pixel size of the largest screen. The frame count comes from the screen width, density and duration (`autoTargetCount`, I-52); ignores `width` and aspect; named `auto-<W>x<H>[@<scale>x]` (`LayoutProcessor+Auto.swift`, `AutoScreen.swift`, I-50). Fast timestamps: at most one frame per second; accurate: labels show tenths.
   - `iphone`: deprecated (2.0.1); one 1200 px column; still used by `forIphone`.
   - `fixedGrid`: caller-chosen rows × columns (`LayoutConfiguration.grid`); all four fit modes work (`.adaptCanvas`, `.letterbox`, `.stretch`, `.crop`; G-1…G-5). Live-preview example: `Examples/FixedGridPreviewExample.swift` (G-6). Spec: `codebase-analysis-docs/specs/SPEC_FIXED_GRID_LAYOUT.md`.
   - `uneven`: tiles in several sizes, a bento grid of source-aspect unit cells (`UnevenTilePacker`, U-1…U-3); frames are decoded per tile size (`ThumbnailProcessor.extractionGroups`). Spec: `codebase-analysis-docs/specs/SPEC_UNEVEN_TILES_LAYOUT.md`.

@@ -94,11 +94,11 @@ public final class LayoutProcessor {
 
         switch layoutType {
         case .auto:
-            // The screen gives the canvas and the density the frame size; `thumbnailCount`,
-            // `mosaicWidth` and `mosaicAspectRatio` only matter without a screen (I-50).
+            // The screen gives the canvas and `thumbnailCount` the target; `mosaicWidth` and
+            // `mosaicAspectRatio` only matter without a screen (I-50, I-52).
             guard case .layout(let planned, _, _) = planAutoGrid(
                 screen: AutoScreen.resolve(width: mosaicWidth, aspectRatio: mosaicAspectRatio),
-                sourceAspect: originalAspectRatio, density: density, spacing: spacing,
+                sourceAspect: originalAspectRatio, targetCount: thumbnailCount, spacing: spacing,
                 overlayHeight: overlayHeight
             ) else {
                 return MosaicLayout(rows: 0, cols: 0, thumbnailSize: .zero, positions: [], thumbCount: 0,
@@ -175,9 +175,8 @@ public final class LayoutProcessor {
     ///   - duration: Video duration in seconds
     ///   - width: Mosaic width
     ///   - density: Density configuration
-    ///   - layoutType: The layout algorithm. ``LayoutType/auto`` ignores this value:
-    ///     ``calculateLayout(originalAspectRatio:mosaicAspectRatio:thumbnailCount:mosaicWidth:density:layoutType:grid:spacing:reservedHeight:overlayHeight:)``
-    ///     decides its count
+    ///   - layoutType: The layout algorithm. ``LayoutType/auto`` ignores `width` when a screen
+    ///     is connected: the count comes from that screen's size, the density and the duration
     ///   - videoAR: The video's aspect ratio (width / height)
     ///   - grid: For ``LayoutType/fixedGrid``, the count is exactly `rows × columns`
     /// - Returns: Optimal number of thumbnails
@@ -200,6 +199,11 @@ public final class LayoutProcessor {
                   (1...GridSpecification.maximumAxisCount).contains(grid.columns) else { return 0 }
             let cells = grid.rows * grid.columns
             return cells <= GridSpecification.maximumCellCount ? cells : 0
+        }
+        if layoutType == .auto {
+            return Self.autoTargetCount(
+                screen: AutoScreen.resolve(width: width, aspectRatio: .widescreen),
+                sourceAspect: videoAR, density: density, duration: duration, overlayHeight: 0)
         }
         if duration < 5 { return 4 }
         

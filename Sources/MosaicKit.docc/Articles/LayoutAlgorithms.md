@@ -118,11 +118,18 @@ let config = MosaicConfiguration(
 
 ### Description
 
-A letterboxed grid the exact pixel size of the largest screen (the one with the most pixels), header
-and ColorDNA strip included. It has as many columns and rows as fit while each frame stays at least
-`200 / √density.factor` points wide, so a denser setting gives smaller and more numerous frames.
-Frames keep the video's shape and are spread uniformly in time. A video without enough distinct frames
-gets larger frames.
+A grid on a canvas the exact pixel size of the largest screen (the one with the most pixels), header
+and ColorDNA strip included. Frames keep the video's shape, are spread uniformly in time, and the grid
+is centered.
+
+The number of frames comes from the screen, the density and the duration. A Medium thumbnail of a
+30-minute video is `300 × √(width / 2500)` wide (kept within 100–400; a phone is measured in points).
+Density multiplies the count, and duration does so with its cube root (0.4×–1.6×). Past 30 minutes the
+densities move one step down, fully from 50 minutes. The grid may use frames up to 10 % smaller or
+larger to fill the screen evenly.
+
+With fast timestamps a video gets at most one frame per second. With `useAccurateTimestamps` only its
+number of distinct frames limits the count, and labels show tenths of a second.
 
 `width` and the aspect ratio are ignored. Without a screen (a daemon, for example), the canvas is the
 configured width in the configured aspect ratio, at scale 1. File names carry the canvas size:
