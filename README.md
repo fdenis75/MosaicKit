@@ -21,6 +21,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+Upgrading? Read [MIGRATING-TO-2.0.7.md](MIGRATING-TO-2.0.7.md): `.auto` frame counts and sizes.
+
+- **Behavior change: `.auto` frame counts and sizes (I-51).** Rows now follow the real cell width, so portrait screens no
+  longer get mostly blank cells. The minimum frame width is `base / √(density.factor / 2)` points, with `base` = the screen's
+  shorter side in points / 5, clamped to 100–300 (was a fixed 200). Phones get more frames and a 5K display fewer. File names
+  are unchanged. No API change.
+
 ## New in 2.0.6
 
 Upgrading? Read [MIGRATING-TO-2.0.6.md](MIGRATING-TO-2.0.6.md): default preview file name.
