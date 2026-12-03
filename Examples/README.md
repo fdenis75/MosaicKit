@@ -159,6 +159,7 @@ config.format = .png   // Lossless
 config.layout.aspectRatio = .widescreen  // 16:9
 config.layout.aspectRatio = .square      // 1:1
 config.layout.aspectRatio = .vertical    // 9:16
+config.layout.aspectRatio = .standardVertical  // 3:4
 ```
 
 ## Tips for Testing

@@ -176,6 +176,7 @@ private struct ComboConfig: Sendable {
         case .square:     return "1x1"
         case .ultrawide:  return "21x9"
         case .vertical:   return "9x16"
+        case .standardVertical: return "3x4"
         }
     }
 

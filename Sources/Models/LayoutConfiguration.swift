@@ -120,6 +120,8 @@ public enum AspectRatio: String, Codable, Sendable {
     case ultrawide = "21:9"
     /// A 9:16 vertical/portrait aspect ratio.
     case vertical = "9:16"
+    /// A 3:4 vertical/portrait aspect ratio.
+    case standardVertical = "3:4"
 
     /// The numerical value of the aspect ratio (width divided by height).
     public var ratio: CGFloat {
@@ -129,6 +131,7 @@ public enum AspectRatio: String, Codable, Sendable {
         case .square: return 1.0
         case .ultrawide: return 21.0 / 9.0
         case .vertical: return 9.0 / 16.0
+        case .standardVertical: return 3.0 / 4.0
         }
     }
     
@@ -146,7 +149,7 @@ public enum AspectRatio: String, Codable, Sendable {
     }
 
     /// An array of all available aspect ratios.
-    public static let allCases: [AspectRatio] = [.widescreen, .standard, .square, .ultrawide, .vertical]
+    public static let allCases: [AspectRatio] = [.widescreen, .standard, .square, .ultrawide, .vertical, .standardVertical]
 }
 
 /// A structure that defines the visual settings for a mosaic layout.
