@@ -1416,7 +1416,7 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   requested, custom three size groups, a stored `dynamic` decodes as `.custom`, the `.iphone` rules. `LayoutCoherenceTests` (2.0.1): counts never drop with
   duration, density or width; width, cell floor and bounds; mosaic aspect. `AutoLayoutTests` (I-50, I-51): maximal grid on four
   screen shapes, density order, frame budget, no-screen canvas, screen-sized output, file name and
-  skip-if-exists, `forIphone`, uniform sampling. `AutoScreenSimulationTests` (I-51): simulated screens (phones, iPad, Mac, 5K) at every density; checks fill, frame counts and cell sizes (no new environment variable).
+  skip-if-exists, `forIphone`, uniform sampling. `AutoScreenSimulationTests` (I-51): simulated screens (phones, iPad, Mac, 5K) at every density; writes the mosaics for a visual check and only asserts that no generation fails; fill, counts and cell sizes are checked by `AutoLayoutTests`. It needs `MOSAICKIT_LOCALVIDEO1` (no new environment variable).
   `MosaicPipelineReliabilityTests`: non-finite inputs, cache includes target AR.
 
 ### F5 — Overlays & annotations
