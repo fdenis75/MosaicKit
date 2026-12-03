@@ -21,6 +21,8 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.7
+
 Upgrading? Read [MIGRATING-TO-2.0.7.md](MIGRATING-TO-2.0.7.md): `.auto` frame counts and sizes.
 
 - **Behavior change: `.auto` frame counts and sizes (I-51).** Rows now follow the real cell width, so portrait screens no
@@ -454,7 +456,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.6")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.7")
 ]
 ```
 

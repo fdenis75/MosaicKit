@@ -138,7 +138,7 @@ flowchart LR
 - **2.0.4** (2026-12-01): `.auto` fills the screen with a letterboxed grid of readable frames (L-2, I-50); no API change; `.auto` output names carry the screen size. No benchmark run. See `MIGRATING-TO-2.0.4.md`.
 - **2.0.5** (2026-12-01): default width 2000 px everywhere; default file name `<name>_mosaic_<batch timestamp>`; `.auto` hash without width and aspect (📁); a pushed version tag publishes the release (`release.yml`).
 - **2.0.6** (2026-12-02): default preview file name `<name>_preview_<batch timestamp>`, as for mosaics (📁; reverses I-12 for the default name).
-- **2.0.7** (unreleased): `.auto` rows follow the real cell width and the base frame width comes from the screen (L-3, I-51); no API change. See `MIGRATING-TO-2.0.7.md`.
+- **2.0.7** (2026-12-03): `.auto` rows follow the real cell width and the base frame width comes from the screen (L-3, I-51); no API change. See `MIGRATING-TO-2.0.7.md`.
 
 ## 8. Tracking
 
@@ -185,7 +185,7 @@ Every PR updates its row here (status) and the matching §4.2 / §6.1 entries in
 | S-8 | remove the S-6 deprecated API and `LayoutType.dynamic` | done, 2.0.0 (PR #101); removes unused code paths; mosaic and animation A/B/A within noise (see PR #101) | |
 | L-1 | layout issues I-39, I-40, I-41; deprecate `.iphone` (I-42) | done, 2.0.1 (branch `claude/i-39-layout-fixes`); tests `LayoutCoherenceTests`; no benchmark run: frame counts change by design (`custom` median 1.15×), per-frame pipeline unchanged | |
 | L-2 | screen-sized `auto` layout, I-50 | done, 2.0.4 (branch `feat/auto-screen-grid`); tests `AutoLayoutTests`; no benchmark run: only `.auto` frame counts change | |
-| L-3 | `.auto` rows from real cell width, screen-based base width, I-51 | done, 2.0.7 (branch `fix/auto-grid-cells`, PR number to fill in at merge); tests `AutoLayoutTests`, `AutoScreenSimulationTests`; no benchmark run: only `.auto` frame counts change | |
+| L-3 | `.auto` rows from real cell width, screen-based base width, I-51 | done, 2.0.7 (branch `fix/auto-grid-cells`, PR #115); tests `AutoLayoutTests`, `AutoScreenSimulationTests`; no benchmark run: only `.auto` frame counts change | |
 | H-1 | header bitrate unit, I-43 | planned after 2.0 | |
 
 ### 8.1 Benchmark baseline
