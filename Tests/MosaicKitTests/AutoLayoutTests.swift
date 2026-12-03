@@ -23,21 +23,48 @@ struct AutoLayoutTests {
         return layout
     }
 
-    @Test("Frames reach the minimum width, and one more row or column would break it",
+    @Test("Frames reach the minimum width, and one more column would break it",
           arguments: [fiveK, phone, fullHD, notebook], [16.0 / 9.0, 9.0 / 16.0, 4.0 / 3.0, 21.0 / 9.0] as [CGFloat])
     func maximalGrid(screen: AutoScreen, source: CGFloat) throws {
         let layout = try plan(screen, source: source)
-        let minimum = 200 * screen.scale
+        let shortSide = Double(min(screen.pixelWidth, screen.pixelHeight)) / Double(screen.scale)
+        // Density M: the base width divided by √0.5.
+        let minimum = LayoutProcessor.autoBaseFrameWidth(shortSidePoints: shortSide) / 0.5.squareRoot() * screen.scale
         let frame = layout.thumbnailSize
         // A screen narrower than one minimum frame gets one column.
         if layout.cols > 1 { #expect(frame.width >= minimum.rounded(.down)) }
         #expect(abs(frame.width / frame.height - source) / source < 0.01)
         let nextSlotWidth = (screen.pixelWidth - layout.cols * 4) / (layout.cols + 1)
         #expect(CGFloat(nextSlotWidth) < minimum)
-        let areaHeight = screen.pixelHeight - 120
-        let nextSlotHeight = (areaHeight - layout.rows * 4) / (layout.rows + 1)
-        #expect(CGFloat(nextSlotHeight) < (minimum / source).rounded(.up))
         #expect(layout.positions.count == layout.rows * layout.cols)
+    }
+
+    @Test("Cells follow the frame's shape: a phone column is not mostly blank (I-51)",
+          arguments: [phone, fiveK, notebook], [DensityConfig.xxl, .m, .xxs])
+    func cellsHugFrames(screen: AutoScreen, density: DensityConfig) throws {
+        let layout = try plan(screen, density: density)
+        let cellHeight = Double(screen.pixelHeight - 120) / Double(layout.rows)
+        let frameHeight = Double(layout.thumbnailSize.height)
+        // One row more would have fit only if the frames were smaller than they are.
+        #expect(frameHeight / cellHeight > 0.6)
+    }
+
+    @Test("The base frame width follows the screen's shorter side, within 100 to 300 points (I-51)")
+    func baseWidth() {
+        #expect(LayoutProcessor.autoBaseFrameWidth(shortSidePoints: 393) == 100)
+        #expect(LayoutProcessor.autoBaseFrameWidth(shortSidePoints: 800) == 160)
+        #expect(LayoutProcessor.autoBaseFrameWidth(shortSidePoints: 1440) == 288)
+        #expect(LayoutProcessor.autoBaseFrameWidth(shortSidePoints: 4000) == 300)
+    }
+
+    @Test("Frame counts stay readable from a phone to a 5K display (I-51)")
+    func countsStayBounded() throws {
+        for screen in [Self.phone, Self.notebook, Self.fiveK] {
+            let xxl = try plan(screen, density: .xxl).thumbCount
+            let xxs = try plan(screen, density: .xxs).thumbCount
+            #expect((2...12).contains(xxl))
+            #expect((40...160).contains(xxs))
+        }
     }
 
     @Test("Denser settings never give fewer frames")

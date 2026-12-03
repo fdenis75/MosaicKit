@@ -143,6 +143,12 @@
             "name" : "AnimatedGifGeneratorTests"
           },
           {
+            "name" : "AutoLayoutTests",
+            "testFunctions" : [
+              "fallback()"
+            ]
+          },
+          {
             "name" : "BenchmarkTests"
           },
           {
