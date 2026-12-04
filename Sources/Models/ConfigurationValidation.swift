@@ -31,9 +31,9 @@ extension MosaicConfiguration {
             throw MosaicError.invalidConfiguration(
                 "reduceSourceReads takes every frame from the nearest keyframe, so it can't be combined with useAccurateTimestamps")
         }
-        guard layout.spacing.isFinite, layout.spacing >= 0,
+        guard layout.spacing.isFinite, layout.spacing >= 0 || layout.spacing == LayoutConfiguration.automaticSpacing,
               layout.visual.borderWidth.isFinite, layout.visual.borderWidth >= 0 else {
-            throw MosaicError.invalidConfiguration("Spacing and border width must be finite and nonnegative")
+            throw MosaicError.invalidConfiguration("Spacing must be nonnegative or automatic (-1), and border width nonnegative")
         }
         if let shadow = layout.visual.shadowSettings {
             guard shadow.radius.isFinite, shadow.radius >= 0,

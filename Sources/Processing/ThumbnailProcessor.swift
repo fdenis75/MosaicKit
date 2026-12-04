@@ -130,6 +130,7 @@ public final class ThumbnailProcessor: Sendable {
         labelConfig: FrameLabelConfig,
         sampling: FrameSamplingPolicy,
         crop: FrameCrop?,
+        subsecondLabels: Bool = false,
         collectColor: (@Sendable (Int, CGImage) async -> Void)?
     ) -> AsyncThrowingStream<(Int, CGImage), Error> {
         let (stream, continuation) = AsyncThrowingStream<(Int, CGImage), Error>.makeStream()
@@ -149,7 +150,7 @@ public final class ThumbnailProcessor: Sendable {
                         let image = crop.map { Self.croppedCenter(image, toAspect: $0.aspect) } ?? image
                         await collectColor?(index, image)
                         let labeled = processor.addTimestampToImage(
-                            image: image, timestamp: processor.formatTimestamp(seconds: times[index].seconds),
+                            image: image, timestamp: processor.formatTimestamp(seconds: times[index].seconds, tenths: subsecondLabels),
                             frameIndex: index, size: sizes[index], labelConfig: labelConfig
                         )
                         continuation.yield((index, labeled))
@@ -257,6 +258,7 @@ public final class ThumbnailProcessor: Sendable {
         labelConfig: FrameLabelConfig,
         sampling: FrameSamplingPolicy = .weighted,
         crop: FrameCrop? = nil,
+        subsecondLabels: Bool = false,
         collectColor: (@Sendable (Int, CGImage) async -> Void)? = nil
     ) -> AsyncThrowingStream<(Int, CGImage), Error> {
         signposter.emitEvent("processedFramesStream")
@@ -298,7 +300,7 @@ public final class ThumbnailProcessor: Sendable {
                                 let image = crop.map { Self.croppedCenter(image, toAspect: $0.aspect) } ?? image
                                 await collectColor?(frameIndex, image)
                                 let labeled = processor.addTimestampToImage(
-                                    image: image, timestamp: processor.formatTimestamp(seconds: actualTime.seconds),
+                                    image: image, timestamp: processor.formatTimestamp(seconds: actualTime.seconds, tenths: subsecondLabels),
                                     frameIndex: frameIndex, size: sizes[frameIndex], labelConfig: labelConfig
                                 )
                                 try Task.checkCancellation()
@@ -595,14 +597,18 @@ public final class ThumbnailProcessor: Sendable {
         return firstThirdTimes + middleTimes + lastThirdTimes
     }
     
-    private func formatTimestamp(seconds: Double, accurate: Bool = false) -> String {
+    private func formatTimestamp(seconds: Double, tenths: Bool = false) -> String {
         signposter.emitEvent("formatTimestamp")
         let intervalState = signposter.beginInterval("formatTimestamp")
         defer { signposter.endInterval("formatTimestamp", intervalState) }
-        let hours = Int(seconds) / 3600
-        let minutes = (Int(seconds) % 3600) / 60
-        let seconds = Int(seconds) % 60
-        return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
+        return Self.timestampLabel(seconds: seconds, tenths: tenths)
+    }
+
+    /// `HH:MM:SS`, with `.t` when `tenths`. Both cut off rather than round.
+    static func timestampLabel(seconds: Double, tenths: Bool) -> String {
+        let whole = Int(seconds)
+        let label = String(format: "%02d:%02d:%02d", whole / 3600, (whole % 3600) / 60, whole % 60)
+        return tenths ? label + ".\(Int(seconds * 10) % 10)" : label
     }
     
     private func createBlankImage(size: CGSize) -> CGImage? {

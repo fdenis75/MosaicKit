@@ -63,6 +63,24 @@ public final class LayoutProcessor {
         reservedHeight: Int = 0,
         overlayHeight: Int = 0
     ) -> MosaicLayout {
+        calculateLayout(originalAspectRatio: originalAspectRatio, mosaicAspectRatio: mosaicAspectRatio, thumbnailCount: thumbnailCount, mosaicWidth: mosaicWidth, density: density, layoutType: layoutType, grid: grid, spacing: spacing, reservedHeight: reservedHeight, overlayHeight: overlayHeight, maximumCount: nil)
+    }
+
+    /// The public `calculateLayout` with the video's frame budget, which only `.classic`
+    /// applies here.
+    func calculateLayout(
+        originalAspectRatio: CGFloat,
+        mosaicAspectRatio: AspectRatio,
+        thumbnailCount: Int,
+        mosaicWidth: Int,
+        density: DensityConfig,
+        layoutType: LayoutType,
+        grid: GridSpecification? = nil,
+        spacing: CGFloat = LayoutConfiguration.default.spacing,
+        reservedHeight: Int = 0,
+        overlayHeight: Int = 0,
+        maximumCount: Int?
+    ) -> MosaicLayout {
         stateLock.lock()
         defer { stateLock.unlock() }
         guard originalAspectRatio.isFinite, originalAspectRatio >= 0.01, originalAspectRatio <= 100,
@@ -88,17 +106,20 @@ public final class LayoutProcessor {
             // The height limit depends on the reserve; existing layouts keep their keys.
             cacheKey += "-rh=\(reservedHeight)"
         }
+        if let maximumCount { cacheKey += "-max=\(maximumCount)" }
+        if layoutType == .custom { cacheKey += "-oh=\(overlayHeight)" }
+        if layoutType == .custom || layoutType == .classic { cacheKey += "-sp=\(spacing)" }
         if layoutType != .auto, let cached = layoutCache[cacheKey] { return cached }
 
         let layout: MosaicLayout
 
         switch layoutType {
         case .auto:
-            // The screen gives the canvas and the density the frame size; `thumbnailCount`,
-            // `mosaicWidth` and `mosaicAspectRatio` only matter without a screen (I-50).
+            // The screen gives the canvas and `thumbnailCount` the target; `mosaicWidth` and
+            // `mosaicAspectRatio` only matter without a screen (I-50, I-52).
             guard case .layout(let planned, _, _) = planAutoGrid(
                 screen: AutoScreen.resolve(width: mosaicWidth, aspectRatio: mosaicAspectRatio),
-                sourceAspect: originalAspectRatio, density: density, spacing: spacing,
+                sourceAspect: originalAspectRatio, targetCount: thumbnailCount, spacing: spacing,
                 overlayHeight: overlayHeight
             ) else {
                 return MosaicLayout(rows: 0, cols: 0, thumbnailSize: .zero, positions: [], thumbCount: 0,
@@ -106,10 +127,13 @@ public final class LayoutProcessor {
             }
             layout = planned
         case .classic:
-            layout = calculateClassicLayout(
+            layout = fittedClassicLayout(
                 originalAspectRatio: originalAspectRatio,
                 thumbnailCount: thumbnailCount,
-                mosaicWidth: mosaicWidth
+                mosaicWidth: mosaicWidth,
+                aspect: mosaicAspectRatio.ratio,
+                maximumCount: maximumCount,
+                spacing: Self.explicitSpacing(spacing)
             )
         case .fixedGrid:
             // Explicit, so it can never fall through to `.custom`. Without a grid, or when the
@@ -131,14 +155,16 @@ public final class LayoutProcessor {
                 thumbnailCount: thumbnailCount,
                 mosaicWidth: mosaicWidth,
                 density: density,
-                reservedHeight: reservedHeight
+                reservedHeight: reservedHeight,
+                spacing: spacing
             )
         case .custom:
             layout = calculateCustomLayout(
                 originalAspectRatio: originalAspectRatio,
                 thumbnailCount: thumbnailCount,
                 mosaicWidth: mosaicWidth,
-                mosaicAspectRatio: mosaicAspectRatio
+                mosaicAspectRatio: mosaicAspectRatio,
+                spacing: Self.explicitSpacing(spacing)
             )
         default:
             // Only the deprecated `.iphone` is left (not named, to keep this file warning-free).
@@ -149,9 +175,15 @@ public final class LayoutProcessor {
             )
         }
 
+        // The finished `.custom` image, header and ColorDNA strip included, gets the mosaic aspect (I-53).
+        let finished = layoutType == .custom && layout.thumbCount > 0
+            ? fitted(layout, toHeight: Int((Double(mosaicWidth) / Double(mosaicAspectRatio.ratio)).rounded()) - max(overlayHeight, 0),
+                     spacing: Self.explicitSpacing(spacing))
+            : layout
+
         if layoutCache.count >= 64 { layoutCache.removeAll(keepingCapacity: true) }
-        if layoutType != .auto { layoutCache[cacheKey] = layout }
-        return layout
+        if layoutType != .auto { layoutCache[cacheKey] = finished }
+        return finished
     }
 
 
@@ -162,10 +194,13 @@ public final class LayoutProcessor {
     func calculateClassicLayout(
         originalAspectRatio: CGFloat,
         thumbnailCount: Int,
-        mosaicWidth: Int
+        mosaicWidth: Int,
+        spacing: CGFloat
     ) -> MosaicLayout {
-        uniformGrid(originalAspectRatio: originalAspectRatio, thumbnailCount: thumbnailCount,
-                    mosaicWidth: mosaicWidth, aspect: mosaicAspectRatio)
+        // Under `.uneven` the renderer insets a set spacing, so the grid keeps its 5 px there.
+        fittedClassicLayout(originalAspectRatio: originalAspectRatio, thumbnailCount: thumbnailCount,
+                            mosaicWidth: mosaicWidth, aspect: mosaicAspectRatio,
+                            spacing: Self.explicitSpacing(spacing) == nil ? nil : 5)
     }
     
     // MARK: - Helper Methods
@@ -175,9 +210,8 @@ public final class LayoutProcessor {
     ///   - duration: Video duration in seconds
     ///   - width: Mosaic width
     ///   - density: Density configuration
-    ///   - layoutType: The layout algorithm. ``LayoutType/auto`` ignores this value:
-    ///     ``calculateLayout(originalAspectRatio:mosaicAspectRatio:thumbnailCount:mosaicWidth:density:layoutType:grid:spacing:reservedHeight:overlayHeight:)``
-    ///     decides its count
+    ///   - layoutType: The layout algorithm. ``LayoutType/auto`` ignores `width` when a screen
+    ///     is connected: the count comes from that screen's size, the density and the duration
     ///   - videoAR: The video's aspect ratio (width / height)
     ///   - grid: For ``LayoutType/fixedGrid``, the count is exactly `rows × columns`
     /// - Returns: Optimal number of thumbnails
@@ -201,7 +235,16 @@ public final class LayoutProcessor {
             let cells = grid.rows * grid.columns
             return cells <= GridSpecification.maximumCellCount ? cells : 0
         }
+        if layoutType == .auto {
+            return Self.autoTargetCount(
+                screen: AutoScreen.resolve(width: width, aspectRatio: .widescreen),
+                sourceAspect: videoAR, density: density, duration: duration, overlayHeight: 0)
+        }
         if duration < 5 { return 4 }
+        if layoutType == .classic {
+            return max(4, Self.gridTargetCount(width: width, mosaicAspect: mosaicAspectRatio, sourceAspect: videoAR,
+                                        density: density, duration: duration))
+        }
         
         let base = Double(width) / 200.0
         let k = 10.0

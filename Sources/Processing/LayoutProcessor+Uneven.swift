@@ -34,12 +34,14 @@ extension LayoutProcessor {
         thumbnailCount: Int,
         mosaicWidth: Int,
         density: DensityConfig,
-        reservedHeight: Int
+        reservedHeight: Int,
+        spacing: CGFloat = LayoutConfiguration.automaticSpacing
     ) -> MosaicLayout {
         guard thumbnailCount >= Self.unevenMinimumCount, Self.unevenSourceAspects.contains(originalAspectRatio) else {
             logger.info("Uneven layout needs at least \(Self.unevenMinimumCount) frames and a source aspect within 0.2…5 (got \(thumbnailCount) frames, aspect \(originalAspectRatio)); using the classic layout")
             return calculateClassicLayout(
-                originalAspectRatio: originalAspectRatio, thumbnailCount: thumbnailCount, mosaicWidth: mosaicWidth
+                originalAspectRatio: originalAspectRatio, thumbnailCount: thumbnailCount, mosaicWidth: mosaicWidth,
+                spacing: spacing
             )
         }
         let state = signposter.beginInterval("Uneven Layout")

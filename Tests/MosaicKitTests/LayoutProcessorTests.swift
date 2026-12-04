@@ -82,7 +82,7 @@ struct LayoutProcessorTests {
         #expect(layout.thumbnailSizes.count == layout.positions.count)
     }
 
-    @Test("Classic layout: thumbnail count is at least as many as requested")
+    @Test("Classic layout: thumbnail count is close to the request")
     func classicLayoutThumbCount() {
         let proc           = makeProcessor()
         let requestedCount = 30
@@ -94,8 +94,8 @@ struct LayoutProcessorTests {
             density: .m,
             layoutType: .classic
         )
-        // Classic may slightly overfill; allow up to 25% more
-        #expect(layout.thumbCount >= requestedCount)
+        // Classic takes the grid nearest both the count and the aspect (I-53): within 25 %.
+        #expect(layout.thumbCount >= Int(Double(requestedCount) * 0.75))
         #expect(layout.thumbCount <= Int(Double(requestedCount) * 1.25))
     }
 

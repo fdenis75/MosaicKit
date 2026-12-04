@@ -21,6 +21,24 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+Upgrading? Read [MIGRATING-TO-2.0.9.md](MIGRATING-TO-2.0.9.md): `.auto`, `.classic` and `.custom` mosaics change,
+and spacing is automatic by default.
+
+- **Behavior change: automatic spacing by default (I-54).** `LayoutConfiguration.spacing` defaults to `-1`
+  (`automaticSpacing`): gaps of 2 % of the frame, widened up to 5 % to take up blank space. A value you set is now
+  the actual gap. `.fixedGrid` and `.uneven` are unchanged.
+- **Behavior change: `.custom` (I-53)** uses the MosaicKit 1.19 grids and counts again, fitted so the finished
+  image has exactly the configured aspect.
+- **Behavior change: `.classic` (I-53)** counts from width, density and duration, like `.auto`, and picks the grid
+  closest to both that count and the aspect.
+
+- **Behavior change: `.auto` thumbnail counts depend on the video's duration (I-52).** A Medium thumbnail of a 30-minute
+  video is about `300 × √(screen width / 2500)` wide (100–400; phones are measured in points). Density multiplies the
+  count, and duration does so slowly (cube root). Past 30 minutes the densities move one step down.
+- **Even, centered grid.** Frames keep the source shape and the grid is centered, with equal margins on opposite sides.
+- **Fast timestamps: at most one thumbnail per second of video.** With `useAccurateTimestamps`, only the number of
+  distinct frames limits the count, and `.auto` labels show tenths of a second (`00:00:01.4`).
+
 ## New in 2.0.8
 
 Upgrading? Read [MIGRATING-TO-2.0.8.md](MIGRATING-TO-2.0.8.md): new 3:4 aspect ratio.
@@ -601,7 +619,7 @@ layout.aspectRatio = .standardVertical  // 3:4 (portrait)
 
 // Layout modes
 layout.layoutType = .custom       // Three-zone layout with large center thumbnails (default)
-layout.layoutType = .auto         // Fill the screen; density sets the frame size
+layout.layoutType = .auto         // Screen-sized; density and duration set the thumbnail count
 layout.layoutType = .classic      // Uniform grid
 layout.layoutType = .iphone       // Mobile-optimized vertical scrolling
 layout.layoutType = .uneven       // Tiles in several sizes (see "Uneven Tiles Layout" below)
@@ -1128,7 +1146,10 @@ config.layout.layoutType = .custom
 // - Video aspect ratio
 // - Thumbnail count
 // - Density settings
+config.layout.spacing = LayoutConfiguration.automaticSpacing   // the default; or a gap in pixels
 ```
+
+The finished image has the configured aspect ratio, header included.
 
 ### Classic Layout
 

@@ -605,7 +605,7 @@ public final class MetalImageProcessor: @unchecked Sendable {
             (height: image.height, draw: { _ in image })   // already drawn by the caller
         }
         return try await renderMosaic(stream: stream, layout: layout, config: config, header: header,
-                                      backgroundSamples: nil, progressHandler: progressHandler)
+                                      backgroundSamples: nil, forIphone: forIphone, progressHandler: progressHandler)
     }
 
     /// Composes the mosaic. With movie colors on, header and tiles go on a transparent canvas and
@@ -622,8 +622,12 @@ public final class MetalImageProcessor: @unchecked Sendable {
         config: MosaicConfiguration,
         header: MetadataHeader?,
         backgroundSamples: (@Sendable () async -> [SIMD3<UInt8>])?,
+        forIphone: Bool = false,
         progressHandler: (@Sendable (Double) -> Void)?
     ) async throws -> CGImage {
+        // `.auto`, `.classic` and `.custom` positions already hold the gaps; the others are inset.
+        let gapsInLayout = !forIphone && [.auto, .classic, .custom].contains(config.layout.layoutType)
+        let insetSpacing = gapsInLayout ? 0 : config.layout.spacing
         signposter.emitEvent("generateMosaicStream")
         let intervalState = signposter.beginInterval("generateMosaicStream")
         defer { signposter.endInterval("generateMosaicStream", intervalState) }
@@ -693,7 +697,7 @@ public final class MetalImageProcessor: @unchecked Sendable {
                 for (index, image) in batch { frameSamples[index] = MosaicPalette.samples(of: image) }
             }
             try processBatch(batch, into: mosaicTexture, layout: layout,
-                visual: config.layout.visual, spacing: config.layout.spacing,
+                visual: config.layout.visual, spacing: insetSpacing,
                 hasMetadata: hasMetadata, metadataHeight: CGFloat(metadataHeight), batchIndex: batchIndex,
                 gpuError: gpuError)
             batch.removeAll(keepingCapacity: true)
@@ -968,7 +972,8 @@ public final class MetalImageProcessor: @unchecked Sendable {
         signposter.emitEvent("renderRect")
         let intervalState = signposter.beginInterval("renderRect")
         defer { signposter.endInterval("renderRect", intervalState) }
-        let baselineSpacing = max(0, LayoutConfiguration.default.spacing)
+        // `fixedGrid`, `uneven` and iPhone layouts have 4 px gutters built in.
+        let baselineSpacing: CGFloat = 4
         let extraSpacing = max(0, spacing - baselineSpacing)
         let maxInset = max(0, (min(size.width, size.height) - 1) / 2)
         let inset = min(extraSpacing / 2.0, maxInset)
