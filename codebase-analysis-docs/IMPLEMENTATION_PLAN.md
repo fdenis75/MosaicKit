@@ -188,6 +188,8 @@ Every PR updates its row here (status) and the matching §4.2 / §6.1 entries in
 | L-2 | screen-sized `auto` layout, I-50 | done, 2.0.4 (branch `feat/auto-screen-grid`); tests `AutoLayoutTests`; no benchmark run: only `.auto` frame counts change | |
 | L-3 | `.auto` rows from real cell width, screen-based base width, I-51 | done, 2.0.7 (branch `fix/auto-grid-cells`, PR #115); tests `AutoLayoutTests`, `AutoScreenSimulationTests`; no benchmark run: only `.auto` frame counts change | |
 | L-4 | `.auto` counts from width, density and duration; centered grid, I-52 | done, unreleased (branch `feat/auto-duration-count`); tests `AutoLayoutTests`; visual comparison by the maintainer; no benchmark run: only `.auto` counts change | |
+| L-5 | `.classic` counts; `.custom` 1.19 grids fitted to the aspect, I-53 | done, unreleased (branch `feat/classic-custom-counts`); tests `ClassicCustomTests`; visual comparison by the maintainer; no benchmark run: only layout geometry and counts change | |
+| L-6 | automatic spacing, I-54 | done, unreleased (same branch); `.fixedGrid`/`.uneven` not covered; tests `ClassicCustomTests` | |
 | H-1 | header bitrate unit, I-43 | planned after 2.0 | |
 
 ### 8.1 Benchmark baseline

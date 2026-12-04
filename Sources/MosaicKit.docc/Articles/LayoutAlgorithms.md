@@ -18,6 +18,13 @@ MosaicKit provides six layout algorithms, each optimized for different use cases
 | **Fixed Grid** | A chosen number of frames | Exactly rows × columns, four fit modes |
 | **Uneven** | Picking out a few frames | Tiles in several sizes, none cropped or distorted |
 
+## Spacing
+
+``LayoutConfiguration/spacing`` defaults to ``LayoutConfiguration/automaticSpacing``. Custom, Classic
+and Auto then leave gaps of 2 % of the frame width between columns and of its height between rows;
+Custom and Auto widen them up to 5 % to take up blank space. A value of 0 or more is the gap itself.
+Fixed Grid and Uneven keep 4 px gutters (more for values above 4) and treat automatic as 4.
+
 ## Custom Layout
 
 ### Description
@@ -26,12 +33,12 @@ The custom layout algorithm divides the mosaic into three horizontal zones with 
 
 ### Algorithm
 
-The grid is chosen by the number of small tiles per row. For each candidate, the canvas height in
-small rows follows from the video and mosaic aspect ratios; about a third of it goes to the large
-band, whose tiles are 1.25× to 2× larger (by mosaic aspect), and the rest is split above and below.
-The first candidate holding at least the requested count wins. Because nothing depends on pixels,
-a longer video, higher density or wider mosaic never gives fewer thumbnails. Thumbnails are at least
-50 px wide, so a narrow mosaic at high density can hold fewer than requested.
+The mosaic height is split into three zones of about a third each. For each number of small rows,
+small tiles fill the width, the large tiles of the middle zone are 1.25× to 2× larger (by mosaic
+aspect), and the large rows are centered. Of the grids holding 0.5× to 2.5× the requested count,
+the closest wins; without one the request shrinks. The grid is then scaled to fit, so the finished
+image, header included, has the configured aspect. These are the MosaicKit 1.19 grids: a larger
+request does not always give more thumbnails.
 
 ### Visual Representation
 
@@ -69,7 +76,7 @@ let config = MosaicConfiguration(
 
 - **Aspect Ratio**: Determines thumbnail proportions
 - **Density**: Controls total thumbnail count
-- **Spacing**: Adjusts gaps between thumbnails (default: 4px)
+- **Spacing**: See Spacing below (default: automatic)
 
 ## Classic Layout
 
@@ -79,9 +86,10 @@ Traditional grid layout with uniform thumbnail sizes and consistent spacing. Thu
 
 ### Algorithm
 
-For each column count, the rows that best fill the mosaic aspect follow from the two aspect ratios.
-The first column count holding at least the requested thumbnails wins, and every row is full.
-Thumbnails are at least 50 px wide.
+The requested count comes from the ``LayoutType/auto`` formula applied to a canvas of the configured
+width and aspect. Every column and row combination near that aspect is scored on how far it is from
+both the aspect and the count, and the best one wins. Every row is full and thumbnails are at least
+50 px wide.
 
 ### Visual Representation
 
@@ -102,7 +110,7 @@ let config = MosaicConfiguration(
     layout: LayoutConfiguration(
         aspectRatio: .widescreen,
         layoutType: .classic,
-        spacing: 4
+        spacing: 4  // omit for automatic spacing
     )
 )
 ```

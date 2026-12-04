@@ -47,6 +47,15 @@ extension LayoutProcessor {
         return Int(min(max(count.rounded(), 1), Double(autoMaximumCount)))
     }
 
+    /// The thumbnails `.classic` aims for: ``autoTargetCount`` for a mosaic `width`
+    /// pixels wide in `mosaicAspect` (I-53).
+    static func gridTargetCount(width: Int, mosaicAspect: CGFloat, sourceAspect: CGFloat,
+                                density: DensityConfig, duration: Double) -> Int {
+        let height = Int((Double(width) / Double(mosaicAspect)).rounded())
+        return autoTargetCount(screen: AutoScreen(pixelWidth: width, pixelHeight: height, scale: 1),
+                               sourceAspect: sourceAspect, density: density, duration: duration, overlayHeight: 0)
+    }
+
     /// A grid of source-shaped frames, centered on a canvas the size of `screen`, with as close
     /// to `targetCount` frames as an even grid allows (I-50, I-52).
     ///
@@ -70,9 +79,8 @@ extension LayoutProcessor {
         guard sourceAspect.isFinite, sourceAspect >= 0.01, sourceAspect <= 100 else {
             return .infeasible(.unknownSourceAspect, suggestions: [])
         }
-        let gutter = Self.fixedGridGutter
-        let usableSpacing = spacing.isFinite ? min(max(spacing.rounded(), 0), 1_000_000) : CGFloat(gutter)
-        let inset = max(0, Int(usableSpacing) - gutter)
+        let explicit = Self.explicitSpacing(spacing).map { Int($0) }
+        func idealGap(_ side: Int) -> Int { explicit ?? Int(Self.automaticGap(CGFloat(side))) }
         let aspect = Double(sourceAspect)
         let width = screen.pixelWidth
         let minimumSide = GridSpecification.minimumFrameSide
@@ -80,17 +88,17 @@ extension LayoutProcessor {
         let target = min(max(targetCount, 1), budget)
 
         var areaHeight = screen.pixelHeight - max(overlayHeight, 0)
-        let smallestHeight = Int((Double(minimumSide) * max(1, 1 / aspect)).rounded(.up)) + inset
+        let smallestHeight = Int((Double(minimumSide) * max(1, 1 / aspect)).rounded(.up))
         if areaHeight < smallestHeight {
             let screenArea = Double(width) * Double(screen.pixelHeight)
-            let frameWidth = min((screenArea * aspect / Double(target)).squareRoot(), Double(width - inset))
-            areaHeight = max(Int((frameWidth / aspect).rounded(.up)) + inset, smallestHeight)
+            let frameWidth = min((screenArea * aspect / Double(target)).squareRoot(), Double(width))
+            areaHeight = max(Int((frameWidth / aspect).rounded(.up)), smallestHeight)
         }
         let area = Double(width) * Double(areaHeight)
         let idealWidth = (area * aspect / Double(target)).squareRoot()
 
         struct Candidate {
-            let rows, columns, frameWidth, frameHeight: Int
+            let rows, columns, frameWidth, frameHeight, gapX, gapY: Int
             /// Smallest wins: within 10 % of the ideal size, then not more than about a third
             /// blank, then nearest the count, then least blank.
             let rank: (Int, Int, Int, Double)
@@ -98,13 +106,24 @@ extension LayoutProcessor {
         var best: Candidate?
         for rows in 1...GridSpecification.maximumAxisCount {
             for columns in 1...GridSpecification.maximumAxisCount where rows * columns <= budget {
-                let cellWidth = (width - (columns - 1) * gutter) / columns - inset
-                let cellHeight = (areaHeight - (rows - 1) * gutter) / rows - inset
-                let frameWidth = min(cellWidth, Int(Double(cellHeight) * aspect))
-                let frameHeight = min(cellHeight, Int((Double(frameWidth) / aspect).rounded()))
+                // The most a frame can take along one axis once the gaps are out.
+                func side(_ length: Int, _ count: Int) -> Int {
+                    if let explicit { return (length - (count - 1) * explicit) / count }
+                    return Int(Double(length) / (Double(count) + 0.02 * Double(count - 1)))
+                }
+                var frameWidth = min(side(width, columns), Int(Double(side(areaHeight, rows)) * aspect))
+                var frameHeight = min(side(areaHeight, rows), Int((Double(frameWidth) / aspect).rounded()))
+                // Rounding the automatic gap can cost a pixel or two.
+                while frameWidth > 0, frameHeight > 0,
+                      columns * frameWidth + (columns - 1) * idealGap(frameWidth) > width
+                        || rows * frameHeight + (rows - 1) * idealGap(frameHeight) > areaHeight {
+                    frameWidth -= 1
+                    frameHeight = min(frameHeight, Int((Double(frameWidth) / aspect).rounded()))
+                }
                 guard frameWidth >= minimumSide, frameHeight >= minimumSide else { continue }
-                let gridWidth = columns * (frameWidth + inset) + (columns - 1) * gutter
-                let gridHeight = rows * (frameHeight + inset) + (rows - 1) * gutter
+                let gapX = idealGap(frameWidth), gapY = idealGap(frameHeight)
+                let gridWidth = columns * frameWidth + (columns - 1) * gapX
+                let gridHeight = rows * frameHeight + (rows - 1) * gapY
                 let blank = 1 - Double(gridWidth) * Double(gridHeight) / area
                 let rank = (abs(Double(frameWidth) - idealWidth) <= 0.1 * idealWidth ? 0 : 1,
                             blank <= 0.35 ? 0 : 1,
@@ -112,19 +131,26 @@ extension LayoutProcessor {
                             blank)
                 if let current = best, current.rank <= rank { continue }
                 best = Candidate(rows: rows, columns: columns, frameWidth: frameWidth,
-                                 frameHeight: frameHeight, rank: rank)
+                                 frameHeight: frameHeight, gapX: gapX, gapY: gapY, rank: rank)
             }
         }
         guard let grid = best else {
             return .infeasible(.cellsTooSmall(shortSide: 0, minimum: minimumSide), suggestions: [])
         }
 
-        // The renderer insets every rect by `inset / 2` per side.
-        let size = CGSize(width: grid.frameWidth + inset, height: grid.frameHeight + inset)
-        let stepX = grid.frameWidth + inset + gutter
-        let stepY = grid.frameHeight + inset + gutter
-        let originX = (width - (grid.columns * stepX - gutter)) / 2
-        let originY = (areaHeight - (grid.rows * stepY - gutter)) / 2
+        // Automatic gaps take up what is left over, up to 5 % of the frame.
+        func opened(_ gap: Int, side: Int, count: Int, length: Int) -> Int {
+            guard explicit == nil, count > 1 else { return gap }
+            let free = max(length - count * side - (count - 1) * gap, 0)
+            return max(min(gap + free / (count - 1), Int(Self.maximumGap(CGFloat(side)))), gap)
+        }
+        let gapX = opened(grid.gapX, side: grid.frameWidth, count: grid.columns, length: width)
+        let gapY = opened(grid.gapY, side: grid.frameHeight, count: grid.rows, length: areaHeight)
+        let size = CGSize(width: grid.frameWidth, height: grid.frameHeight)
+        let stepX = grid.frameWidth + gapX
+        let stepY = grid.frameHeight + gapY
+        let originX = (width - (grid.columns * stepX - gapX)) / 2
+        let originY = (areaHeight - (grid.rows * stepY - gapY)) / 2
         var positions: [(x: Int, y: Int)] = []
         positions.reserveCapacity(grid.rows * grid.columns)
         for row in 0..<grid.rows {

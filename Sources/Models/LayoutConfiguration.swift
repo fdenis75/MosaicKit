@@ -6,8 +6,18 @@ public struct LayoutConfiguration: Codable, Sendable {
     /// The aspect ratio of the mosaic (e.g., 16:9, 4:3).
     public var aspectRatio: AspectRatio
 
-    /// The spacing between frames in pixels.
+    /// The spacing between frames in pixels, or ``automaticSpacing`` (the default).
+    ///
+    /// A value of 0 or more is used as given by ``LayoutType/auto``, ``LayoutType/classic`` and
+    /// ``LayoutType/custom``. Automatic spacing is 2 % of the frame's width (between columns) or
+    /// height (between rows), and `.auto` and `.custom` widen it up to 5 % to take up blank space.
+    ///
+    /// ``LayoutType/fixedGrid`` and ``LayoutType/uneven`` keep 4 px gutters, plus an inset for
+    /// values above 4; automatic means 4 there.
     public var spacing: CGFloat
+
+    /// The ``spacing`` value that lets the layout choose its gaps.
+    public static let automaticSpacing: CGFloat = -1
 
     /// The type of layout to use.
     public var layoutType: LayoutType
@@ -29,7 +39,7 @@ public struct LayoutConfiguration: Codable, Sendable {
     ///   - grid: The rows and columns for a ``LayoutType/fixedGrid`` layout.
     public init(
         aspectRatio: AspectRatio = .widescreen,
-        spacing: CGFloat = 4,
+        spacing: CGFloat = LayoutConfiguration.automaticSpacing,
         layoutType: LayoutType = .custom,
         visual: VisualSettings = .default,
         grid: GridSpecification? = nil
@@ -48,7 +58,7 @@ public struct LayoutConfiguration: Codable, Sendable {
         columns: Int,
         fit: GridFitMode = .adaptCanvas,
         aspectRatio: AspectRatio = .widescreen,
-        spacing: CGFloat = 4
+        spacing: CGFloat = LayoutConfiguration.automaticSpacing
     ) -> LayoutConfiguration {
         LayoutConfiguration(
             aspectRatio: aspectRatio,

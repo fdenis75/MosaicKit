@@ -63,6 +63,24 @@ public final class LayoutProcessor {
         reservedHeight: Int = 0,
         overlayHeight: Int = 0
     ) -> MosaicLayout {
+        calculateLayout(originalAspectRatio: originalAspectRatio, mosaicAspectRatio: mosaicAspectRatio, thumbnailCount: thumbnailCount, mosaicWidth: mosaicWidth, density: density, layoutType: layoutType, grid: grid, spacing: spacing, reservedHeight: reservedHeight, overlayHeight: overlayHeight, maximumCount: nil)
+    }
+
+    /// The public `calculateLayout` with the video's frame budget, which only `.classic`
+    /// applies here.
+    func calculateLayout(
+        originalAspectRatio: CGFloat,
+        mosaicAspectRatio: AspectRatio,
+        thumbnailCount: Int,
+        mosaicWidth: Int,
+        density: DensityConfig,
+        layoutType: LayoutType,
+        grid: GridSpecification? = nil,
+        spacing: CGFloat = LayoutConfiguration.default.spacing,
+        reservedHeight: Int = 0,
+        overlayHeight: Int = 0,
+        maximumCount: Int?
+    ) -> MosaicLayout {
         stateLock.lock()
         defer { stateLock.unlock() }
         guard originalAspectRatio.isFinite, originalAspectRatio >= 0.01, originalAspectRatio <= 100,
@@ -88,6 +106,9 @@ public final class LayoutProcessor {
             // The height limit depends on the reserve; existing layouts keep their keys.
             cacheKey += "-rh=\(reservedHeight)"
         }
+        if let maximumCount { cacheKey += "-max=\(maximumCount)" }
+        if layoutType == .custom { cacheKey += "-oh=\(overlayHeight)" }
+        if layoutType == .custom || layoutType == .classic { cacheKey += "-sp=\(spacing)" }
         if layoutType != .auto, let cached = layoutCache[cacheKey] { return cached }
 
         let layout: MosaicLayout
@@ -106,10 +127,13 @@ public final class LayoutProcessor {
             }
             layout = planned
         case .classic:
-            layout = calculateClassicLayout(
+            layout = fittedClassicLayout(
                 originalAspectRatio: originalAspectRatio,
                 thumbnailCount: thumbnailCount,
-                mosaicWidth: mosaicWidth
+                mosaicWidth: mosaicWidth,
+                aspect: mosaicAspectRatio.ratio,
+                maximumCount: maximumCount,
+                spacing: Self.explicitSpacing(spacing)
             )
         case .fixedGrid:
             // Explicit, so it can never fall through to `.custom`. Without a grid, or when the
@@ -131,14 +155,16 @@ public final class LayoutProcessor {
                 thumbnailCount: thumbnailCount,
                 mosaicWidth: mosaicWidth,
                 density: density,
-                reservedHeight: reservedHeight
+                reservedHeight: reservedHeight,
+                spacing: spacing
             )
         case .custom:
             layout = calculateCustomLayout(
                 originalAspectRatio: originalAspectRatio,
                 thumbnailCount: thumbnailCount,
                 mosaicWidth: mosaicWidth,
-                mosaicAspectRatio: mosaicAspectRatio
+                mosaicAspectRatio: mosaicAspectRatio,
+                spacing: Self.explicitSpacing(spacing)
             )
         default:
             // Only the deprecated `.iphone` is left (not named, to keep this file warning-free).
@@ -149,9 +175,15 @@ public final class LayoutProcessor {
             )
         }
 
+        // The finished `.custom` image, header and ColorDNA strip included, gets the mosaic aspect (I-53).
+        let finished = layoutType == .custom && layout.thumbCount > 0
+            ? fitted(layout, toHeight: Int((Double(mosaicWidth) / Double(mosaicAspectRatio.ratio)).rounded()) - max(overlayHeight, 0),
+                     spacing: Self.explicitSpacing(spacing))
+            : layout
+
         if layoutCache.count >= 64 { layoutCache.removeAll(keepingCapacity: true) }
-        if layoutType != .auto { layoutCache[cacheKey] = layout }
-        return layout
+        if layoutType != .auto { layoutCache[cacheKey] = finished }
+        return finished
     }
 
 
@@ -162,10 +194,13 @@ public final class LayoutProcessor {
     func calculateClassicLayout(
         originalAspectRatio: CGFloat,
         thumbnailCount: Int,
-        mosaicWidth: Int
+        mosaicWidth: Int,
+        spacing: CGFloat
     ) -> MosaicLayout {
-        uniformGrid(originalAspectRatio: originalAspectRatio, thumbnailCount: thumbnailCount,
-                    mosaicWidth: mosaicWidth, aspect: mosaicAspectRatio)
+        // Under `.uneven` the renderer insets a set spacing, so the grid keeps its 5 px there.
+        fittedClassicLayout(originalAspectRatio: originalAspectRatio, thumbnailCount: thumbnailCount,
+                            mosaicWidth: mosaicWidth, aspect: mosaicAspectRatio,
+                            spacing: Self.explicitSpacing(spacing) == nil ? nil : 5)
     }
     
     // MARK: - Helper Methods
@@ -206,6 +241,10 @@ public final class LayoutProcessor {
                 sourceAspect: videoAR, density: density, duration: duration, overlayHeight: 0)
         }
         if duration < 5 { return 4 }
+        if layoutType == .classic {
+            return max(4, Self.gridTargetCount(width: width, mosaicAspect: mosaicAspectRatio, sourceAspect: videoAR,
+                                        density: density, duration: duration))
+        }
         
         let base = Double(width) / 200.0
         let k = 10.0

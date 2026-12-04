@@ -479,7 +479,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         let spacing = config.layout.spacing
         let reservedHeight = layoutType == .fixedGrid || layoutType == .uneven ? Self.fixedGridReservedHeight(for: config) : 0
         let fixedAspect = layoutType == .fixedGrid && (config.layout.grid?.fit ?? .adaptCanvas) != .adaptCanvas
-        let overlayHeight = fixedAspect ? fixedGridOverlayHeight(for: video, config: config, forIphone: forIphone) : 0
+        // `.custom` pads its grid so that the finished image has the mosaic aspect (I-53).
+        let overlayHeight = fixedAspect || layoutType == .custom
+            ? fixedGridOverlayHeight(for: video, config: config, forIphone: forIphone) : 0
 
         if layoutType == .auto {
             progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .countingThumbnails))
@@ -536,7 +538,11 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         }
 
         progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .countingThumbnails))
-        let frameCount = layoutProcessor.calculateThumbnailCount(
+        // `.classic` gets the same frame limit as `.auto` (I-53).
+        let maximumCount = layoutType == .classic
+            ? Self.autoCellBudget(duration: duration, frameRate: video.frameRate, accurate: config.useAccurateTimestamps)
+            : nil
+        var frameCount = layoutProcessor.calculateThumbnailCount(
             duration: duration,
             width: config.width,
             density: config.density,
@@ -545,6 +551,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             grid: grid
         )
 
+        if let maximumCount { frameCount = min(frameCount, max(maximumCount, 1)) }
         progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .computingLayout))
         let layout = layoutProcessor.calculateLayout(
             originalAspectRatio: aspectRatio,
@@ -556,7 +563,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             grid: grid,
             spacing: spacing,
             reservedHeight: reservedHeight,
-            overlayHeight: overlayHeight
+            overlayHeight: overlayHeight,
+            maximumCount: maximumCount
         )
         return (frameCount, layout)
     }
@@ -605,8 +613,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         // makes at that width.
         // The fixed-aspect modes size it from exactly W/20, so the planner can know the header
         // height before the cells exist (`fixedGridOverlayHeight`).
-        // `.auto` is a fixed-aspect grid too.
+        // `.auto` is a fixed-aspect grid too, and so is `.custom`, which ends at the mosaic aspect.
         let fixedAspect = Self.isAuto(config, forIphone: forIphone)
+            || Self.effectiveLayoutType(config: config, forIphone: forIphone) == .custom
             || config.layout.layoutType == .fixedGrid && (config.layout.grid?.fit ?? .adaptCanvas) != .adaptCanvas
         let cellHeight = fixedAspect
             ? layout.mosaicSize.width / 20
@@ -675,9 +684,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 await collector.store(OverlayProcessor.averageColor(of: image), at: index)
             }
         }
-        // `.auto` with accurate timestamps labels tenths; fast timestamps are whole seconds (I-52).
+        // With accurate timestamps `.auto` and `.classic` label tenths (I-52, I-53).
         let subsecondLabels = config.useAccurateTimestamps
-            && Self.effectiveLayoutType(config: config, forIphone: forIphone) == .auto
+            && [.auto, .classic].contains(Self.effectiveLayoutType(config: config, forIphone: forIphone))
         let processedStream = switch plan.source {
         case .asset(let asset):
             thumbnailProcessor.processedFramesStream(
@@ -712,6 +721,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             config: config,
             header: header,
             backgroundSamples: backgroundSamples,
+            forIphone: forIphone,
             progressHandler: { @Sendable progress in
                 let scaledProgress = Self.creatingMosaicProgress(streamProgress: progress)
                 progressHandler?(MosaicGenerationProgress(

@@ -184,8 +184,9 @@ knowledge base §5.2–§5.3.
 - **`DensityConfig`** (7 levels): `XXL` 0.25× → `XL` 0.5× → `L` 0.75× → **`M` 1.0× (default)** →
   `S` 2.0× → `XS` 3.0× → `XXS` 4.0×.
 - **`LayoutType`:**
-  - `custom`: three-zone, **default**.
-  - `classic`: uniform grid. `custom` and `classic` choose their grid by column count, never pixels, so counts are monotonic; cells are at least 50 px (`LayoutProcessor+Grids.swift`, 2.0.1).
+  - `custom`: three-zone, **default**. The MosaicKit 1.19 grids and counts, scaled so the finished image (header included) has the mosaic aspect (`fitted(_:toHeight:)`, I-53). Counts are not monotonic.
+  - `classic`: uniform grid, closest to both the `.auto`-formula count and the aspect; cells at least 50 px (`LayoutProcessor+Grids.swift`, I-53).
+  - Spacing: `-1` (default) is automatic, 2 %–5 % of the frame in `auto`/`classic`/`custom`, whose positions hold the gaps; `fixedGrid`/`uneven` treat it as 4 and the renderer insets them (I-54).
   - `auto`: a centered grid of source-shaped frames on a canvas the exact pixel size of the largest screen. The frame count comes from the screen width, density and duration (`autoTargetCount`, I-52); ignores `width` and aspect; named `auto-<W>x<H>[@<scale>x]` (`LayoutProcessor+Auto.swift`, `AutoScreen.swift`, I-50). Fast timestamps: at most one frame per second; accurate: labels show tenths.
   - `iphone`: deprecated (2.0.1); one 1200 px column; still used by `forIphone`.
   - `fixedGrid`: caller-chosen rows × columns (`LayoutConfiguration.grid`); all four fit modes work (`.adaptCanvas`, `.letterbox`, `.stretch`, `.crop`; G-1…G-5). Live-preview example: `Examples/FixedGridPreviewExample.swift` (G-6). Spec: `codebase-analysis-docs/specs/SPEC_FIXED_GRID_LAYOUT.md`.
