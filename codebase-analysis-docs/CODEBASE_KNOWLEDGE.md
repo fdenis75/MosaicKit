@@ -71,9 +71,9 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
 | Medium | **I-43** the mosaic header labels a bits-per-second bitrate as MB/s or KB/s |
 | Medium | ~~**I-50** `.auto` was not a screen-sized mosaic (the 2.0.1 behavior was approved by mistake)~~ (fixed, ships in 2.0.4) |
 | Low-Medium | ~~**I-51** `.auto` cells mostly blank on portrait screens; frame count 2-5 on phones, ~289 on a 5K at XXS~~ (fixed, ships in 2.0.7) |
-| Low-Medium | ~~**I-52** `.auto` gave the same thumbnail count whatever the duration, and identical grids for several densities on portrait screens~~ (fixed, unreleased) |
-| Medium | ~~**I-53** `.classic` and `.custom` unbalanced or oddly counted~~ (fixed, unreleased) |
-| Low-Medium | ~~**I-54** no automatic spacing; blank margins unused~~ (fixed, unreleased; `.fixedGrid`/`.uneven` open) |
+| Low-Medium | ~~**I-52** `.auto` gave the same thumbnail count whatever the duration, and identical grids for several densities on portrait screens~~ (fixed in 2.0.9) |
+| Medium | ~~**I-53** `.classic` and `.custom` unbalanced or oddly counted~~ (fixed in 2.0.9) |
+| Low-Medium | ~~**I-54** no automatic spacing; blank margins unused~~ (fixed in 2.0.9; `.fixedGrid`/`.uneven` open) |
 
 **Most valuable platform addition:** iOS/macOS 27
 `AVAssetExportSession.configureForResumableExport()`, which lets interrupted preview exports
@@ -442,6 +442,7 @@ Default values worth knowing:
 | `MIGRATING-TO-2.0.md` | High | Upgrade guide from 1.19.x to 2.0.0 (`FFmpegFallback` replaces `TransportStreamRemuxer`; S-6 deprecated API and `LayoutType.dynamic` removed; 📁 output path changes once for configs that used `.dynamic`) |
 | `MIGRATING-TO-2.0.1.md` | High | Upgrade guide from 2.0.0 to 2.0.1 (`.classic`, `.custom` and `.auto` rewritten, so counts and appearance change; `.iphone` deprecated; no API removed, output names and `configurationHash` unchanged). Includes a Tessera checklist. Its `.auto` description is superseded by `MIGRATING-TO-2.0.4.md` |
 | `MIGRATING-TO-2.0.8.md` | High | Upgrade guide to 2.0.8 (new `AspectRatio.standardVertical`, 3:4). Includes Tessera notes |
+| `MIGRATING-TO-2.0.9.md` | High | Upgrade guide to 2.0.9 (`.auto`, `.classic` and `.custom` mosaics change; automatic spacing by default). Includes Tessera notes |
 | `MIGRATING-TO-2.0.7.md` | High | Upgrade guide to 2.0.7 (`.auto` rows from the real cell width, base width from the screen, I-51; no API change). Includes Tessera notes |
 | `MIGRATING-TO-2.0.4.md` | High | Upgrade guide from 2.0.3 to 2.0.4 (`.auto` fills the screen, I-50; 📁 `.auto` output names change; no API removed or added). Includes Tessera notes |
 | `CLAUDE.md` / `AGENTS.md` | High (rewritten 2026-09-26) | Both files are identical except for the title and first paragraph, and point agents to this document first. Earlier errors (swift-log, "no Makefile", `swift run` examples, nonexistent workflows, `Models/AspectRatio.swift`, Core Graphics/vImage, `VideoFormat` as the mosaic format) are corrected. Keep the two files in sync. |
@@ -2057,9 +2058,9 @@ robustness, performance, or cosmetic.
 | I-49 | F2/F8 | **The ffmpeg cache could grow far past its limit and never emptied.** Parallel copies did not see each other, `.part` files left by a killed run were never counted or deleted, and nothing expired (42 GiB seen against a 20 GiB limit; the cause of that case was not reproduced). | **Done** (2.0.3): reservations, leases taken before a file is made, 48 h expiry | Medium | Found in a disk audit | — |
 | I-50 | F4 | **`.auto` was not a screen-sized mosaic.** The 2.0.1 behavior (screen shape only; width and count from the settings, I-41) was approved by mistake: `.auto` is meant to fill the screen with readable frames, with no setting to choose. | **Fixed**, ships in 2.0.4 (📁 `.auto` names change) | Medium | Maintainer report; `docs/superpowers/specs/2026-12-01-auto-screen-grid-design.md` | Screen-sized letterboxed grid, `planAutoGrid` [[F:Sources/Processing/LayoutProcessor+Auto.swift#5-169#fea24268]]; layout token `auto-<W>x<H>`; uniform sampling. **Tests:** `AutoLayoutTests` |
 | I-51 | F4 | **`.auto` planned rows from the minimum frame height, not the real cell width**, so portrait phones got mostly blank cells; and the fixed 200 pt base width gave 2-5 frames on phones and about 289 on a 5K at XXS. | **Fixed**, ships in 2.0.7 (no output-name change, but `.auto` frame counts and sizes change) | Low-Medium | Maintainer report | Rows from the real cell width; base width `clamp(shorter screen side in points / 5, 100, 300)`; minimum frame width `base / √(density.factor / 2) × scale` (density factor halved: maintainer tweak); new internal `autoBaseFrameWidth(shortSidePoints:)`. **Tests:** `AutoLayoutTests`, `AutoScreenSimulationTests` (simulated screens: phones, iPad, Mac, 5K) |
-| I-52 | F4 | **`.auto` ignored the duration** (a 60 s and a 60 min video got the same grid) and gave identical grids for several densities on portrait screens. The duration-based count of the pre-2.0.4 `.auto` was lost in I-50. | **Fixed**, unreleased (no output-name change, but `.auto` mosaics change) | Low-Medium | Maintainer report | `autoTargetCount` + centered grid in `planAutoGrid`; one frame per second in fast mode; tenths in accurate `.auto` labels. **Tests:** `AutoLayoutTests` |
-| I-53 | F4 | **`.classic` and `.custom` gave unbalanced or oddly counted mosaics** after the 2.0.1 rewrite. | **Fixed**, unreleased: `.classic` counts like `.auto`; `.custom` is the 1.19 algorithm fitted to the mosaic aspect | Medium | Maintainer visual comparison | `LayoutProcessor+Grids.swift`. Accepted cost: `.custom` counts are not monotonic and short videos can repeat frames. **Tests:** `ClassicCustomTests` |
-| I-54 | F4 | **Spacing could not be left to the layout**, blank margins were not used, and values under 4 had no effect. | **Fixed**, unreleased: `-1` automatic by default; set values enforced in `.auto`/`.classic`/`.custom` | Low-Medium | Maintainer report | Open: `.fixedGrid` and `.uneven` still treat −1 as 4. **Tests:** `ClassicCustomTests` |
+| I-52 | F4 | **`.auto` ignored the duration** (a 60 s and a 60 min video got the same grid) and gave identical grids for several densities on portrait screens. The duration-based count of the pre-2.0.4 `.auto` was lost in I-50. | **Fixed** (2.0.9) (no output-name change, but `.auto` mosaics change) | Low-Medium | Maintainer report | `autoTargetCount` + centered grid in `planAutoGrid`; one frame per second in fast mode; tenths in accurate `.auto` labels. **Tests:** `AutoLayoutTests` |
+| I-53 | F4 | **`.classic` and `.custom` gave unbalanced or oddly counted mosaics** after the 2.0.1 rewrite. | **Fixed** (2.0.9): `.classic` counts like `.auto`; `.custom` is the 1.19 algorithm fitted to the mosaic aspect | Medium | Maintainer visual comparison | `LayoutProcessor+Grids.swift`. Accepted cost: `.custom` counts are not monotonic and short videos can repeat frames. **Tests:** `ClassicCustomTests` |
+| I-54 | F4 | **Spacing could not be left to the layout**, blank margins were not used, and values under 4 had no effect. | **Fixed** (2.0.9): `-1` automatic by default; set values enforced in `.auto`/`.classic`/`.custom` | Low-Medium | Maintainer report | Open: `.fixedGrid` and `.uneven` still treat −1 as 4. **Tests:** `ClassicCustomTests` |
 
 ### 4.3 Performance: hotspots & budgets
 
@@ -2804,9 +2805,9 @@ with the code.
 | 23 | ~~Movie colors on by default; opaque background; mesh background from the middle of the movie~~ **Done** (2.0.3) | I-47, I-48 | Maintainer request | done |
 | 24 | ~~`.auto` fills the screen with readable frames (replaces the 2.0.1 behavior)~~ **Done** (ships in 2.0.4) | I-50 | The 2.0.1 behavior was approved by mistake | done |
 | 25 | ~~`.auto` rows from the real cell width; base width from the screen~~ **Done** (ships in 2.0.7) | I-51 | Portrait phones got blank cells; frame counts off on phones and 5K | done |
-| 26 | ~~`.auto` counts from width, density and duration; centered grid~~ **Done** (unreleased) | I-52 | Same grid for any duration | done |
-| 27 | ~~`.classic` counts and `.custom` 1.19 grids~~ **Done** (unreleased) | I-53 | Unbalanced mosaics | done |
-| 28 | ~~Automatic spacing~~ **Done** (unreleased); `.fixedGrid`/`.uneven` open | I-54 | Wasted margins | done |
+| 26 | ~~`.auto` counts from width, density and duration; centered grid~~ **Done** (2.0.9) | I-52 | Same grid for any duration | done |
+| 27 | ~~`.classic` counts and `.custom` 1.19 grids~~ **Done** (2.0.9) | I-53 | Unbalanced mosaics | done |
+| 28 | ~~Automatic spacing~~ **Done** (2.0.9); `.fixedGrid`/`.uneven` open | I-54 | Wasted margins | done |
 
 ### 6.2 Open questions (still unresolved)
 
