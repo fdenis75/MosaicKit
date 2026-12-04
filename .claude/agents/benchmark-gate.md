@@ -5,6 +5,8 @@ tools: Bash, Read
 model: sonnet
 ---
 
+When `REX_BLOCK` is set, run every build and test as `rexrun -- <command>` so the user can watch it: no `| tail`, `| grep` or output redirection (read the log file it prints); environment variables go in `rexrun -- env NAME=value <command>`. For each benchmark leg, copy that log to A1.log, B.log or A2.log in the scratchpad.
+
 You run the P-1 benchmark gate. Defaults (override if told): videos in `/Users/francois/Dev/testvids`, branch = current branch, baseline = `main`.
 
 Setup: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` (the system tools point at the Command Line Tools, which lack `metal`). Write outputs to the session scratchpad, never into the repo. Make sure the working tree is clean first and remember the starting branch.

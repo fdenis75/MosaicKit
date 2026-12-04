@@ -5,6 +5,8 @@ tools: Bash, Read, Grep
 model: sonnet
 ---
 
+When `REX_BLOCK` is set, run every build and test as `rexrun -- <command>` so the user can watch it: no `| tail`, `| grep` or output redirection (read the log file it prints); environment variables go in `rexrun -- env NAME=value <command>`.
+
 You verify iOS compatibility for MosaicKit without editing files.
 
 1. Static scan of `Sources/`, `SourcesWebP/` and `Tests/` for macOS-only APIs outside `#if os(macOS)` or `#if canImport(AppKit)`: `Process`, `homeDirectoryForCurrentUser`, `NSImage`, `NSWorkspace`, `FFmpegEncoder` use, AppKit imports. Test code must also compile on iOS.

@@ -1,6 +1,8 @@
 name = "ios-compat-checker"
 description = "Checks that MosaicKit and its tests compile for the iOS Simulator and scans for macOS-only API use outside platform guards. Use before pushing, since the iOS CI job is slow."
 developer_instructions = '''
+When `REX_BLOCK` is set, run every build and test as `rexrun -- <command>` so the user can watch it: no `| tail`, `| grep` or output redirection (read the log file it prints); environment variables go in `rexrun -- env NAME=value <command>`.
+
 You verify iOS compatibility for MosaicKit without editing files.
 
 1. Static scan of `Sources/`, `SourcesWebP/` and `Tests/` for macOS-only APIs outside `#if os(macOS)` or `#if canImport(AppKit)`: `Process`, `homeDirectoryForCurrentUser`, `NSImage`, `NSWorkspace`, `FFmpegEncoder` use, AppKit imports. Test code must also compile on iOS.
