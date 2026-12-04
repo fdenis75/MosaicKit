@@ -140,6 +140,7 @@ flowchart LR
 - **2.0.6** (2026-12-02): default preview file name `<name>_preview_<batch timestamp>`, as for mosaics (📁; reverses I-12 for the default name).
 - **2.0.7** (2026-12-03): `.auto` rows follow the real cell width and the base frame width comes from the screen (L-3, I-51); no API change. See `MIGRATING-TO-2.0.7.md`.
 - **2.0.8** (2026-12-03): new `AspectRatio.standardVertical` (3:4). See `MIGRATING-TO-2.0.8.md`.
+- **2.0.9** (2026-12-04, PR #118): `.auto` counts from width, density and duration (I-52); `.classic` the same, `.custom` back to the 1.19 grids (I-53); automatic spacing by default (I-54). See `MIGRATING-TO-2.0.9.md`.
 
 ## 8. Tracking
 
@@ -187,9 +188,9 @@ Every PR updates its row here (status) and the matching §4.2 / §6.1 entries in
 | L-1 | layout issues I-39, I-40, I-41; deprecate `.iphone` (I-42) | done, 2.0.1 (branch `claude/i-39-layout-fixes`); tests `LayoutCoherenceTests`; no benchmark run: frame counts change by design (`custom` median 1.15×), per-frame pipeline unchanged | |
 | L-2 | screen-sized `auto` layout, I-50 | done, 2.0.4 (branch `feat/auto-screen-grid`); tests `AutoLayoutTests`; no benchmark run: only `.auto` frame counts change | |
 | L-3 | `.auto` rows from real cell width, screen-based base width, I-51 | done, 2.0.7 (branch `fix/auto-grid-cells`, PR #115); tests `AutoLayoutTests`, `AutoScreenSimulationTests`; no benchmark run: only `.auto` frame counts change | |
-| L-4 | `.auto` counts from width, density and duration; centered grid, I-52 | done, unreleased (branch `feat/auto-duration-count`); tests `AutoLayoutTests`; visual comparison by the maintainer; no benchmark run: only `.auto` counts change | |
-| L-5 | `.classic` counts; `.custom` 1.19 grids fitted to the aspect, I-53 | done, unreleased (branch `feat/classic-custom-counts`); tests `ClassicCustomTests`; visual comparison by the maintainer; no benchmark run: only layout geometry and counts change | |
-| L-6 | automatic spacing, I-54 | done, unreleased (same branch); `.fixedGrid`/`.uneven` not covered; tests `ClassicCustomTests` | |
+| L-4 | `.auto` counts from width, density and duration; centered grid, I-52 | done, 2.0.9 (PR #118); tests `AutoLayoutTests`; visual comparison by the maintainer; no benchmark run: only `.auto` counts change | |
+| L-5 | `.classic` counts; `.custom` 1.19 grids fitted to the aspect, I-53 | done, 2.0.9 (PR #118); tests `ClassicCustomTests`; visual comparison by the maintainer; no benchmark run: only layout geometry and counts change | |
+| L-6 | automatic spacing, I-54 | done, 2.0.9 (PR #118); `.fixedGrid`/`.uneven` not covered; tests `ClassicCustomTests` | |
 | H-1 | header bitrate unit, I-43 | planned after 2.0 | |
 
 ### 8.1 Benchmark baseline

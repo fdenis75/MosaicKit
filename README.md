@@ -21,6 +21,8 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.9
+
 Upgrading? Read [MIGRATING-TO-2.0.9.md](MIGRATING-TO-2.0.9.md): `.auto`, `.classic` and `.custom` mosaics change,
 and spacing is automatic by default.
 
@@ -481,7 +483,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.8")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.9")
 ]
 ```
 
