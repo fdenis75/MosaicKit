@@ -21,6 +21,17 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.10
+
+Upgrading? Read [MIGRATING-TO-2.0.10.md](MIGRATING-TO-2.0.10.md): clean your build folder once. No MosaicKit API
+changes.
+
+- **New WebP dependency.** `MosaicKitWebP` now builds [libwebp 1.6.0](https://github.com/SDWebImage/libwebp-Xcode)
+  from source, replacing `webp.swift` and the `libwebp-ios` binary xcframework.
+- **Fixed: swapped colors (I-55).** `encodeStillWebP` wrote red and blue swapped for BGRA images. The encoder now
+  converts any input to sRGB RGBA first.
+- Debug builds encode WebP much more slowly, because libwebp is compiled unoptimized. Release speed is unchanged.
+
 ## New in 2.0.9
 
 Upgrading? Read [MIGRATING-TO-2.0.9.md](MIGRATING-TO-2.0.9.md): `.auto`, `.classic` and `.custom` mosaics change,
@@ -483,7 +494,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.9")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.10")
 ]
 ```
 
@@ -650,7 +661,7 @@ config.compressionQuality = 0.8
 // PNG - Lossless, larger file size
 config.format = .png
 
-// WebP - Web-compatible, encoded via the bundled webp.swift encoder
+// WebP - Web-compatible, encoded by the MosaicKitWebP product (libwebp)
 config.format = .webp
 config.compressionQuality = 0.8
 ```

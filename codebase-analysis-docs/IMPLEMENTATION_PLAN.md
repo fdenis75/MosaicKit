@@ -141,6 +141,7 @@ flowchart LR
 - **2.0.7** (2026-12-03): `.auto` rows follow the real cell width and the base frame width comes from the screen (L-3, I-51); no API change. See `MIGRATING-TO-2.0.7.md`.
 - **2.0.8** (2026-12-03): new `AspectRatio.standardVertical` (3:4). See `MIGRATING-TO-2.0.8.md`.
 - **2.0.9** (2026-12-04, PR #118): `.auto` counts from width, density and duration (I-52); `.classic` the same, `.custom` back to the 1.19 grids (I-53); automatic spacing by default (I-54). See `MIGRATING-TO-2.0.9.md`.
+- **2.0.10** (2026-12-05): `MosaicKitWebP` moved from `webp.swift`/`libwebp-ios` to `libwebp-Xcode` 1.6.0; still WebP color swap fixed (I-55). Release encode speed unchanged; Debug much slower. See `MIGRATING-TO-2.0.10.md`.
 
 ## 8. Tracking
 

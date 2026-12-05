@@ -25,16 +25,15 @@ Alternatively, add it to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.9")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.10")
 ]
 ```
 
 Link the `MosaicKit` product for mosaic and preview generation. If you also need `.webp` /
 `.heic`-animated output, additionally link the separate `MosaicKitWebP` product and call
 `MosaicKitWebP.register()` once at startup (before generating any WebP output) — it's kept
-out of the main `MosaicKit` product because it's the only thing in the dependency graph that
-pulls in a binary xcframework (`webp.swift` → `libwebp-ios`), which otherwise breaks Xcode
-SwiftUI Preview's JIT execution for every client, even ones that never touch WebP:
+out of the main `MosaicKit` product so that only clients that write WebP compile
+[libwebp](https://github.com/SDWebImage/libwebp-Xcode) (built from source):
 
 ```swift
 dependencies: [

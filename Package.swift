@@ -11,14 +11,8 @@ let package = Package(
             name: "MosaicKit",
             targets: ["MosaicKit"]
         ),
-        // Opt-in WebP support. Kept out of the `MosaicKit` product because it's
-        // the only thing in this package's dependency graph that pulls in a
-        // binary xcframework (webp.swift -> libwebp-ios), and a binary
-        // xcframework in a target's graph breaks Xcode SwiftUI Preview's
-        // JIT/dylib-patch execution for every client that links it — including
-        // ones that never touch WebP. Link this product too, and call
-        // `MosaicKitWebP.register()` at startup, only if you need `.webp`
-        // output at runtime.
+        // Opt-in WebP support: libwebp is compiled only for clients that link
+        // this product, which then call `MosaicKitWebP.register()` at startup.
         .library(
             name: "MosaicKitWebP",
             targets: ["MosaicKitWebP"]
@@ -26,7 +20,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/samsonjs/SJSAssetExportSession.git", .upToNextMajor(from: "0.4.0")),
-        .package(url: "https://github.com/awxkee/webp.swift.git", from: "1.1.2")
+        .package(url: "https://github.com/SDWebImage/libwebp-Xcode.git", from: "1.6.0")
     ],
     targets: [
         .target(
@@ -43,7 +37,7 @@ let package = Package(
             name: "MosaicKitWebP",
             dependencies: [
                 "MosaicKit",
-                .product(name: "webp", package: "webp.swift")
+                .product(name: "libwebp", package: "libwebp-Xcode")
             ],
             path: "SourcesWebP"
         ),

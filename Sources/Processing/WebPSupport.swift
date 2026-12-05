@@ -5,15 +5,10 @@ import Synchronization
 /// Injected implementation of WebP encoding, provided by the separate
 /// `MosaicKitWebP` product.
 ///
-/// `MosaicKit`'s core target intentionally does **not** depend on `webp.swift`
-/// (and transitively on the binary `libwebp-ios` xcframework): a binary
-/// xcframework in a target's dependency graph breaks Xcode SwiftUI Preview's
-/// JIT/dylib-patch execution ("JITError: Runtime linking failure") for any
-/// client that links `MosaicKit` — including previews that never touch WebP
-/// at all. Consumers that need `.webp` output link the additional
-/// `MosaicKitWebP` product and call `MosaicKitWebP.register()` once at
-/// startup; consumers that only need thumbnails/mosaics/UI stay free of the
-/// binary dependency and keep fast JIT previews.
+/// `MosaicKit`'s core target intentionally does **not** depend on libwebp, so
+/// clients that don't write WebP don't compile or link it. Consumers that need
+/// `.webp` output link the additional `MosaicKitWebP` product and call
+/// `MosaicKitWebP.register()` once at startup.
 public protocol MosaicKitWebPEncoding: Sendable {
     /// Encode a single still image as WebP.
     func encodeStillWebP(_ image: CGImage, quality: Float) throws -> Data

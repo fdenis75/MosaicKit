@@ -61,8 +61,7 @@ Apple platforms (macOS 26+, iOS 26+, macCatalyst 26+).
 - **Products**:
   - `MosaicKit` (core).
   - `MosaicKitWebP` (opt-in WebP encoder). Call `MosaicKitWebP.register()` at startup. It is
-    kept separate because its binary xcframework breaks Xcode SwiftUI Previews for every client
-    that links it.
+    kept separate so that only clients writing WebP compile libwebp.
 
 ---
 
@@ -92,7 +91,7 @@ MosaicKit/
 │   ├── Shaders/             # Metal compute kernels (processed as a resource)
 │   ├── VideoInputScanner.swift  # Directory discovery
 │   └── MosaicKit.docc/      # DocC catalog
-├── SourcesWebP/             # MosaicKitWebP target (webp.swift encoder, injected into core)
+├── SourcesWebP/             # MosaicKitWebP target (libwebp encoder, injected into core)
 ├── Tests/MosaicKitTests/    # Swift Testing suites + embeddedAsset/test_video.mp4
 ├── codebase-analysis-docs/  # Knowledge base (read first) + diagrams + doc_check.py
 ├── Examples/                # Reference snippets (not SPM targets, not built by CI)
@@ -296,7 +295,7 @@ logger.info("Processing started: \(url.lastPathComponent, privacy: .public)")
 | Package | Version | Use |
 |---|---|---|
 | `SJSAssetExportSession` | ≥ 0.4.0 | `.sjs` preview export |
-| `webp.swift` (→ `libwebp-ios`) | ≥ 1.1.2 | WebP encoding, **`MosaicKitWebP` target only**; core never imports `webp` |
+| `libwebp-Xcode` (libwebp from source) | ≥ 1.6.0 | WebP encoding, **`MosaicKitWebP` target only**; core never imports `libwebp` |
 
 - Don't add dependencies without a clear justification. Prefer Apple frameworks.
 - `.ffmpeg` shells out to an external `ffmpeg` binary. That is a runtime dependency, not an SPM

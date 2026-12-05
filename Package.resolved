@@ -1,13 +1,13 @@
 {
-  "originHash" : "7817283523ed51752ba5806d682b7ad4b90e935e841eeb0d700ef2594d5b3c94",
+  "originHash" : "a2cdb0a98ae517d8ea6e5b67e46804119e348b5362e38572b0c23e6d84a8f650",
   "pins" : [
     {
-      "identity" : "libwebp-ios",
+      "identity" : "libwebp-xcode",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/awxkee/libwebp-ios.git",
+      "location" : "https://github.com/SDWebImage/libwebp-Xcode.git",
       "state" : {
-        "revision" : "09ab26afc64c55a49332c396c4b465c278fcb05f",
-        "version" : "1.1.1"
+        "revision" : "2b5256c29ff4e20f2a0d5ee863b62b1a22144434",
+        "version" : "1.6.0"
       }
     },
     {
@@ -17,15 +17,6 @@
       "state" : {
         "revision" : "c77c3cacd7373704dc0e69927ac2aac023904418",
         "version" : "0.4.0"
-      }
-    },
-    {
-      "identity" : "webp.swift",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/awxkee/webp.swift.git",
-      "state" : {
-        "revision" : "10562e79e338de46e70f0f5c67b24cb90e02adb2",
-        "version" : "1.1.2"
       }
     }
   ],
