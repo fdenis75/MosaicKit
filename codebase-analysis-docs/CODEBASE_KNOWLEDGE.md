@@ -2885,7 +2885,7 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | 19 | P1 | `Sources/Processing/OverlayProcessor.swift` | code | 303 | 417dd3da | DNA strip, watermark |
 | 20 | P1 | `Sources/Models/OverlayConfiguration.swift` | model | 360 | 49b96e9c | Overlay configs |
 | 21 | P1 | `Sources/Processing/AnimatedGifGenerator.swift` | code | 141 | bd92de71 | Animated writer |
-| 22 | P1 | `Sources/Processing/WebPSupport.swift` | code | 45 | 8f928b72 | WebP injection |
+| 22 | P1 | `Sources/Processing/WebPSupport.swift` | code | 40 | 1b99d7cd | WebP injection |
 | 23 | P1 | `SourcesWebP/MosaicKitWebP.swift` | code | 153 | 9bfde222 | WebP encoder impl |
 | 24 | P2 | `Sources/Models/DensityConfig.swift` | model | 84 | 5f791dc8 | Density presets |
 | 25 | P2 | `Sources/Models/LayoutConfiguration.swift` | model | 247 | b625109d | LayoutType, AspectRatio, visuals |
