@@ -74,6 +74,7 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
 | Low-Medium | ~~**I-52** `.auto` gave the same thumbnail count whatever the duration, and identical grids for several densities on portrait screens~~ (fixed in 2.0.9) |
 | Medium | ~~**I-53** `.classic` and `.custom` unbalanced or oddly counted~~ (fixed in 2.0.9) |
 | Low-Medium | ~~**I-54** no automatic spacing; blank margins unused~~ (fixed in 2.0.9; `.fixedGrid`/`.uneven` open) |
+| Low-Medium | ~~**I-55** still WebP swapped red and blue for BGRA input~~ (fixed in 2.0.10) |
 
 **Most valuable platform addition:** iOS/macOS 27
 `AVAssetExportSession.configureForResumableExport()`, which lets interrupted preview exports
@@ -157,7 +158,7 @@ compute shaders for compositing, and ImageIO for encoding. On macOS, previews ca
 transcoded by an external `ffmpeg` binary.
 
 - **Platforms:** macOS 26+, iOS 26+, macCatalyst 26+ (`Package.swift` `platforms:`)
-  [[F:Package.swift#8#78172835]].
+  [[F:Package.swift#8#a2cdb0a9]].
 - **Language/tooling:** Swift 6.2 (`swift-tools-version: 6.2`), strict concurrency (CI builds
   iOS with `SWIFT_STRICT_CONCURRENCY=complete`).
 - **License:** Apache 2.0 (`LICENSE`).
@@ -203,7 +204,7 @@ the `MosaicConfiguration.filenameTemplate` doc comment.
 | ~~`apple/swift-log`~~ | — | — | **Removed in S-1 (#38).** It was declared but never imported; all logging uses OSLog's `Logger(subsystem: "com.mosaicKit", …)`. |
 | ~~`DenDmitriev/DominantColors`~~ | — | — | **Removed in 2.0.3.** The background colors come from `MosaicPalette`. |
 | `samsonjs/SJSAssetExportSession` | 0.4.0 | `MosaicKit` | `.sjs` preview export mode; its `VideoOutputSettings.Codec` type also appears in the public models (`VideoFormat.swift`, `PreviewConfiguration.swift`, `PreviewExportDescription.swift`) |
-| `awxkee/webp.swift` (→ `libwebp-ios` 1.1.1, a **binary xcframework**) | 1.1.2 | **`MosaicKitWebP` only** | Still and animated WebP encoding |
+| `SDWebImage/libwebp-Xcode` (libwebp, **built from source**) | 1.6.0 | **`MosaicKitWebP` only** | Still and animated WebP encoding |
 
 **Runtime (non-SPM) dependencies:** external `ffmpeg` and `ffprobe` executables, macOS only.
 `PreviewExportMode.ffmpeg` needs `ffmpeg` (`PreviewConfiguration.ffmpegBinaryPath`). The opt-in
@@ -233,15 +234,15 @@ graph LR
   P1 --> T1
   P2 --> T2
   T2 --> T1
-  T2 --> W[webp.swift → libwebp-ios xcframework]
+  T2 --> W[libwebp-Xcode: libwebp from source]
   T1 --> D3[SJSAssetExportSession]
   T3 --> T1
   T3 --> T2
 ```
 
 **Why WebP is split out** (see `Sources/Processing/WebPSupport.swift` and the `Package.swift`
-comments): a binary xcframework anywhere in a target's dependency graph breaks Xcode SwiftUI
-Preview JIT for every client that links it. The core target therefore only declares the
+comments): only clients that write WebP should compile libwebp. (Until 2.0.10 it was a binary
+xcframework that broke Xcode SwiftUI Preview JIT.) The core target therefore only declares the
 `MosaicKitWebPEncoding` protocol and a `Mutex`-guarded registry
 (`MosaicKitWebPSupport.encoder`). Clients that want WebP link `MosaicKitWebP` and call
 `MosaicKitWebP.register()` once at startup. Without that call, any WebP request throws
@@ -321,7 +322,7 @@ Each feature has a stable ID (F1…F13) that later phases reuse.
 | **F4** | **Layout engine** | Choose how many frames and how to arrange them so the sheet is readable at the target size and aspect ratio. | `LayoutProcessor.calculateThumbnailCount` + `calculateLayout`. 6 `LayoutType`s (`dynamic` was removed in 2.0): `custom` (default, three-zone), `classic`, `auto` (the screen's pixel size, filled with readable letterboxed frames, I-50; not cached), `iphone` (deprecated), `fixedGrid` (caller-chosen rows × columns with four fit modes; `planFixedGrid` plans one without a video, for live previews), `uneven` (tiles in several sizes, U-2). 6 `AspectRatio`s. `DensityConfig` scales frame count from 0.25× to 4× (for `auto` it sets the minimum frame width instead). |
 | **F5** | **Overlays & annotations** | Make the sheet informative and brandable: timestamps show *where* each frame comes from, the header shows *what* the file is, the watermark shows ownership, and Color DNA gives a visual fingerprint. | `OverlayConfiguration` (`FrameLabelConfig`, `HeaderConfig` with `MetadataField`s, `WatermarkConfig`, `ColorDNAConfig`). Rendering is split between `ThumbnailProcessor` (labels, header), `OverlayProcessor` (DNA, watermark), and `MetalImageProcessor` (borders/shadow, mesh background; the header's default text color follows it). |
 | **F6** | **Animated export** | A lightweight animated teaser (GIF/HEICS/WebP) for places where a big still or a video is not suitable. | `MosaicConfiguration.gifMode` (`.disabled` / `.withMosaic` / `.gifOnly`), `gifSize`, `animatedFormat` (default `.webp`), `gifFps` (default 10). Written by `AnimatedGifGenerator.save`. |
-| **F7** | **Optional WebP support** | Offer web-optimized output without making every client pay the SwiftUI-Preview cost of a binary xcframework. | `MosaicKitWebP` product, `MosaicKitWebPEncoding` protocol, `MosaicKitWebPSupport.encoder` registry. |
+| **F7** | **Optional WebP support** | Offer web-optimized output without making every client compile libwebp. | `MosaicKitWebP` product, `MosaicKitWebPEncoding` protocol, `MosaicKitWebPSupport.encoder` registry. |
 | **F8** | **Preview video (highlight reel)** | A short watchable summary of a long video. It can play instantly (`AVPlayerItem`) or be saved to a file for sharing or storage. | `PreviewVideoGenerator.generate(for:config:progressHandler:) → URL` and `generateComposition(…) → AVPlayerItem`. Implemented by `PreviewGenerationLogic` (validate → timestamps → compose → export). Clip count comes from `PreviewConfiguration.extractCount(forVideoDuration:)`, which is a density base (4…48) plus a log-duration adjustment. |
 | **F9** | **Preview export backends** | Trade speed, quality, and control: `.native` = simplest (Apple presets), `.sjs` = codec/bitrate/resolution control, `.ffmpeg` = best compression/codec choice on macOS. | `PreviewExportMode`; `exportWithNativeSession`, `exportWithSJSSession`, `exportWithFFmpeg` → `FFmpegEncoder` (passthrough `.mov` then `ffmpeg` transcode). Supporting types: `nativeExportPreset`, `SjSExportPreset`, `ExportMaxResolution`, `FFmpegEncodingOptions`, `PreviewExportDescription`. |
 | **F10** | **Batch coordination** | Process many videos quickly without exhausting CPU, RAM, or hardware encoders, with per-video progress and correct cancellation. | `MosaicGeneratorCoordinator<Generator>`: dynamic limit = min(cores/2, RAM / (width·density/2000 GB)), minimum 2 (for `.auto`, `width` is the screen's pixel width). `PreviewGeneratorCoordinator`: dynamic limit capped at **2** because of VideoToolbox encoder channels, plus a foreground-wait/stall retry up to 3×. Both use a `batchEpoch` so a cancelled batch stops. |
@@ -984,7 +985,7 @@ graph LR
 | Dependency | Boundary / adapter | What would break if replaced |
 |---|---|---|
 | SJSAssetExportSession | `exportWithSJSSession`, **plus public model types**: `SjSExportPreset.SJSCodec → VideoOutputSettings.Codec`, and `import SJSAssetExportSession` in `VideoFormat.swift`, `PreviewConfiguration.swift`, `PreviewExportDescription.swift` | Public API surface. Replacing it is a breaking change. |
-| webp.swift / libwebp | isolated behind the `MosaicKitWebPEncoding` protocol in a separate product | Nothing in core |
+| libwebp | isolated behind the `MosaicKitWebPEncoding` protocol in a separate product | Nothing in core |
 | swift-log | none | Removed from `Package.swift` in S-1 (#38) |
 | ffmpeg / ffprobe binaries | `FFmpegEncoder` + `FFmpegEncodingOptions.buildArguments`; `Processing/FFmpeg/` (fallback, 2.0) | The argument set assumes ffmpeg supports `libx264`/`libx265`/VideoToolbox encoders and `-tag:v hvc1`. To verify in Phase 3. |
 
@@ -1521,16 +1522,16 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
 
 ### F7 — Optional WebP support
 
-- **Purpose:** web-optimized output without making every client link a binary xcframework,
-  which breaks Xcode SwiftUI Preview JIT.
+- **Purpose:** web-optimized output without making every client compile libwebp.
 - **How it works:**
   - The `MosaicKitWebPEncoding` protocol (still + animated) lives in core, behind the
     `MosaicKitWebPSupport.encoder` registry (a `Mutex`).
   - `MosaicKitWebP.register()` installs `DefaultMosaicKitWebPEncoder`:
-    - still: `WebpEncoderConfig.preset(.picture, quality: 0…100)`, with quality =
-      `compressionQuality × 100`;
-    - animated: `WebPAnimatedEncoder`, quality 80, loop 0, whole-millisecond delays ≥ 1 ms,
-      all frames must have the same size.
+    - still: `WEBP_PRESET_PICTURE`, quality 0…100 = `compressionQuality × 100`;
+    - animated: `WebPAnimEncoder`, quality 80, loop 0, whole-millisecond delays ≥ 1 ms,
+      all frames must have the same size;
+    - both redraw each image as sRGB RGBA with straight alpha first (I-55); sides are limited to
+      16383 px; libwebp is unoptimized, so much slower, in Debug builds.
   - Apps can inject their own encoder by assigning `MosaicKitWebPSupport.encoder`.
 - **Edge cases:**
   - `validate()` checks registration for `format == .webp` (unless `.gifOnly`) and for
@@ -1538,7 +1539,8 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   - Because **`animatedFormat` defaults to `.webp`**, enabling `gifMode` without registering
     WebP fails validation. Switch to `.gif`/`.heic` or register the encoder.
 - **Tests:** WebP mosaic end-to-end (`MosaicGeneratorCoordinatorTests`), WebP animation
-  (`AnimatedGifGeneratorTests`), invalid timing (`InputValidationRegressionTests`).
+  (`AnimatedGifGeneratorTests`), invalid timing (`InputValidationRegressionTests`), pixel layouts
+  and alpha (`WebPEncoderTests`).
 
 ### F8 — Preview video (highlight reel)
 
@@ -2061,6 +2063,7 @@ robustness, performance, or cosmetic.
 | I-52 | F4 | **`.auto` ignored the duration** (a 60 s and a 60 min video got the same grid) and gave identical grids for several densities on portrait screens. The duration-based count of the pre-2.0.4 `.auto` was lost in I-50. | **Fixed** (2.0.9) (no output-name change, but `.auto` mosaics change) | Low-Medium | Maintainer report | `autoTargetCount` + centered grid in `planAutoGrid`; one frame per second in fast mode; tenths in accurate `.auto` labels. **Tests:** `AutoLayoutTests` |
 | I-53 | F4 | **`.classic` and `.custom` gave unbalanced or oddly counted mosaics** after the 2.0.1 rewrite. | **Fixed** (2.0.9): `.classic` counts like `.auto`; `.custom` is the 1.19 algorithm fitted to the mosaic aspect | Medium | Maintainer visual comparison | `LayoutProcessor+Grids.swift`. Accepted cost: `.custom` counts are not monotonic and short videos can repeat frames. **Tests:** `ClassicCustomTests` |
 | I-54 | F4 | **Spacing could not be left to the layout**, blank margins were not used, and values under 4 had no effect. | **Fixed** (2.0.9): `-1` automatic by default; set values enforced in `.auto`/`.classic`/`.custom` | Low-Medium | Maintainer report | Open: `.fixedGrid` and `.uneven` still treat −1 as 4. **Tests:** `ClassicCustomTests` |
+| I-55 | F7 | **Still WebP swapped red and blue for BGRA input**: the encoder passed the image's raw bytes to an RGBA import. | **Fixed** (2.0.10): every input is redrawn as sRGB RGBA; `WebPEncoderTests` | Low-Medium | Dependency replacement | MosaicKit's own RGBA mosaics were not affected |
 
 ### 4.3 Performance: hotspots & budgets
 
@@ -2163,7 +2166,7 @@ budgets, because throughput depends on the hardware.
 
 | Decision | Likely rationale | Consequence to respect |
 |---|---|---|
-| WebP split into its own product with an injected encoder | A binary xcframework breaks SwiftUI Preview JIT for every client (documented in `Package.swift`) | Never import `webp` in core. Keep the protocol small. |
+| WebP split into its own product with an injected encoder | Only WebP clients compile libwebp (documented in `Package.swift`) | Never import `libwebp` in core. Keep the protocol small. |
 | `fopen("wx")` + `rename` instead of `link(2)` | `link` returns `ENOTSUP` on SMB (PR #30, confirmed by the maintainer) | See the §F12 design note before "fixing" atomicity |
 | Legacy `AVMutableVideoComposition` instead of `AVVideoComposition.Configuration` | The new API drops the layer-instruction scale transform (the code comment explains this) | Don't "modernize" `buildLegacyVideoComposition` without re-testing downscaling |
 | `.timeDomain` pitch algorithm for speed-ups | `.spectral` stalls the offline mixer in the background; `.varispeed` conflicts during export | Keep it unless background export is re-validated |
@@ -2808,6 +2811,7 @@ with the code.
 | 26 | ~~`.auto` counts from width, density and duration; centered grid~~ **Done** (2.0.9) | I-52 | Same grid for any duration | done |
 | 27 | ~~`.classic` counts and `.custom` 1.19 grids~~ **Done** (2.0.9) | I-53 | Unbalanced mosaics | done |
 | 28 | ~~Automatic spacing~~ **Done** (2.0.9); `.fixedGrid`/`.uneven` open | I-54 | Wasted margins | done |
+| 29 | ~~WebP color swap; replace `webp.swift`~~ **Done** (2.0.10) | I-55 | Wrong colors for direct encoder callers | done |
 
 ### 6.2 Open questions (still unresolved)
 
@@ -2860,7 +2864,7 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 
 | # | Pri | Path | Type | Lines | Hash8 | Notes |
 |---|---|---|---|---|---|---|
-| 1 | P0 | `Package.swift` | config | 59 | 78172835 | Products, targets, deps, platforms |
+| 1 | P0 | `Package.swift` | config | 53 | a2cdb0a9 | Products, targets, deps, platforms |
 | 2 | P0 | `Sources/Processing/MetalMosaicGenerator.swift` | code | 931 | cdbc019c | Mosaic entry actor; pipeline orchestration; shared `planMosaic`/`composeMosaic`/`exportAnimation`; `saveMosaic` |
 | 3 | P0 | `Sources/Processing/MosaicGeneratorProtocol.swift` | code | 46 | 8b3cc16e | Actor protocol |
 | 4 | P0 | `Sources/Processing/MosaicGeneratorCoordinator.swift` | code | 732 | 756fdc6d | Batch actor (per-attempt tracking, `runBatch`), progress/result/status types, factory funcs at the end |
@@ -2882,7 +2886,7 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | 20 | P1 | `Sources/Models/OverlayConfiguration.swift` | model | 360 | 49b96e9c | Overlay configs |
 | 21 | P1 | `Sources/Processing/AnimatedGifGenerator.swift` | code | 141 | bd92de71 | Animated writer |
 | 22 | P1 | `Sources/Processing/WebPSupport.swift` | code | 45 | 8f928b72 | WebP injection |
-| 23 | P1 | `SourcesWebP/MosaicKitWebP.swift` | code | 72 | dc374b7e | WebP encoder impl |
+| 23 | P1 | `SourcesWebP/MosaicKitWebP.swift` | code | 153 | 9bfde222 | WebP encoder impl |
 | 24 | P2 | `Sources/Models/DensityConfig.swift` | model | 84 | 5f791dc8 | Density presets |
 | 25 | P2 | `Sources/Models/LayoutConfiguration.swift` | model | 247 | b625109d | LayoutType, AspectRatio, visuals |
 | 26 | P2 | `Sources/Models/MosaicLayout.swift` | model | 138 | 9d50566c | Layout result |

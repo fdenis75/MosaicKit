@@ -713,7 +713,7 @@ public enum AnimatedFormat: String, Codable, Sendable {
 
     /// A boolean value indicating whether this format can be written on the current platform.
     ///
-    /// GIF and HEIC rely on `CGImageDestination`, whereas WebP uses the bundled `webp.swift` encoder.
+    /// GIF and HEIC rely on `CGImageDestination`, whereas WebP uses the libwebp encoder from `MosaicKitWebP`.
     public var isWritable: Bool {
         if self == .webp { return true }
         let supported = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
@@ -758,7 +758,7 @@ public enum OutputFormat: String, Codable, Sendable {
     case png
     /// High Efficiency Image Format (.heic).
     case heif
-    /// WebP format (.webp), encoded via the bundled `webp.swift` encoder.
+    /// WebP format (.webp), encoded by the `MosaicKitWebP` product.
     case webp
 
     /// The file extension associated with the output format.
