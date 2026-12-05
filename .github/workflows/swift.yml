@@ -71,8 +71,8 @@ jobs:
           path: |
             .build
             ~/Library/Caches/org.swift.swiftpm
-          key: macos-spm-${{ hashFiles('Package.swift', 'Package.resolved') }}
-          restore-keys: macos-spm-
+          key: macos-spm-v2-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: macos-spm-v2-
 
       # Split build and test for cleaner CI timings.
       # --build-tests compiles test targets; --skip-build reuses them.
