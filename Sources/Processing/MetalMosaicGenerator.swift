@@ -179,7 +179,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                     )
                 }
                 try await exportAnimation(for: video, source: source, layout: layout, config: plannedConfig,
-                                              forIphone: forIphone, to: animURL)
+                                              forIphone: forIphone, sampling: plan.sampling, to: animURL)
                 logger.debug("💾 Animation-only saved to: \(animURL.path)")
                 return animURL
             }
@@ -215,7 +215,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                     logger.debug("⏭️ Animation already exists, skipping animation save: \(animURL.path)")
                 } else {
                     try await exportAnimation(for: video, source: source, layout: layout, config: plannedConfig,
-                                              forIphone: forIphone, to: animURL)
+                                              forIphone: forIphone, sampling: plan.sampling, to: animURL)
                     logger.debug("💾 Animation saved to: \(animURL.path)")
                 }
             }
@@ -316,6 +316,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         let layout: MosaicLayout
         /// The caller's configuration with the aspect ratio snapped to the computed layout.
         let config: MosaicConfiguration
+        /// How frames are spread over the video: scene times when scenes were detected.
+        let sampling: ThumbnailProcessor.FrameSamplingPolicy
     }
 
     /// Validates the source, reports `.countingThumbnails` and `.computingLayout`, and computes
@@ -334,14 +336,25 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         if duration < 5.0 {
             throw MosaicError.invalidVideo("video too short")
         }
+        var scenes: [SceneSampling.Scene] = []
+        if case .asset = source { scenes = try await SceneSampling.scenes(in: video.url) }
+        let sceneCount = scenes.isEmpty ? nil : SceneSampling.count(for: scenes, density: config.density)
         let (frameCount, layout) = try makeLayout(
-            for: video, duration: duration, config: config, forIphone: forIphone, progressHandler: progressHandler
+            for: video, duration: duration, config: config, forIphone: forIphone, sceneCount: sceneCount,
+            progressHandler: progressHandler
         )
+        var sampling = Self.samplingPolicy(for: config, forIphone: forIphone)
+        if !scenes.isEmpty {
+            // The layout decides the number of cells, so share exactly that many between the scenes.
+            let times = SceneSampling.samples(layout.positions.count, in: scenes).map(\.time)
+            sampling = .explicit(times)
+            SceneSampling.report("\(video.title): \(scenes.count) scenes, density \(config.density.name) asked \(sceneCount ?? 0) thumbnails, layout has \(layout.positions.count)")
+        }
         logger.debug("📐 Generation plan for \(video.title) - width: \(config.width), density: \(config.density.name), requested frames: \(frameCount), layout positions: \(layout.positions.count), mosaic size: \(Int(layout.mosaicSize.width))x\(Int(layout.mosaicSize.height))")
 
         var adjustedConfig = config
         adjustedConfig.updateAspectRatio(new: AspectRatio.findNearest(to: layout.mosaicSize))
-        return MosaicPlan(source: source, layout: layout, config: adjustedConfig)
+        return MosaicPlan(source: source, layout: layout, config: adjustedConfig, sampling: sampling)
     }
 
     /// Throws ``VideoError/unsupportedCodec(_:_:)`` for an MPEG transport stream AVFoundation
@@ -471,6 +484,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         duration: Double,
         config: MosaicConfiguration,
         forIphone: Bool,
+        sceneCount: Int? = nil,
         progressHandler: (@Sendable (MosaicGenerationProgress) -> Void)?
     ) throws -> (frameCount: Int, layout: MosaicLayout) {
         let layoutType = Self.effectiveLayoutType(config: config, forIphone: forIphone)
@@ -492,7 +506,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             // A short video gets larger frames rather than repeated ones.
             switch layoutProcessor.planAutoGrid(
                 screen: screen, sourceAspect: aspectRatio,
-                targetCount: LayoutProcessor.autoTargetCount(
+                targetCount: sceneCount ?? LayoutProcessor.autoTargetCount(
                     screen: screen, sourceAspect: aspectRatio, density: config.density,
                     duration: duration, overlayHeight: overlay),
                 spacing: spacing, overlayHeight: overlay,
@@ -551,6 +565,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             grid: grid
         )
 
+        // A fixed grid keeps its rows × columns; every other layout takes the scene count.
+        if let sceneCount, layoutType != .fixedGrid { frameCount = sceneCount }
         if let maximumCount { frameCount = min(frameCount, max(maximumCount, 1)) }
         progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .computingLayout))
         let layout = layoutProcessor.calculateLayout(
@@ -669,7 +685,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         if sampleCollector != nil {
             let times = thumbnailProcessor.calculateExtractionTimes(
                 duration: video.duration ?? 0, count: layout.positions.count,
-                policy: Self.samplingPolicy(for: config, forIphone: forIphone))
+                policy: plan.sampling)
             backgroundTiles = times.isEmpty
                 ? Set(layout.positions.indices)
                 : MosaicPalette.windowIndices(times: times.map(\.seconds), duration: video.duration)
@@ -694,7 +710,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 accurate: config.useAccurateTimestamps,
                 snapToKeyframes: config.reduceSourceReads,
                 labelConfig: overlayConfig.frameLabel,
-                sampling: Self.samplingPolicy(for: config, forIphone: forIphone),
+                sampling: plan.sampling,
                 crop: crop,
                 subsecondLabels: subsecondLabels,
                 collectColor: collectColor
@@ -703,7 +719,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             thumbnailProcessor.processedFramesStream(
                 from: source, layout: layout, duration: video.duration,
                 labelConfig: overlayConfig.frameLabel,
-                sampling: Self.samplingPolicy(for: config, forIphone: forIphone),
+                sampling: plan.sampling,
                 crop: crop,
                 subsecondLabels: subsecondLabels,
                 collectColor: collectColor
@@ -761,6 +777,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         layout: MosaicLayout,
         config: MosaicConfiguration,
         forIphone: Bool,
+        sampling: ThumbnailProcessor.FrameSamplingPolicy? = nil,
         to url: URL
     ) async throws {
         let frames = try await thumbnailProcessor.extractAnimationFrames(
@@ -770,7 +787,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             gifSize: config.gifSize,
             accurate: config.useAccurateTimestamps,
             snapToKeyframes: config.reduceSourceReads,
-            policy: Self.samplingPolicy(for: config, forIphone: forIphone)
+            policy: sampling ?? Self.samplingPolicy(for: config, forIphone: forIphone)
         )
         try AnimatedGifGenerator.save(frames: frames, to: url, format: config.animatedFormat,
                                       frameDelay: 1.0 / config.gifFps, overwrite: config.overwrite)
