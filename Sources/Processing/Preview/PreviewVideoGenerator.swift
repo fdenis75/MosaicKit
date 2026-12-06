@@ -369,6 +369,7 @@ struct PreviewGenerationLogic {
                 composition: videoComposition.composition,
                 audioMix: videoComposition.audioMix,
                 videoComposition: videoComposition.videoComposition,
+                playbackSpeed: playbackSpeed,
                 config: config,
                 video: video,
                 progressHandler: progressHandler,
@@ -1436,6 +1437,7 @@ struct PreviewGenerationLogic {
         composition: AVMutableComposition,
         audioMix: AVMutableAudioMix?,
         videoComposition: AVVideoComposition?,
+        playbackSpeed: Double,
         config: PreviewConfiguration,
         video: VideoInput,
         progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
@@ -1447,9 +1449,53 @@ struct PreviewGenerationLogic {
 
         // Prepare output URL
         let finalURL = try prepareOutputURL(config: config, video: video)
+
+        func export(_ checkpoint: ResumablePreviewExports.Checkpoint?) async throws -> URL {
+            try await runNativeExport(
+                composition: composition, audioMix: audioMix, videoComposition: videoComposition,
+                checkpoint: checkpoint, finalURL: finalURL, config: config, video: video,
+                progressHandler: progressHandler, cancellationCheck: cancellationCheck
+            )
+        }
+
+        #if compiler(>=6.4)
+        if #available(macOS 27, iOS 27, *),
+           ResumablePreviewExports.isEligible(config: config, playbackSpeed: playbackSpeed),
+           let key = ResumablePreviewExports.key(source: video.url, composition: composition,
+                                                 renderSize: videoComposition?.renderSize, config: config) {
+            let root = config.resumableExportDirectory ?? ResumablePreviewExports.defaultDirectory
+            if let checkpoint = ResumablePreviewExports.claim(key: key, in: root) {
+                defer { checkpoint.release() }
+                ResumablePreviewExports.sweep(in: root)
+                do {
+                    return try await export(checkpoint)
+                } catch let unusable as ResumablePreviewExports.Unusable {
+                    logger.warning("Exporting \(video.title) without resumption: \(unusable.reason)")
+                    checkpoint.discard()
+                }
+            }
+        }
+        #endif
+        return try await export(nil)
+    }
+
+    /// One `AVAssetExportSession` attempt. With a `checkpoint` the export is made resumable.
+    @MainActor
+    private static func runNativeExport(
+        composition: AVMutableComposition,
+        audioMix: AVMutableAudioMix?,
+        videoComposition: AVVideoComposition?,
+        checkpoint: ResumablePreviewExports.Checkpoint?,
+        finalURL: URL,
+        config: PreviewConfiguration,
+        video: VideoInput,
+        progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
+        cancellationCheck: @escaping @Sendable () -> Bool
+    ) async throws -> URL {
         let transaction = try OutputTransaction(finalURL: finalURL, overwrite: config.overwrite)
         defer { transaction.discard() }
-        let outputURL = transaction.stagingURL
+        try checkpoint?.prepare()
+        let outputURL = checkpoint?.output(pathExtension: finalURL.pathExtension) ?? transaction.stagingURL
 
         // Remove existing file if present
         if FileManager.default.fileExists(atPath: outputURL.path) {
@@ -1470,17 +1516,39 @@ struct PreviewGenerationLogic {
         exportSession.outputFileType = config.format.avFileType
         
 #if os(macOS)
-        exportSession.allowsParallelizedExport = true
+        // A resumable export rejects parallelized export.
+        exportSession.allowsParallelizedExport = checkpoint == nil
         #endif
         exportSession.shouldOptimizeForNetworkUse = true
 
         // Apply video composition for resolution scaling
-        if let vc = videoComposition {
+        if var vc = videoComposition {
+            // Without this a resumable export of a composition built by hand never progresses.
+            if checkpoint != nil, let track = composition.tracks(withMediaType: .video).first,
+               let copy = vc.mutableCopy() as? AVMutableVideoComposition {
+                copy.sourceTrackIDForFrameTiming = track.trackID
+                vc = copy
+            }
             exportSession.videoComposition = vc
         }
         if let mix = audioMix {
             exportSession.audioMix = mix
         }
+
+        #if compiler(>=6.4)
+        if #available(macOS 27, iOS 27, *), let checkpoint {
+            exportSession.directoryForTemporaryFiles = checkpoint.segments
+            nonisolated(unsafe) let session = exportSession
+            switch await session.configureForResumableExport() {
+            case .resumable(let resuming):
+                logger.info("Resumable export, resuming=\(resuming)")
+            case .notResumable(let reason):
+                throw ResumablePreviewExports.Unusable(reason: "\(reason)")
+            @unknown default:
+                throw ResumablePreviewExports.Unusable(reason: "unknown resumption state")
+            }
+        }
+        #endif
 
         // Stall detection: ExportWatchdog (S-4) cancels the export when progress stops.
         let progressTracker = ExportProgressTracker()
@@ -1533,7 +1601,16 @@ struct PreviewGenerationLogic {
                                           failedMessage: "Export failed",
                                           missingOutputMessage: "Export completed but output file not found") {
             try? FileManager.default.removeItem(at: outputURL)
+            if checkpoint != nil,
+               !ResumablePreviewExports.keepsCheckpoint(after: failure, progress: progressTracker.lastValue) {
+                throw ResumablePreviewExports.Unusable(reason: "\(failure)")
+            }
             throw failure
+        }
+
+        if checkpoint != nil {
+            let expected = composition.tracks(withMediaType: .video).first?.timeRange.end.seconds ?? 0
+            try await ResumablePreviewExports.checkDuration(of: outputURL, expected: expected)
         }
 
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outputURL.path)[.size] as? Int64) ?? 0
@@ -1542,7 +1619,12 @@ struct PreviewGenerationLogic {
         progressMonitor.cancel()
         await progressMonitor.value
         if cancellationCheck() { throw PreviewError.cancelled }
+        if checkpoint != nil {
+            // The checkpoint can be on another volume than the destination: move, then publish.
+            try FileManager.default.moveItem(at: outputURL, to: transaction.stagingURL)
+        }
         try transaction.commit()
+        checkpoint?.discard()
         return finalURL
     }
 

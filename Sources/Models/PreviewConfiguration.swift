@@ -135,6 +135,18 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     /// has no effect when `exportMode == .ffmpeg`.
     public var showTimestampOverlay: Bool = false
 
+    /// Whether an interrupted `.native` export can continue where it stopped (macOS and
+    /// iOS 27; ignored earlier).
+    ///
+    /// Default is `false`. Applies only when the extracts play at normal speed and the preset
+    /// is not passthrough; otherwise the export runs as usual. A resumable export writes its
+    /// data twice, is not parallelized on macOS, and keeps a checkpoint after a cancel: see
+    /// ``ResumablePreviewExports``.
+    public var enableResumableExport: Bool = false
+
+    /// Where checkpoints are kept; ``ResumablePreviewExports/defaultDirectory`` when `nil`.
+    public var resumableExportDirectory: URL?
+
     /// Optional token-based template controlling the output directory layout.
     ///
     /// When `nil` (default), the legacy `{root}` layout is used.
@@ -209,6 +221,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         case ffmpegBinaryPath, ffmpegTempFolder, ffmpegEncodingOptions
         case enableAppLifecycleMonitor, enableExportRetry
         case showTimestampOverlay
+        case enableResumableExport, resumableExportDirectory
     }
 
     // MARK: - Initialization
@@ -379,6 +392,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         enableAppLifecycleMonitor = try container.decodeIfPresent(Bool.self, forKey: .enableAppLifecycleMonitor) ?? true
         enableExportRetry = try container.decodeIfPresent(Bool.self, forKey: .enableExportRetry) ?? true
         showTimestampOverlay = try container.decodeIfPresent(Bool.self, forKey: .showTimestampOverlay) ?? false
+        enableResumableExport = try container.decodeIfPresent(Bool.self, forKey: .enableResumableExport) ?? false
+        resumableExportDirectory = try container.decodeIfPresent(URL.self, forKey: .resumableExportDirectory)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -405,6 +420,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         try container.encode(enableAppLifecycleMonitor, forKey: .enableAppLifecycleMonitor)
         try container.encode(enableExportRetry, forKey: .enableExportRetry)
         try container.encode(showTimestampOverlay, forKey: .showTimestampOverlay)
+        try container.encode(enableResumableExport, forKey: .enableResumableExport)
+        try container.encodeIfPresent(resumableExportDirectory, forKey: .resumableExportDirectory)
     }
 
     // MARK: - Extract Calculation
