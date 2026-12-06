@@ -475,7 +475,7 @@ register:
 2. **Mosaic output-dimension limit.** `MetalMosaicGenerator` rejects `config.width > 16_384`
    inside generation (not in `validate()`) and videos shorter than 5 s, both as
    `MosaicError.invalidVideo`.
-   [[F:Sources/Processing/MetalMosaicGenerator.swift#366-369#d7f495e4]]
+   [[F:Sources/Processing/MetalMosaicGenerator.swift#382-385#e7d867eb]]
 3. **Preview skip-if-exists never matches in default naming mode.** With `fullPathInName ==
    false` and no `filenameTemplate`, `PreviewConfiguration.generateFilename` embeds a
    run-time timestamp (`yyyy-MM-dd_HH-mm-ss`). As a result, `overwrite == false` never finds an
@@ -652,9 +652,9 @@ Full sequence including the coordinator: `codebase-analysis-docs/assets/mosaic-s
 #### Stage-by-stage table
 
 The stage body is `MetalMosaicGenerator.generate`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#114-263#d7f495e4]]. Since S-2, stages 2–5 run in
+[[F:Sources/Processing/MetalMosaicGenerator.swift#130-279#e7d867eb]]. Since S-2, stages 2–5 run in
 `planMosaic`, stages 6–12 in `composeMosaic` and stage 14 in `exportAnimation`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#333-862#d7f495e4]]. `generateMosaicImage` calls
+[[F:Sources/Processing/MetalMosaicGenerator.swift#349-878#e7d867eb]]. `generateMosaicImage` calls
 the same `planMosaic` + `composeMosaic`, so both entry points compose the same image.
 
 | # | Stage | Code | Runs on | Key facts |
@@ -672,7 +672,7 @@ the same `planMosaic` + `composeMosaic`, so both entry points compose the same i
 | 10 | Compositing | `renderMosaic` (behind `generateMosaicStream`), `processBatch`, `renderFrame` | nonisolated async | One setup command buffer (canvas fill: transparent with movie colors; otherwise `backgroundColor` + header), awaited. Frames are then rendered in **20-frame command buffers**, committed without waiting. Each frame: `createTexture(from: CGImage)`, `scaleTexture` if the size differs, `compositeTexture`, optional `addBorder`. The shadow path draws a CPU `CGContext` shadow and composites that. Duplicate or out-of-range indices throw. **All** positions must be filled, or it throws "Missing mosaic frames". |
 | 11 | GPU sync + readback | `synchronizeGPU` @L930, `createCGImage(from:)` | nonisolated | An empty barrier command buffer is committed last and awaited. GPU errors from completion handlers are collected in `CommandBufferErrorState` and rethrown as `MetalProcessorError.commandBufferExecutionFailed`. |
 | 12 | Have the macOS stall retry wait until the app is active again, as iOS waits for foreground, and document background exporting for apps. Done: mechanism reproduced (background scheduling, background QoS cap; #46), CI attributed to the runner VM (known issue there, #47) | I-26 | A stalled export fails after 120 s and retries while still throttled | S |
-| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#968-1016#d7f495e4]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
+| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#984-1032#e7d867eb]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
 | 14 | Animation | `exportAnimation` (`extractFramesForGif` + `AnimatedGifGenerator.save`), shared by the `.gifOnly`, `.withMosaic` and skip-if-exists backfill sites | generator actor → global | This is a **second, full decode pass** with a separate generator (`ThumbnailProcessor.forEachFrame`, shared with the public thumbnail extraction): `.large` caps at 1280×720, `.small` at 960×540. Any failed frame throws. `frameDelay = 1 / gifFps`. |
 
 **Progress reported to handlers** (`MosaicGenerationProgress.progress`):
@@ -1589,7 +1589,7 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   name is unchanged. `generateReportingScenes(for:config:progressHandler:) → PreviewOutcome { url,
   scenes: SceneReport?, markers: [PreviewSceneMarker] }` is the new entry; `generate` calls it and
   returns the URL (2.0 callers compile). Progress during detection is the analyzer's real fraction.
-  `PreviewVideoGenerator(sceneCache:)` chooses where analyses live. Tests: `PreviewSceneTests`.
+  `PreviewVideoGenerator(sceneCache:)` chooses where analyses live (mosaics: `MetalMosaicGenerator(sceneCache:)` or `(sceneCacheRoot:)`). Tests: `PreviewSceneTests`.
 - **How it works:** stages P0–P9 in §2.4.
 - **Edge cases:**
   - The video must be at least `extractDuration × count` long (`insufficientVideoDuration`).
@@ -2103,7 +2103,7 @@ robustness, performance, or cosmetic.
 | I-57 | F8 | **AVFoundation: a resumable export with speed-up reports success with its video cut short.** | **Worked around** (2.0.11): speed-up is not eligible; output duration is checked before publishing. | High | `Sources/Processing/Preview/ResumableExport.swift`; macOS and iOS Simulator experiments, 2026-12-05 | Report to Apple. |
 | I-58 | F3, F8 | **Scenes cannot combine with animated export in 2.1.** | Open limitation, by design: `validate()` throws `invalidConfiguration` for scenes plus an animated format | Low | `ConfigurationValidation.swift`; `SceneConfigurationTests` | The animation reuses the mosaic's frame times; a scene-aware animation needs its own plan (P6). |
 | I-59 | F3, F8 | **Scenes need a plain file source.** An ffmpeg-converted or non-file source throws `sceneDetectionFailed(.unsupportedSource)` instead of falling back. | Open limitation, by design | Low | `MetalMosaicGenerator.resolveScenes`; `MosaicSceneTests` | Detectors open the file themselves. A silent fallback would hide that scenes are off. |
-| I-60 | F3 | **The mosaic generator's scene provider and cache root are not public.** Only the default disk cache (`~/Library/Caches/MosaicKit/Scenes`) is reachable from `MetalMosaicGenerator`; previews have `init(sceneCache:)`. | Open, planned with P3 (MPGenCore and CLI) | Low-Medium | `MetalMosaicGenerator.init(layoutProcessor:sceneProvider:)` is internal | Apps that must keep scans in Application Support need a public parameter before they enable mosaic scenes. |
+| I-60 | F3 | **The mosaic generator's scene cache root was not public** (previews had `init(sceneCache:)`). | **Fixed** (2.1.0): `MetalMosaicGenerator.init(layoutProcessor:sceneCache:)` and `init(layoutProcessor:sceneCacheRoot:)`; default `SceneAnalyzer.defaultCacheRoot` unchanged | Low-Medium | `MosaicSceneCacheFolderTests` | A whole provider is still injected only through the internal `init(layoutProcessor:sceneProvider:)` (tests). |
 | I-61 | F8 | **A preview skipped because its output exists reports no scene report or markers** (`PreviewOutcome.scenes == nil`). | Open limitation, by design: skip-if-exists runs before detection | Low | `PreviewVideoGenerator.generateReportingScenes` | Read the sidecar of the existing output. |
 
 ### 4.3 Performance: hotspots & budgets
@@ -2412,7 +2412,7 @@ def dynamic(n,W,ar):
 | `discoverVideos(in:recursive:metadataConcurrency: = 2) throws -> [VideoInput]` | free func | Inspects up to 1…64 files at a time. The first failure aborts the whole scan |
 | `discoverVideosReportingFailures(in:recursive:metadataConcurrency: = 2) throws -> VideoDiscoveryReport` | free func | Same, but failures are collected: `report.videos` and `report.failures` (`url`, `error`) (F-8c) |
 | `MosaicKitWebP.register()` | static func (product `MosaicKitWebP`) | Installs `DefaultMosaicKitWebPEncoder` into `MosaicKitWebPSupport.encoder` |
-| `SceneAnalyzer` (`actor`, 2.1) : `SceneAnalysisProviding` | scene analysis | `init(cache:detectors: = .shared, progress: = nil)` · `analysis(for: SceneSource) async throws -> SceneAnalysis` · `analysisResult(for:)` (adds `cacheHit`). Single-flight per key, cancellation-aware, videos under 5 s are one shot with no detector. With `DiskSceneCache`, trims the folder at init (200 MB, 365 days). Supporting types: `SceneSource`, `SceneDetector` (+ `SceneDetectorRegistry.shared.register(_:)`, `preferred()`), `SceneAnalysisCache` (`DiskSceneCache(root:)`, `InMemorySceneCache`), `FixedShotsProvider` (tests, tools), `SceneSidecar` / `SceneSidecarStore`, `cachedAnalysis(for:)`, `SceneAnalysis`, `SceneSegment`, `SceneOptions`, `SceneMarking`, `SceneReport`, `PreviewSceneMarker`, `SceneDetectionError`. Core ships no detector. |
+| `SceneAnalyzer` (`actor`, 2.1) : `SceneAnalysisProviding` | scene analysis | `init(cache:detectors: = .shared, progress: = nil)` · `static defaultCacheRoot` · `analysis(for: SceneSource) async throws -> SceneAnalysis` · `analysisResult(for:)` (adds `cacheHit`). Single-flight per key, cancellation-aware, videos under 5 s are one shot with no detector. With `DiskSceneCache`, trims the folder at init (200 MB, 365 days). Supporting types: `SceneSource`, `SceneDetector` (+ `SceneDetectorRegistry.shared.register(_:)`, `preferred()`), `SceneAnalysisCache` (`DiskSceneCache(root:)`, `InMemorySceneCache`), `FixedShotsProvider` (tests, tools), `SceneSidecar` / `SceneSidecarStore`, `cachedAnalysis(for:)`, `SceneAnalysis`, `SceneSegment`, `SceneOptions`, `SceneMarking`, `SceneReport`, `PreviewSceneMarker`, `SceneDetectionError`. Core ships no detector. |
 | `PreviewVideoGenerator.generateReportingScenes(for:config:progressHandler:)` (2.1) | method | `→ PreviewOutcome { url, scenes: SceneReport?, markers: [PreviewSceneMarker] }`; `init(sceneCache:)` picks the analysis cache folder |
 | `FFmpegFallback` (`enum`, 2.0, macOS) | static API | `enable(ffmpegBinaryPath:ffprobeBinaryPath: = nil, cacheDirectory: = nil, maximumCacheBytes: = defaultMaximumCacheBytes) throws` · `disable()` · `clearCache() throws` · `isEnabled` · `isSupported` · `route(for:) async throws -> FFmpegFallback.Route` (`.native`, `.remuxed`, `.ffmpeg`) · `defaultCacheDirectory` · `defaultMaximumCacheBytes` (20 GB). Process-wide opt-in (I-38, §F2). `enable` throws `MosaicError.invalidConfiguration` on iOS/Catalyst, for a non-executable binary or an unusable cache folder. Replaces `TransportStreamRemuxer` |
 

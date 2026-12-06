@@ -76,17 +76,19 @@ reported as cancelled, not as an error.
 SceneDetectorRegistry.shared.register(MyDetector())    // a SceneDetector; a ready Core ML one wins over a classical one
 
 let previews = PreviewVideoGenerator(sceneCache: DiskSceneCache(root: appSupportScenesFolder))
+let mosaics = try MetalMosaicGenerator(sceneCache: DiskSceneCache(root: appSupportScenesFolder))
+// or: try MetalMosaicGenerator(sceneCacheRoot: appSupportScenesFolder)
 ```
 
 - `SceneAnalyzer` (an actor) caches analyses and shares one detection between concurrent callers. The default cache is
-  `~/Library/Caches/MosaicKit/Scenes`. Apps pass their own folder (for example Application Support, excluded from
+  `SceneAnalyzer.defaultCacheRoot` (`~/Library/Caches/MosaicKit/Scenes`). Apps pass their own folder (for example Application Support, excluded from
   backup) so a scanned video is never scanned again.
 - The cache key is a SHA-256 of the file fingerprint, detector id and version, algorithm version and schema version.
   The fingerprint is byte size, modification time, track duration and a hash of the first and last 64 KiB, with no
   path: a moved or renamed file is a hit, an edited file is a miss. A folder is trimmed at 200 MB or 365 days when an
   analyzer starts.
-- Tests and tools can supply shots without a detector through `FixedShotsProvider`. The mosaic generator takes its
-  provider through an internal initializer only.
+- Tests and tools can supply shots without a detector through `FixedShotsProvider`. `MetalMosaicGenerator` takes a cache with `init(sceneCache:)` or `init(sceneCacheRoot:)`, as the preview generator does; a
+  whole provider can only be injected through an internal initializer.
 - Scenes need a plain file source: an ffmpeg-converted or non-file source throws `.sceneDetectionFailed(.unsupportedSource)`.
 
 ### Sidecar

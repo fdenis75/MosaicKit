@@ -78,6 +78,27 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         try self.init(layoutProcessor: layoutProcessor, sceneProvider: nil)
     }
 
+    /// Scene analyses are kept in `sceneCache`; use this to choose where (for example, an app's own
+    /// folder). Mirrors ``PreviewVideoGenerator/init(sceneCache:)``. The default is
+    /// ``SceneAnalyzer/defaultCacheRoot``.
+    public init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneCache: any SceneAnalysisCache) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneCache: sceneCache, detectors: .shared)
+    }
+
+    /// Same, keeping the analyses in `sceneCacheRoot` (a ``DiskSceneCache`` there).
+    public init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneCacheRoot: URL) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneCache: DiskSceneCache(root: sceneCacheRoot), detectors: .shared)
+    }
+
+    /// Same, with the detectors chosen too (tests and tools).
+    init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneCache: any SceneAnalysisCache, detectors: SceneDetectorRegistry) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneProvider: SceneAnalyzer(cache: sceneCache, detectors: detectors))
+    }
+
+    init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneCacheRoot: URL, detectors: SceneDetectorRegistry) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneCache: DiskSceneCache(root: sceneCacheRoot), detectors: detectors)
+    }
+
     /// Same, with the scene analysis supplied by `sceneProvider` (tests and tools). `nil` uses a
     /// `SceneAnalyzer` with the default disk cache, created on first use.
     init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneProvider: (any SceneAnalysisProviding)?) throws {
@@ -93,14 +114,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     /// The injected provider, else one `SceneAnalyzer` per generator on the default disk cache.
     private func resolvedSceneProvider() -> any SceneAnalysisProviding {
         if let sceneProvider { return sceneProvider }
-        let analyzer = SceneAnalyzer(cache: DiskSceneCache(root: Self.defaultSceneCacheRoot))
+        let analyzer = SceneAnalyzer(cache: DiskSceneCache(root: SceneAnalyzer.defaultCacheRoot))
         sceneProvider = analyzer
         return analyzer
-    }
-
-    private static var defaultSceneCacheRoot: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("MosaicKit/Scenes", isDirectory: true)
     }
     
     // MARK: - MosaicGenerating

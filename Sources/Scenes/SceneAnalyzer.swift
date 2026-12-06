@@ -132,6 +132,13 @@ private final class MonotonicProgress: @unchecked Sendable {
 public actor SceneAnalyzer: SceneAnalysisProviding {
     /// Videos shorter than this are one shot; no detector runs.
     public static let minimumDetectableDuration = 5.0
+
+    /// Where shots are kept unless a caller passes its own cache: `~/Library/Caches/MosaicKit/Scenes`.
+    public static var defaultCacheRoot: URL {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return caches.appendingPathComponent("MosaicKit/Scenes", isDirectory: true)
+    }
     private static let shortSourceIdentity = SceneDetectorIdentity(id: "none", version: "1", algorithmVersion: 1)
 
     private struct InFlight {

@@ -116,11 +116,7 @@ enum PreviewScenePlan {
 
     /// The default analyzer: shots are kept in `~/Library/Caches/MosaicKit/Scenes`.
     static func defaultProvider(progress: @escaping @Sendable (Double) -> Void) -> any SceneAnalysisProviding {
-        let root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return SceneAnalyzer(
-            cache: DiskSceneCache(root: root.appendingPathComponent("MosaicKit/Scenes", isDirectory: true)),
-            progress: progress)
+        SceneAnalyzer(cache: DiskSceneCache(root: SceneAnalyzer.defaultCacheRoot), progress: progress)
     }
 
     /// The fades at the joins between extracts: out ends at the join, in begins at it. Times are on the

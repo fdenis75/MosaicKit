@@ -336,3 +336,66 @@ struct MosaicSceneGeneratorTests {
         #expect(scened.height == legacy.height)
     }
 }
+
+// MARK: - Choosing the cache folder
+
+private struct StubDetector: SceneDetector {
+    var identity = SceneDetectorIdentity(id: "mosaic-cache-stub", version: "1", algorithmVersion: 1)
+    let calls = CallCounter()
+
+    func detect(_ source: SceneSource, progress: @Sendable (Double) -> Void) async throws -> [SceneSegment] {
+        await calls.increment()
+        return fixtureShots
+    }
+}
+
+@Suite("Mosaic scene cache folder")
+struct MosaicSceneCacheFolderTests {
+    private func makeRoot() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("mosaic-scene-cache-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    private func analysisFiles(in root: URL) -> [URL] {
+        let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+        return (walker?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "json" }
+    }
+
+    @Test func customRootReceivesTheAnalysisAndSecondRunIsACacheHit() async throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let video = try await fixtureVideo()
+        let detector = StubDetector()
+        let registry = SceneDetectorRegistry()
+        registry.register(detector)
+
+        let first = try MetalMosaicGenerator(sceneCache: DiskSceneCache(root: root), detectors: registry)
+        let planA = try await first.planMosaic(for: video, config: sceneConfig(), forIphone: false, progressHandler: nil)
+        #expect(planA.sceneReport?.cacheHit == false)
+        #expect(await detector.calls.value == 1)
+        #expect(analysisFiles(in: root).count == 1)
+
+        // A new generator on the same folder reads the file: no detector call.
+        let second = try MetalMosaicGenerator(sceneCache: DiskSceneCache(root: root), detectors: registry)
+        let planB = try await second.planMosaic(for: video, config: sceneConfig(), forIphone: false, progressHandler: nil)
+        #expect(planB.sceneReport?.cacheHit == true)
+        #expect(await detector.calls.value == 1)
+        #expect(planB.sampling == planA.sampling)
+    }
+
+    @Test func cacheRootConvenienceInitUsesThatFolder() async throws {
+        let root = makeRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let video = try await fixtureVideo()
+        let registry = SceneDetectorRegistry()
+        registry.register(StubDetector())
+        let generator = try MetalMosaicGenerator(sceneCacheRoot: root, detectors: registry)
+        _ = try await generator.planMosaic(for: video, config: sceneConfig(), forIphone: false, progressHandler: nil)
+        #expect(analysisFiles(in: root).count == 1)
+    }
+
+    @Test func defaultRootIsUnchanged() {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        #expect(SceneAnalyzer.defaultCacheRoot == caches.appendingPathComponent("MosaicKit/Scenes", isDirectory: true))
+        #expect(SceneAnalyzer.defaultCacheRoot.path.hasSuffix("/MosaicKit/Scenes"))
+    }
+}
