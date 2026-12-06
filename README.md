@@ -1087,6 +1087,8 @@ public struct PreviewConfiguration {
     public var filenameTemplate: String?             // Token-based filename (nil = default)
     public var enableAppLifecycleMonitor: Bool       // Wait for foreground before exporting (default: true)
     public var enableExportRetry: Bool               // Retry on export stall, up to 3 times (default: true)
+    public var enableResumableExport: Bool           // Continue an interrupted .native export (OS 27, default: false)
+    public var resumableExportDirectory: URL?        // Checkpoint folder (nil = Application Support)
 }
 ```
 

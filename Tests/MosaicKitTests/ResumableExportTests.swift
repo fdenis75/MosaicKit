@@ -36,6 +36,26 @@ struct ResumableExportTests {
         #expect(!ResumablePreviewExports.keepsCheckpoint(after: .encodingFailed("x", other), progress: 0.3))
     }
 
+    @Test func theKeyChangesWithTheSettingsAndTheTimeline() async throws {
+        let source = try #require(Bundle.module.url(forResource: "test_video", withExtension: "mp4"))
+        let composition = AVMutableComposition()
+        let track = try #require(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        track.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)))
+        func key(_ settings: PreviewConfiguration, width: Double = 100) -> String? {
+            ResumablePreviewExports.key(source: source, composition: composition,
+                                        renderSize: CGSize(width: width, height: 100), config: settings)
+        }
+        let first = try #require(key(config()))
+        #expect(key(config()) == first)
+        #expect(key(config { $0.includeAudio = false }) != first)
+        #expect(key(config { $0.exportPresetName = .AVAssetExportPresetMediumQuality }) != first)
+        #expect(key(config(), width: 200) != first)
+        track.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1)))
+        let other = AVMutableComposition()
+        #expect(ResumablePreviewExports.key(source: source, composition: other,
+                                            renderSize: CGSize(width: 100, height: 100), config: config()) != first)
+    }
+
     @Test func aKeyIsHeldOnceAndSweepingSparesWhatIsInUseOrNotACheckpoint() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "resume-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -68,7 +88,10 @@ struct ResumableExportTests {
             enableAppLifecycleMonitor: false, enableExportRetry: false
         )
         config.overwrite = true
+        // The overlay's Core Animation render crashes the iOS Simulator's test host, resumable or not.
+        #if os(macOS)
         config.showTimestampOverlay = true
+        #endif
         config.enableResumableExport = true
         config.resumableExportDirectory = root.appending(path: "checkpoints")
 
@@ -76,6 +99,7 @@ struct ResumableExportTests {
 
         #expect(try await AVURLAsset(url: output).load(.duration).seconds > 1)
         let left = (try? FileManager.default.contentsOfDirectory(atPath: root.appending(path: "checkpoints").path)) ?? []
-        #expect(left.isEmpty)
+        // Only the zero-byte lock file stays.
+        #expect(left.allSatisfy { $0.hasSuffix(".lock") })
     }
 }

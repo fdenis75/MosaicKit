@@ -1466,7 +1466,8 @@ struct PreviewGenerationLogic {
             let root = config.resumableExportDirectory ?? ResumablePreviewExports.defaultDirectory
             if let checkpoint = ResumablePreviewExports.claim(key: key, in: root) {
                 defer { checkpoint.release() }
-                ResumablePreviewExports.sweep(in: root)
+                // Off the main actor: it walks every file of every checkpoint.
+                Task.detached(priority: .utility) { ResumablePreviewExports.sweep(in: root) }
                 do {
                     return try await export(checkpoint)
                 } catch let unusable as ResumablePreviewExports.Unusable {

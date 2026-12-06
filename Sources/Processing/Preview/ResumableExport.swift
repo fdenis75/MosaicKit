@@ -2,7 +2,6 @@ import AVFoundation
 import CryptoKit
 import Foundation
 import OSLog
-import Synchronization
 
 private let logger = Logger(subsystem: "com.mosaicKit", category: "ResumableExport")
 
@@ -21,9 +20,22 @@ public enum ResumablePreviewExports {
     static let maximumAge: TimeInterval = 7 * 24 * 3600
     static let maximumBytes = 2 * 1_073_741_824
 
-    private static let claimed = Mutex<Set<String>>([])
+    /// Bump when a change to composition or export setup makes older checkpoints unusable.
+    private static let formatVersion = "1"
 
-    /// Deletes every checkpoint that no export in this process is using.
+    /// An exclusive file lock on one key. A file lock, not an in-memory set: unsandboxed
+    /// processes (a CLI and an app) share the default directory.
+    private static func lock(_ key: String, in root: URL) -> Int32? {
+        let descriptor = open(root.appending(path: "\(key).lock").path, O_CREAT | O_RDWR, 0o600)
+        guard descriptor >= 0 else { return nil }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            close(descriptor)
+            return nil
+        }
+        return descriptor
+    }
+
+    /// Deletes every checkpoint that no export is using.
     public static func removeAll(in directory: URL? = nil) {
         sweep(in: directory ?? defaultDirectory, maximumAge: 0, maximumBytes: 0)
     }
@@ -34,7 +46,6 @@ public enum ResumablePreviewExports {
         guard let folders = try? files.contentsOfDirectory(
             at: root, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey]
         ) else { return }
-        let inUse = claimed.withLock { $0 }
         var kept = 0
         let newestFirst = folders.compactMap { folder -> (URL, Date)? in
             let values = try? folder.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
@@ -42,7 +53,10 @@ public enum ResumablePreviewExports {
             guard values?.isDirectory == true, isKey(folder.lastPathComponent) else { return nil }
             return (folder, values?.contentModificationDate ?? .distantPast)
         }.sorted { $0.1 > $1.1 }
-        for (folder, modified) in newestFirst where !inUse.contains(folder.lastPathComponent) {
+        for (folder, modified) in newestFirst {
+            // Held while deleting, so no export can start on the folder meanwhile.
+            guard let descriptor = lock(folder.lastPathComponent, in: root) else { continue }
+            defer { close(descriptor) }
             let size = byteSize(of: folder)
             if Date().timeIntervalSince(modified) >= maximumAge || kept + size > maximumBytes {
                 try? files.removeItem(at: folder)
@@ -84,7 +98,7 @@ public enum ResumablePreviewExports {
               let modified = attributes[.modificationDate] as? Date else { return nil }
         var parts = [
             source.standardizedFileURL.path, "\(size)", "\(modified.timeIntervalSince1970)",
-            config.effectiveExportPreset, config.format.rawValue, "\(config.includeAudio)",
+            formatVersion, config.effectiveExportPreset, config.format.rawValue, "\(config.includeAudio)",
             "\(config.showTimestampOverlay)", "\(renderSize?.width ?? 0)x\(renderSize?.height ?? 0)",
             ProcessInfo.processInfo.operatingSystemVersionString,
         ]
@@ -103,6 +117,7 @@ public enum ResumablePreviewExports {
     /// One checkpoint folder, held by a single export at a time.
     struct Checkpoint: Sendable {
         let folder: URL
+        fileprivate let descriptor: Int32
         /// Where AVFoundation keeps its partial segments.
         var segments: URL { folder.appending(path: "segments", directoryHint: .isDirectory) }
         /// The export's output. Its path must not change between attempts.
@@ -119,15 +134,15 @@ public enum ResumablePreviewExports {
 
         func discard() { try? FileManager.default.removeItem(at: folder) }
 
-        func release() {
-            _ = ResumablePreviewExports.claimed.withLock { $0.remove(folder.lastPathComponent) }
-        }
+        /// Gives the key up. Call exactly once.
+        func release() { close(descriptor) }
     }
 
-    /// `nil` when another export already holds this key.
+    /// `nil` when another export, in this process or another, already holds this key.
     static func claim(key: String, in root: URL) -> Checkpoint? {
-        guard claimed.withLock({ $0.insert(key).inserted }) else { return nil }
-        return Checkpoint(folder: root.appending(path: key, directoryHint: .isDirectory))
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        guard let descriptor = lock(key, in: root) else { return nil }
+        return Checkpoint(folder: root.appending(path: key, directoryHint: .isDirectory), descriptor: descriptor)
     }
 
     /// Thrown inside the exporter: discard the checkpoint and export the ordinary way.
