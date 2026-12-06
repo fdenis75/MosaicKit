@@ -65,6 +65,14 @@ extension MosaicConfiguration {
             guard MosaicKitWebPSupport.encoder != nil else { throw MosaicKitWebPError.encoderNotRegistered }
         }
         try validateFixedGrid()
+        if let minimum = scenes.minimumShotDuration {
+            guard minimum.isFinite, (0.1...10).contains(minimum) else {
+                throw MosaicError.invalidConfiguration("scenes.minimumShotDuration must be finite and between 0.1 and 10 seconds")
+            }
+        }
+        guard !(scenes.mode == .on && gifMode != .disabled) else {
+            throw MosaicError.invalidConfiguration("scenes can't be combined with an animated export (gifMode); turn one off")
+        }
     }
 
     /// Rejects a remote source (I-30) whose outputs would land next to it: without
@@ -192,6 +200,11 @@ extension PreviewConfiguration {
         }
         guard compressionQuality.isFinite, (0...1).contains(compressionQuality) else {
             throw PreviewError.invalidConfiguration("Compression quality must be finite and between zero and one")
+        }
+        if let minimum = scenes.minimumShotDuration {
+            guard minimum.isFinite, (0.1...10).contains(minimum) else {
+                throw PreviewError.invalidConfiguration("scenes.minimumShotDuration must be finite and between 0.1 and 10 seconds")
+            }
         }
         if exportMode == .ffmpeg {
             #if !os(macOS)
