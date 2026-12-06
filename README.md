@@ -21,6 +21,11 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.11
+
+Opt-in resumable preview export on macOS and iOS 27 (`PreviewConfiguration.enableResumableExport`). No API breaks:
+see [MIGRATING-TO-2.0.11.md](MIGRATING-TO-2.0.11.md).
+
 ## New in 2.0.10
 
 Upgrading? Read [MIGRATING-TO-2.0.10.md](MIGRATING-TO-2.0.10.md): clean your build folder once. No MosaicKit API
@@ -494,7 +499,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.10")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.11")
 ]
 ```
 
