@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -126,6 +127,21 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// ``configurationHash``, like `useAccurateTimestamps`: switching it doesn't move outputs.
     public var reduceSourceReads: Bool = false
 
+    /// Scene-aware sampling: where the cells come from. Off by default; off changes no output.
+    /// When on, the layout token (and so ``configurationHash`` and the `{layout}`/`{hash}` tokens)
+    /// carries `+sc`, so a scene mosaic never overwrites a plain one. `writeSidecar` is not part
+    /// of any name. Can't be combined with an animated export.
+    public var scenes: SceneOptions = .off
+
+    /// How a scene mosaic shows shot changes. Only read when ``scenes`` is on. Not part of names.
+    public var sceneMarking: SceneMarking = .default
+
+    /// ``sceneMarking`` as drawn: the `.uneven` layout has no uniform cell edges to divide, so it
+    /// drops the divider.
+    var effectiveSceneMarking: SceneMarking {
+        layout.layoutType == .uneven ? sceneMarking.subtracting(.divider) : sceneMarking
+    }
+
     /// Optional token-based template controlling the output directory layout.
     ///
     /// When `nil` (default), the legacy `{root}/{configHash}/` layout is used.
@@ -140,7 +156,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// When `nil` (default), the legacy filename layout is used. When set, the
     /// template is resolved against the following tokens: `{name}`, `{ext}`,
     /// `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`,
-    /// `{service}`, `{creator}`, `{date}`. The template must end
+    /// `{scenes}` (`scenes` or `noscenes`), `{service}`, `{creator}`, `{date}`. The template must end
     /// with `{ext}` or a literal extension; if no extension is present,
     /// `.{ext}` is appended automatically.
     public var filenameTemplate: String? = nil
@@ -162,6 +178,8 @@ public struct MosaicConfiguration: Codable, Sendable {
         static let overwrite = false
         static let createOutputSubdirectory = true
         static let reduceSourceReads = false
+        static let scenes = SceneOptions.off
+        static let sceneMarking = SceneMarking.default
     }
 
     /// The screen ``LayoutType/auto`` fills, resolved once per generation so the layout and the
@@ -189,7 +207,7 @@ public struct MosaicConfiguration: Codable, Sendable {
              compressionQuality, outputdirectory, fullPathInName, useMovieColorsForBg,
              backgroundColor, overlay, gifMode, gifSize, animatedFormat, gifFps,
              overwrite, createOutputSubdirectory, outputDirectoryTemplate, filenameTemplate,
-             reduceSourceReads
+             reduceSourceReads, scenes, sceneMarking
     }
 
     public init(from decoder: Decoder) throws {
@@ -219,6 +237,9 @@ public struct MosaicConfiguration: Codable, Sendable {
         filenameTemplate = try container.decodeIfPresent(String.self, forKey: .filenameTemplate)
         reduceSourceReads = try container.decodeIfPresent(Bool.self, forKey: .reduceSourceReads)
             ?? MissingKeyDefault.reduceSourceReads
+        scenes = try container.decodeIfPresent(SceneOptions.self, forKey: .scenes) ?? MissingKeyDefault.scenes
+        sceneMarking = try container.decodeIfPresent(SceneMarking.self, forKey: .sceneMarking)
+            ?? MissingKeyDefault.sceneMarking
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -244,6 +265,8 @@ public struct MosaicConfiguration: Codable, Sendable {
         try container.encodeIfPresent(outputDirectoryTemplate, forKey: .outputDirectoryTemplate)
         try container.encodeIfPresent(filenameTemplate, forKey: .filenameTemplate)
         try container.encode(reduceSourceReads, forKey: .reduceSourceReads)
+        try container.encode(scenes, forKey: .scenes)
+        try container.encode(sceneMarking, forKey: .sceneMarking)
     }
 
     // MARK: - Initialization
@@ -390,7 +413,9 @@ public struct MosaicConfiguration: Codable, Sendable {
     ///
     /// A `.auto` token carries the screen's pixel size, and its scale when that isn't 1 (the
     /// frame size depends on it): `auto-1920x1080`, `auto-5120x2880@2x` (I-50).
-    internal var layoutToken: String {
+    internal var layoutToken: String { baseLayoutToken + scenes.nameToken }
+
+    private var baseLayoutToken: String {
         if layout.layoutType == .auto {
             let screen = autoScreen
             let size = "\(layout.layoutType.rawValue)-\(screen.pixelWidth)x\(screen.pixelHeight)"
@@ -629,6 +654,7 @@ public struct MosaicConfiguration: Codable, Sendable {
             "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
             "layout": layoutToken,
             "hash": configurationHash,
+            "scenes": scenes.mode == .on ? "scenes" : "noscenes",
             "date": today
         ]
 
@@ -786,5 +812,18 @@ extension MosaicConfiguration {
         copy.useMovieColorsForBg = false
         copy.overlay.colorDNA.show = false
         return copy
+    }
+}
+
+
+extension SceneOptions {
+    /// The part scene options add to a mosaic's layout token: empty when off, `+sc` for the
+    /// defaults, `+sc-<4 hex>` (a stable SHA-256 of the options that change the output) when the
+    /// minimum shot is set. `writeSidecar` and the detector never appear.
+    var nameToken: String {
+        guard mode == .on else { return "" }
+        guard let minimumShotDuration else { return "+sc" }
+        let digest = SHA256.hash(data: Data("minimumShotDuration=\(minimumShotDuration)".utf8))
+        return "+sc-" + digest.prefix(2).map { String(format: "%02x", $0) }.joined()
     }
 }

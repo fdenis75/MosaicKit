@@ -13,6 +13,7 @@
 public enum PreviewGenerationStatus: String, Codable, Sendable {
     case queued
     case analyzing
+    case detectingScenes
     case extracting
     case composing
     case encoding
@@ -28,6 +29,8 @@ public enum PreviewGenerationStatus: String, Codable, Sendable {
             return "Queued"
         case .analyzing:
             return "Analyzing video..."
+        case .detectingScenes:
+            return "Detecting scenes..."
         case .extracting:
             return "Extracting segments..."
         case .composing:
@@ -48,7 +51,7 @@ public enum PreviewGenerationStatus: String, Codable, Sendable {
     /// Whether generation is still in progress
     public var isActive: Bool {
         switch self {
-        case .queued, .analyzing, .extracting, .composing, .encoding, .saving:
+        case .queued, .analyzing, .detectingScenes, .extracting, .composing, .encoding, .saving:
             return true
         case .completed, .failed, .cancelled:
             return false
@@ -197,5 +200,22 @@ public struct PreviewCompositionResult: Sendable {
     /// Create a failed result
     public static func failure(video: VideoInput, error: Error) -> PreviewCompositionResult {
         PreviewCompositionResult(video: video, playerItem: nil, error: error)
+    }
+}
+
+/// What `PreviewVideoGenerator.generateReportingScenes` returns: the file, and what scene analysis did.
+public struct PreviewOutcome: Sendable {
+    /// The preview file.
+    public let url: URL
+    /// `nil` when scenes were off, the source was too short to analyse, or the preview was skipped
+    /// because its output already existed.
+    public let scenes: SceneReport?
+    /// Where each shot sits in the output; empty unless `scenes?.outcome == .applied`.
+    public let markers: [PreviewSceneMarker]
+
+    public init(url: URL, scenes: SceneReport? = nil, markers: [PreviewSceneMarker] = []) {
+        self.url = url
+        self.scenes = scenes
+        self.markers = markers
     }
 }

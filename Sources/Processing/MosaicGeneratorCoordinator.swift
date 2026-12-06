@@ -88,7 +88,10 @@ public struct MosaicGenerationProgress: Sendable {
 public enum MosaicGenerationStatus: Sendable {
     /// Generation is queued
     case queued
-    
+
+    /// Scene analysis is running (only when scene-aware sampling is on)
+    case detectingScenes
+
     /// Generation is in progress
     case inProgress
     

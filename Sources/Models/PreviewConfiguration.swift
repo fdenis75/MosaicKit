@@ -159,11 +159,16 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     ///
     /// When `nil` (default), the legacy filename layout is used. When set, the
     /// template is resolved against the following tokens: `{name}`, `{ext}`,
-    /// `{duration}`, `{density}`, `{format}`, `{audio}`, `{date}`, `{time}` (`HH-mm-ss`,
+    /// `{duration}`, `{density}`, `{format}`, `{audio}`, `{scenes}` (`scenes` or `noscenes`), `{date}`, `{time}` (`HH-mm-ss`,
     /// opt-in run timestamp; the default name has none). The template
     /// must end with `{ext}` or a literal extension; if no extension is
     /// present, `.{ext}` is appended automatically.
     public var filenameTemplate: String? = nil
+
+    /// Scene-aware sampling: where the extracts come from. Off by default; off changes no output.
+    /// The default file name is the same either way; `{scenes}` in `filenameTemplate` resolves to
+    /// `scenes` or `noscenes`.
+    public var scenes: SceneOptions = .off
 
     /// Backing store for `exportMaxResolution`.
     ///
@@ -222,6 +227,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         case enableAppLifecycleMonitor, enableExportRetry
         case showTimestampOverlay
         case enableResumableExport, resumableExportDirectory
+        case scenes
     }
 
     // MARK: - Initialization
@@ -394,6 +400,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         showTimestampOverlay = try container.decodeIfPresent(Bool.self, forKey: .showTimestampOverlay) ?? false
         enableResumableExport = try container.decodeIfPresent(Bool.self, forKey: .enableResumableExport) ?? false
         resumableExportDirectory = try container.decodeIfPresent(URL.self, forKey: .resumableExportDirectory)
+        scenes = try container.decodeIfPresent(SceneOptions.self, forKey: .scenes) ?? .off
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -422,6 +429,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         try container.encode(showTimestampOverlay, forKey: .showTimestampOverlay)
         try container.encode(enableResumableExport, forKey: .enableResumableExport)
         try container.encodeIfPresent(resumableExportDirectory, forKey: .resumableExportDirectory)
+        try container.encode(scenes, forKey: .scenes)
     }
 
     // MARK: - Extract Calculation
@@ -638,6 +646,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
             "format": format.rawValue,
             "exportMode": exportMode.displayString,
             "audio": includeAudio ? "audio" : "noaudio",
+            "scenes": scenes.mode == .on ? "scenes" : "noscenes",
             "date": today,
             "time": Self.timeString(referenceDate)
         ]

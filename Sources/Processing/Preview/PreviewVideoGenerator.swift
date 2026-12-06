@@ -11,6 +11,9 @@ import AppKit
 import UIKit
 #endif
 
+/// Builds the scene provider of one run. It receives a sink for the detection fraction (0...1).
+typealias PreviewSceneProviderFactory = @Sendable (@escaping @Sendable (Double) -> Void) -> any SceneAnalysisProviding
+
 /// Thread-safe cancellation token
 final class CancellationToken: Sendable {
     private let _cancelled = Mutex<Bool>(false)
@@ -76,7 +79,21 @@ public actor PreviewVideoGenerator {
 
     // MARK: - Initialization
 
-    public init() {}
+    private let sceneProviderFactory: PreviewSceneProviderFactory
+
+    public init() {
+        sceneProviderFactory = { PreviewScenePlan.defaultProvider(progress: $0) }
+    }
+
+    /// Scene analyses are kept in `sceneCache`; use this to choose where (for example, an app's own folder).
+    public init(sceneCache: any SceneAnalysisCache) {
+        sceneProviderFactory = { SceneAnalyzer(cache: sceneCache, progress: $0) }
+    }
+
+    /// Builds the provider of each run; it receives a sink for the detection fraction (0...1).
+    init(sceneProviderFactory: @escaping PreviewSceneProviderFactory) {
+        self.sceneProviderFactory = sceneProviderFactory
+    }
 
     // MARK: - Public Methods
 
@@ -90,6 +107,15 @@ public actor PreviewVideoGenerator {
         config: PreviewConfiguration,
         progressHandler: (@Sendable (PreviewGenerationProgress) -> Void)? = nil
     ) async throws -> URL {
+        try await generateReportingScenes(for: video, config: config, progressHandler: progressHandler).url
+    }
+
+    /// Same as `generate`, and also reports what scene analysis did and where each shot sits in the output.
+    public func generateReportingScenes(
+        for video: VideoInput,
+        config: PreviewConfiguration,
+        progressHandler: (@Sendable (PreviewGenerationProgress) -> Void)? = nil
+    ) async throws -> PreviewOutcome {
         let config = config.withRunDate()  // the existence check and the save must agree on the name
         let registeredHandler = progressHandlers.removeValue(forKey: video.id)
         let delivery = PreviewProgressDelivery(handler: progressHandler ?? registeredHandler)
@@ -109,7 +135,7 @@ public actor PreviewVideoGenerator {
             if SecurityScopedAccess.withAccess(to: outputDir, { FileManager.default.fileExists(atPath: existingURL.path) }) {
                 logger.info("Preview already exists, skipping generation: \(existingURL.path)")
                 handler?(PreviewGenerationProgress(video: video, progress: 1, status: .completed, outputURL: existingURL))
-                return existingURL
+                return PreviewOutcome(url: existingURL)
             }
         }
 
@@ -122,8 +148,9 @@ public actor PreviewVideoGenerator {
             cancellationTokens.removeValue(forKey: attemptID)
         }
 
-        // Report analyzing status
-        handler?(PreviewGenerationProgress(video: video, progress: 0, status: .analyzing))
+        // Report analyzing status (scenes on: detection is the first thing that happens)
+        handler?(PreviewGenerationProgress(
+            video: video, progress: 0, status: config.scenes.mode == .on ? .detectingScenes : .analyzing))
 
         // Bridge structured Task cancellation into the token: cancelling the
         // surrounding task (coordinator wrapper or batch group child) flips the
@@ -133,9 +160,10 @@ public actor PreviewVideoGenerator {
             do {
                 if token.isCancelled { throw PreviewError.cancelled }
 
-                let outputURL = try await PreviewGenerationLogic.generate(
+                let outcome = try await PreviewGenerationLogic.generate(
                     for: video,
                     config: config,
+                    sceneProviderFactory: sceneProviderFactory,
                     progressHandler: { progress, status, url, message in
                         guard status != .completed else { return }
                         handler?(PreviewGenerationProgress(video: video, progress: progress, status: status, outputURL: url, message: message))
@@ -146,10 +174,10 @@ public actor PreviewVideoGenerator {
                 )
 
                 // Report completion
-                handler?(PreviewGenerationProgress(video: video, progress: 1, status: .completed, outputURL: outputURL))
-                logger.info("Preview generation completed: \(outputURL.lastPathComponent)")
+                handler?(PreviewGenerationProgress(video: video, progress: 1, status: .completed, outputURL: outcome.url))
+                logger.info("Preview generation completed: \(outcome.url.lastPathComponent)")
 
-                return outputURL
+                return outcome
             } catch {
                 if token.isCancelled {
                     throw PreviewError.cancelled
@@ -257,25 +285,30 @@ struct PreviewGenerationLogic {
         let compositionStart: CMTime
         let displayDuration: CMTime
         let text: String
+        /// "shot i/N", shown beside the timestamp pill; scene-aware previews only.
+        var shotText: String? = nil
     }
     
     static func generate(
         for video: VideoInput,
         config: PreviewConfiguration,
+        sceneProviderFactory: PreviewSceneProviderFactory? = nil,
         progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
         cancellationCheck: @escaping @Sendable () -> Bool
-    ) async throws -> URL {
+    ) async throws -> PreviewOutcome {
         try await RemoteReadMeter.measure(url: video.url, operation: "preview") {
-            try await generateUnmetered(for: video, config: config, progressHandler: progressHandler, cancellationCheck: cancellationCheck)
+            try await generateUnmetered(for: video, config: config, sceneProviderFactory: sceneProviderFactory,
+                                        progressHandler: progressHandler, cancellationCheck: cancellationCheck)
         }
     }
 
     private static func generateUnmetered(
         for video: VideoInput,
         config: PreviewConfiguration,
+        sceneProviderFactory: PreviewSceneProviderFactory?,
         progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
         cancellationCheck: @escaping @Sendable () -> Bool
-    ) async throws -> URL {
+    ) async throws -> PreviewOutcome {
         logger.info("Starting preview generation logic for \(video.title)")
 
         // On macOS, the system throttles or briefly suspends background processes,
@@ -297,7 +330,8 @@ struct PreviewGenerationLogic {
 
         if cancellationCheck() { throw PreviewError.cancelled }
 
-        progressHandler(0.0, .analyzing, nil, nil)
+        // With scenes on, `.detectingScenes` has already been the first status reported.
+        if config.scenes.mode != .on { progressHandler(0.0, .analyzing, nil, nil) }
         
         // Extracts of a source only ffmpeg decodes live in this folder until the export is done.
         let extractFolder = FileManager.default.temporaryDirectory
@@ -305,6 +339,7 @@ struct PreviewGenerationLogic {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: extractFolder) }
         let source = try await previewSource(for: video, config: config, extractFolder: extractFolder,
+                                             sceneProviderFactory: sceneProviderFactory,
                                              progressHandler: progressHandler, cancellationCheck: cancellationCheck)
         // The export reads the source's files after `source` is last used: keep them until it ends.
         let reading = KeptAlive(object: source.asset)
@@ -313,6 +348,9 @@ struct PreviewGenerationLogic {
         let timestamps = source.timestamps
         let extractDuration = source.extractDuration
         let playbackSpeed = source.playbackSpeed
+        let sceneReport = source.sceneReport
+        let sceneMarkers = source.markers
+        let sceneFingerprint = source.sceneFingerprint
 
         if cancellationCheck() { throw PreviewError.cancelled }
 
@@ -353,6 +391,8 @@ struct PreviewGenerationLogic {
             customTargetSize: customTargetSize,
             includeOverlayCues: config.showTimestampOverlay,
             labelStarts: source.labelStarts,
+            shotLabels: source.shotLabels,
+            audioRamps: source.shotLabels != nil,
             video: video,
             progressHandler: progressHandler,
             cancellationCheck: cancellationCheck
@@ -397,7 +437,13 @@ struct PreviewGenerationLogic {
             )
         }
 
-        return returnURL
+        if let sceneReport {
+            SceneSidecarStore.record(
+                options: config.scenes, forOutput: returnURL,
+                sidecar: SceneSidecar(fingerprint: sceneFingerprint, detector: sceneReport.detector,
+                                      report: sceneReport, markers: sceneMarkers))
+        }
+        return PreviewOutcome(url: returnURL, scenes: sceneReport, markers: sceneMarkers)
     }
     
     /// Generate a preview composition without exporting (for video player playback)
@@ -415,8 +461,10 @@ struct PreviewGenerationLogic {
         progressHandler(0.0, .analyzing, nil, nil)
         
         // The player item outlives this call, so extracts go to the (evicted) cache folder.
+        // Scene-aware extracts are an export feature: playback keeps the legacy extracts.
         let source = try await previewSource(for: video, config: config,
                                              extractFolder: FFmpegFallback.currentSettings?.cacheDirectory,
+                                             sceneProviderFactory: nil,
                                              progressHandler: progressHandler, cancellationCheck: cancellationCheck)
         let asset = source.asset
         let timestamps = source.timestamps
@@ -483,6 +531,14 @@ struct PreviewGenerationLogic {
         let playbackSpeed: Double
         /// The times the timestamp pills show, when `timestamps` aren't times of the source.
         var labelStarts: [CMTime]? = nil
+        /// What scene analysis did; `nil` when it did not run.
+        var sceneReport: SceneReport? = nil
+        /// Set when scene extracts are used; empty otherwise.
+        var markers: [PreviewSceneMarker] = []
+        /// Fingerprint of the analysed video, for the scene sidecar.
+        var sceneFingerprint: String = ""
+        /// One "shot i/N" pill text per extract, only when scene extracts are used.
+        var shotLabels: [String]? = nil
     }
 
     /// Opens `video` and picks its extracts. For a source only ffmpeg decodes, the extracts are
@@ -491,9 +547,11 @@ struct PreviewGenerationLogic {
         for video: VideoInput,
         config: PreviewConfiguration,
         extractFolder: URL?,
+        sceneProviderFactory: PreviewSceneProviderFactory?,
         progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
         cancellationCheck: @escaping @Sendable () -> Bool
     ) async throws -> PreviewSource {
+        let scenesOn = config.scenes.mode == .on && sceneProviderFactory != nil
         let options = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
         // `cancel(for:)` only flips a token: poll it so a remux or copy in progress stops too.
         let prepared = try await polling(cancellationCheck) {
@@ -506,18 +564,49 @@ struct PreviewGenerationLogic {
             if cancellationCheck() { throw PreviewError.cancelled }
             let videoDuration = CMTimeGetSeconds(try await asset.load(.duration))
             let (extractDuration, playbackSpeed) = config.calculateExtractParameters(forVideoDuration: videoDuration)
+            let extractCount = config.extractCount(forVideoDuration: videoDuration)
+
+            var resolution: PreviewSceneResolution?
+            if scenesOn, let sceneProviderFactory {
+                resolution = try await resolveScenes(
+                    asset: asset, options: config.scenes, duration: videoDuration, count: extractCount,
+                    slotDuration: extractDuration, factory: sceneProviderFactory,
+                    progressHandler: progressHandler, cancellationCheck: cancellationCheck)
+            }
             progressHandler(0.05, .analyzing, nil, "Calculating timestamps...")
+
+            if let resolution, resolution.report.outcome == .applied, !resolution.extracts.isEmpty {
+                let extracts = resolution.extracts
+                let timestamps = extracts.map {
+                    (start: CMTime(seconds: $0.start, preferredTimescale: 600),
+                     duration: CMTime(seconds: $0.duration, preferredTimescale: 600))
+                }
+                let total = resolution.report.shotsTotal
+                return PreviewSource(
+                    asset: asset, timestamps: timestamps, extractDuration: extractDuration,
+                    playbackSpeed: playbackSpeed, sceneReport: resolution.report,
+                    markers: PreviewScenePlan.markers(extracts: extracts, playbackSpeed: playbackSpeed),
+                    sceneFingerprint: resolution.fingerprint,
+                    shotLabels: extracts.map { PreviewScenePlan.shotPillText(shotIndex: $0.shotIndex, total: total) })
+            }
+
             let timestamps = try await calculateExtractTimestamps(
                 asset: asset, video: video,
-                extractCount: config.extractCount(forVideoDuration: videoDuration),
+                extractCount: extractCount,
                 extractDuration: extractDuration)
             return PreviewSource(asset: asset, timestamps: timestamps,
-                                 extractDuration: extractDuration, playbackSpeed: playbackSpeed)
+                                 extractDuration: extractDuration, playbackSpeed: playbackSpeed,
+                                 sceneReport: resolution?.report,
+                                 sceneFingerprint: resolution?.fingerprint ?? "")
 
         case .ffmpeg(let source):
             #if os(macOS)
             let videoDuration = source.info.duration
             try validateDuration(videoDuration, config: config)
+            // The detector reads the source file itself; a source only ffmpeg decodes has no such file.
+            if scenesOn, videoDuration >= SceneAnalyzer.minimumDetectableDuration {
+                throw PreviewError.sceneDetectionFailed(.unsupportedSource)
+            }
             let (extractDuration, playbackSpeed) = config.calculateExtractParameters(forVideoDuration: videoDuration)
             progressHandler(0.05, .analyzing, nil, "Calculating timestamps...")
             let timestamps = extractTimestamps(
@@ -538,6 +627,49 @@ struct PreviewGenerationLogic {
             #else
             throw PreviewError.invalidConfiguration("The ffmpeg fallback is only available on macOS")
             #endif
+        }
+    }
+
+    /// Asks the scene provider for the shots of `asset`'s file, reporting the detection fraction.
+    /// Cancellation throws `PreviewError.cancelled`; any other failure is a typed error, never a silent fallback.
+    private static func resolveScenes(
+        asset: AVAsset,
+        options: SceneOptions,
+        duration: Double,
+        count: Int,
+        slotDuration: Double,
+        factory: PreviewSceneProviderFactory,
+        progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
+        cancellationCheck: @escaping @Sendable () -> Bool
+    ) async throws -> PreviewSceneResolution? {
+        guard duration >= SceneAnalyzer.minimumDetectableDuration else { return nil }
+        progressHandler(0, .detectingScenes, nil, "Detecting scenes...")
+        guard let url = (asset as? AVURLAsset)?.url, url.isFileURL else {
+            throw PreviewError.sceneDetectionFailed(.unsupportedSource)
+        }
+        var fps = 0.0
+        var pixelSize = CGSize.zero
+        if let track = try await asset.loadTracks(withMediaType: .video).first {
+            fps = Double(try await track.load(.nominalFrameRate))
+            pixelSize = try await track.load(.naturalSize)
+        }
+        let source = SceneSource(url: url, duration: duration, fps: fps, pixelSize: pixelSize)
+        let provider = factory { fraction in
+            progressHandler(PreviewScenePlan.detectionProgress(fraction), .detectingScenes, nil, "Detecting scenes...")
+        }
+        do {
+            // Boxed in an array: `polling` treats a nil result as "not finished".
+            let resolved = try await polling(cancellationCheck) {
+                try await PreviewScenePlan.resolve(
+                    provider: provider, source: source, options: options, count: count, slotDuration: slotDuration)
+                    .map { [$0] } ?? []
+            }
+            return resolved.first
+        } catch {
+            switch SceneErrorMapping.preview(error) {
+            case .cancelled: throw PreviewError.cancelled
+            case .failed(let failure): throw failure
+            }
         }
     }
 
@@ -703,6 +835,8 @@ struct PreviewGenerationLogic {
         customTargetSize: CGSize? = nil,
         includeOverlayCues: Bool = false,
         labelStarts: [CMTime]? = nil,
+        shotLabels: [String]? = nil,
+        audioRamps: Bool = false,
         video: VideoInput,
         progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
         cancellationCheck: @escaping @Sendable () -> Bool
@@ -755,6 +889,7 @@ struct PreviewGenerationLogic {
         var insertTime = CMTime.zero
         let progressStep = 0.05 / Double(timestamps.count)
         var overlayCues: [PreviewOverlayCue] = []
+        var outputRanges: [CMTimeRange] = []
         
         for (index, timestamp) in timestamps.enumerated() {
             if cancellationCheck() {
@@ -797,6 +932,7 @@ struct PreviewGenerationLogic {
                     insertTime = CMTimeAdd(insertTime, timestamp.duration)
                 }
 
+                outputRanges.append(CMTimeRange(start: compositionStart, duration: segmentOutputDuration))
                 overlayCues.append(
                     PreviewOverlayCue(
                         compositionStart: compositionStart,
@@ -804,7 +940,8 @@ struct PreviewGenerationLogic {
                             seconds: min(1.0, CMTimeGetSeconds(segmentOutputDuration)),
                             preferredTimescale: 600
                         ),
-                        text: formatExtractTimestamp(seconds: CMTimeGetSeconds(labelStarts?[index] ?? timestamp.start))
+                        text: formatExtractTimestamp(seconds: CMTimeGetSeconds(labelStarts?[index] ?? timestamp.start)),
+                        shotText: shotLabels?[index]
                     )
                 )
                 
@@ -842,13 +979,9 @@ struct PreviewGenerationLogic {
         // minor artifacts above ~1.5×, which is acceptable for preview generation.
         // .varispeed is playback-only and causes AudioQueue rate-change conflicts during export.
         var audioMix: AVMutableAudioMix?
-        if let compAudioTrack = compositionAudioTrack, playbackSpeed != 1.0 {
-            let params = AVMutableAudioMixInputParameters(track: compAudioTrack)
-            params.trackID = compAudioTrack.trackID
-            params.audioTimePitchAlgorithm = .timeDomain
-            let mix = AVMutableAudioMix()
-            mix.inputParameters = [params]
-            audioMix = mix
+        if let compAudioTrack = compositionAudioTrack {
+            audioMix = makeAudioMix(track: compAudioTrack, playbackSpeed: playbackSpeed,
+                                    rampRanges: audioRamps ? outputRanges : nil)
         }
         
         let videoComp = try await buildVideoComposition(
@@ -861,6 +994,27 @@ struct PreviewGenerationLogic {
         )
         
         return (composition, audioMix, videoComp)
+    }
+
+    /// The audio mix of a preview: time-domain pitch correction when sped up, and, for scene-aware
+    /// previews (`rampRanges` is the output range of each extract), 30 ms fades at every join so a cut
+    /// does not click. `nil` when neither applies, which keeps scenes-off exports as they were.
+    internal static func makeAudioMix(
+        track: AVMutableCompositionTrack,
+        playbackSpeed: Double,
+        rampRanges: [CMTimeRange]?
+    ) -> AVMutableAudioMix? {
+        let ramps = rampRanges.map { PreviewScenePlan.joinRamps(outputRanges: $0) } ?? []
+        guard playbackSpeed != 1.0 || !ramps.isEmpty else { return nil }
+        let params = AVMutableAudioMixInputParameters(track: track)
+        params.trackID = track.trackID
+        if playbackSpeed != 1.0 { params.audioTimePitchAlgorithm = .timeDomain }
+        for ramp in ramps {
+            params.setVolumeRamp(fromStartVolume: ramp.fadeIn ? 0 : 1, toEndVolume: ramp.fadeIn ? 1 : 0, timeRange: ramp.range)
+        }
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [params]
+        return mix
     }
 
     private static func buildVideoComposition(
@@ -1005,14 +1159,24 @@ struct PreviewGenerationLogic {
         parentLayer.addSublayer(overlayLayer)
 
         for cue in cues {
-            overlayLayer.addSublayer(
-                makeTimestampPillLayer(
-                    text: cue.text,
-                    renderSize: renderSize,
-                    startTime: CMTimeGetSeconds(cue.compositionStart),
-                    duration: CMTimeGetSeconds(cue.displayDuration)
-                )
+            let timestampPill = makeTimestampPillLayer(
+                text: cue.text,
+                renderSize: renderSize,
+                startTime: CMTimeGetSeconds(cue.compositionStart),
+                duration: CMTimeGetSeconds(cue.displayDuration)
             )
+            overlayLayer.addSublayer(timestampPill)
+            if let shotText = cue.shotText {
+                overlayLayer.addSublayer(
+                    makeTimestampPillLayer(
+                        text: shotText,
+                        renderSize: renderSize,
+                        startTime: CMTimeGetSeconds(cue.compositionStart),
+                        duration: CMTimeGetSeconds(cue.displayDuration),
+                        originX: timestampPill.frame.maxX + 8
+                    )
+                )
+            }
         }
 
         let tool: AVVideoCompositionCoreAnimationTool
@@ -1034,7 +1198,8 @@ struct PreviewGenerationLogic {
         text: String,
         renderSize: CGSize,
         startTime: TimeInterval,
-        duration: TimeInterval
+        duration: TimeInterval,
+        originX: CGFloat? = nil
     ) -> CALayer {
         let fontSize = max(18, min(renderSize.width * 0.028, 32))
         let horizontalPadding = fontSize * 0.65
@@ -1059,7 +1224,7 @@ struct PreviewGenerationLogic {
 
         let pillLayer = CALayer()
         pillLayer.frame = CGRect(
-            x: margin,
+            x: originX ?? margin,
             y: margin,
             width: pillWidth,
             height: pillHeight

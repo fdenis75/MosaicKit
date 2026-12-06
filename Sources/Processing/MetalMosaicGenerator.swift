@@ -68,18 +68,55 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     private var totalGenerationTime: CFAbsoluteTime = 0
     private var generationCount: Int = 0
     private let thumbnailProcessor: ThumbnailProcessor
+    private var sceneProvider: (any SceneAnalysisProviding)?
     
     // MARK: - Initialization
     
     /// Initialize a new Metal-accelerated mosaic generator
     /// - Parameter layoutProcessor: The layout processor to use
     public init(layoutProcessor: LayoutProcessor = LayoutProcessor()) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneProvider: nil)
+    }
+
+    /// Scene analyses are kept in `sceneCache`; use this to choose where (for example, an app's own
+    /// folder). Mirrors ``PreviewVideoGenerator/init(sceneCache:)``. The default is
+    /// ``SceneAnalyzer/defaultCacheRoot``.
+    public init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneCache: any SceneAnalysisCache) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneCache: sceneCache, detectors: .shared)
+    }
+
+    /// Same, keeping the analyses in `sceneCacheRoot` (a ``DiskSceneCache`` there).
+    public init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneCacheRoot: URL) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneCache: DiskSceneCache(root: sceneCacheRoot), detectors: .shared)
+    }
+
+    /// Same, with the detectors chosen too (tests and tools).
+    init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneCache: any SceneAnalysisCache, detectors: SceneDetectorRegistry) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneProvider: SceneAnalyzer(cache: sceneCache, detectors: detectors))
+    }
+
+    init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneCacheRoot: URL, detectors: SceneDetectorRegistry) throws {
+        try self.init(layoutProcessor: layoutProcessor, sceneCache: DiskSceneCache(root: sceneCacheRoot), detectors: detectors)
+    }
+
+    /// Same, with the scene analysis supplied by `sceneProvider` (tests and tools). `nil` uses a
+    /// `SceneAnalyzer` with the default disk cache, created on first use.
+    init(layoutProcessor: LayoutProcessor = LayoutProcessor(), sceneProvider: (any SceneAnalysisProviding)?) throws {
         Self.staticSignposter.emitEvent("init")
         let intervalState = Self.staticSignposter.beginInterval("init")
         defer { Self.staticSignposter.endInterval("init", intervalState) }
         self.layoutProcessor = layoutProcessor
         self.thumbnailProcessor = ThumbnailProcessor(config: .default)
         self.metalProcessor = try MetalImageProcessor()
+        self.sceneProvider = sceneProvider
+    }
+
+    /// The injected provider, else one `SceneAnalyzer` per generator on the default disk cache.
+    private func resolvedSceneProvider() -> any SceneAnalysisProviding {
+        if let sceneProvider { return sceneProvider }
+        let analyzer = SceneAnalyzer(cache: DiskSceneCache(root: SceneAnalyzer.defaultCacheRoot))
+        sceneProvider = analyzer
+        return analyzer
     }
     
     // MARK: - MosaicGenerating
@@ -198,7 +235,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 for: video,
                 config: config,
                 forIphone: forIphone,
-                referenceDate: referenceDate
+                referenceDate: referenceDate,
+                sceneSidecar: Self.sceneSidecar(for: plan)
             )
 
             attemptProgressHandler?(MosaicGenerationProgress(
@@ -311,22 +349,33 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     // MARK: - Shared composition path (S-2)
 
     /// Inputs of one mosaic composition, resolved once per attempt.
-    private struct MosaicPlan {
+    struct MosaicPlan {
         let source: PreparedSource
         let layout: MosaicLayout
         /// The caller's configuration with the aspect ratio snapped to the computed layout.
         let config: MosaicConfiguration
+        /// How the cells are sampled: the legacy policy, or the scene plan's explicit times.
+        let sampling: ThumbnailProcessor.FrameSamplingPolicy
+        /// Shot shown by each cell; empty unless scenes were applied.
+        let cellShotIndex: [Int]
+        /// What scene analysis did; `nil` when scenes are off or analysis was skipped.
+        let sceneReport: SceneReport?
+        /// Fingerprint of the analysed video, for the scene sidecar.
+        var sceneFingerprint: String = ""
     }
 
     /// Validates the source, reports `.countingThumbnails` and `.computingLayout`, and computes
     /// the layout. Shared by `generate(for:config:forIphone:)` and
     /// `generateMosaicImage(for:config:forIphone:)`.
-    private func planMosaic(
+    func planMosaic(
         for video: VideoInput,
         config: MosaicConfiguration,
         forIphone: Bool,
         progressHandler: (@Sendable (MosaicGenerationProgress) -> Void)?
     ) async throws -> MosaicPlan {
+        if config.scenes.mode == .on {
+            progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .detectingScenes))
+        }
         let source = try await SourceRouter.prepare(video.url, reduceReads: config.reduceSourceReads)
         if case .asset(let asset) = source { try await Self.checkTransportStreamReadable(asset, url: video.url) }
         let duration = try await Self.duration(of: video, source: source)
@@ -341,7 +390,44 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
         var adjustedConfig = config
         adjustedConfig.updateAspectRatio(new: AspectRatio.findNearest(to: layout.mosaicSize))
-        return MosaicPlan(source: source, layout: layout, config: adjustedConfig)
+
+        var sampling = Self.samplingPolicy(for: config, forIphone: forIphone)
+        var resolution = MosaicScenePlan.Resolution.legacy
+        if config.scenes.mode == .on {
+            progressHandler?(MosaicGenerationProgress(video: video, progress: 0.00, status: .detectingScenes))
+            resolution = try await resolveScenes(
+                for: video, source: source, duration: duration, options: config.scenes,
+                cellCount: layout.positions.count)
+            if !resolution.times.isEmpty { sampling = .explicit(resolution.times) }
+        }
+        return MosaicPlan(source: source, layout: layout, config: adjustedConfig, sampling: sampling,
+                          cellShotIndex: resolution.shotIndexByCell, sceneReport: resolution.report,
+                          sceneFingerprint: resolution.fingerprint)
+    }
+
+    /// Scene analysis for one mosaic. Cancellation is rethrown as `CancellationError` (the coordinator
+    /// reports `.cancelled`); every other failure is typed. There is no silent fall back to legacy sampling.
+    private func resolveScenes(
+        for video: VideoInput,
+        source: PreparedSource,
+        duration: Double,
+        options: SceneOptions,
+        cellCount: Int
+    ) async throws -> MosaicScenePlan.Resolution {
+        // The detector opens the file itself, so only a plain file source can be analysed.
+        guard case .asset(let asset) = source else { throw MosaicError.sceneDetectionFailed(.unsupportedSource) }
+        let sceneSource = SceneSource(
+            url: asset.url, duration: duration, fps: video.frameRate ?? 0,
+            pixelSize: CGSize(width: video.width ?? 0, height: video.height ?? 0))
+        do {
+            return try await MosaicScenePlan.resolve(
+                provider: resolvedSceneProvider(), source: sceneSource, options: options, cellCount: cellCount)
+        } catch {
+            switch SceneErrorMapping.mosaic(error) {
+            case .cancelled: throw CancellationError()
+            case .failed(let mapped): throw mapped
+            }
+        }
     }
 
     /// Throws ``VideoError/unsupportedCodec(_:_:)`` for an MPEG transport stream AVFoundation
@@ -669,7 +755,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         if sampleCollector != nil {
             let times = thumbnailProcessor.calculateExtractionTimes(
                 duration: video.duration ?? 0, count: layout.positions.count,
-                policy: Self.samplingPolicy(for: config, forIphone: forIphone))
+                policy: plan.sampling)
             backgroundTiles = times.isEmpty
                 ? Set(layout.positions.indices)
                 : MosaicPalette.windowIndices(times: times.map(\.seconds), duration: video.duration)
@@ -694,7 +780,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 accurate: config.useAccurateTimestamps,
                 snapToKeyframes: config.reduceSourceReads,
                 labelConfig: overlayConfig.frameLabel,
-                sampling: Self.samplingPolicy(for: config, forIphone: forIphone),
+                sampling: plan.sampling,
                 crop: crop,
                 subsecondLabels: subsecondLabels,
                 collectColor: collectColor
@@ -703,7 +789,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             thumbnailProcessor.processedFramesStream(
                 from: source, layout: layout, duration: video.duration,
                 labelConfig: overlayConfig.frameLabel,
-                sampling: Self.samplingPolicy(for: config, forIphone: forIphone),
+                sampling: plan.sampling,
                 crop: crop,
                 subsecondLabels: subsecondLabels,
                 collectColor: collectColor
@@ -731,6 +817,21 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 ))
             }
         )
+
+        // Shot marks go on the finished cells and header, before the strip and watermark change the canvas.
+        if let report = plan.sceneReport, report.outcome == .applied, !plan.cellShotIndex.isEmpty {
+            let headerHeight = header?.height ?? 0
+            let cells = layout.positions.indices.map { i in
+                CGRect(x: CGFloat(layout.positions[i].x), y: CGFloat(layout.positions[i].y + headerHeight),
+                       width: layout.thumbnailSizes[i].width, height: layout.thumbnailSizes[i].height)
+            }
+            if let marked = SceneMarkOverlay.apply(
+                to: mosaic, cells: cells, shotIndexByCell: plan.cellShotIndex, marking: config.effectiveSceneMarking,
+                headerText: SceneMarkOverlay.headerText(shotsTotal: report.shotsTotal, shotsShown: report.shotsShown),
+                headerHeight: headerHeight) {
+                mosaic = marked
+            }
+        }
 
         if overlayConfig.colorDNA.show, let collector = colorCollector {
             let frameColors = await collector.orderedColors(count: layout.thumbCount)
@@ -885,7 +986,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         for video: VideoInput,
         config: MosaicConfiguration,
         forIphone: Bool = false,
-        referenceDate fallbackDate: Date = Date()
+        referenceDate fallbackDate: Date = Date(),
+        sceneSidecar: SceneSidecar? = nil
     ) async throws -> URL {
         let referenceDate = config.runDate ?? fallbackDate
         let state = signposter.beginInterval("Save Mosaic")
@@ -924,7 +1026,16 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                                   to: transaction.stagingURL, reportedURL: mosaicURL)
 
         try transaction.commit()
+        // After the output is in place, inside the folder's access grant; a failure is logged only.
+        SceneSidecarStore.record(options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
         return mosaicURL
+    }
+
+    /// What goes in the sidecar of a mosaic; `nil` when analysis did not run.
+    static func sceneSidecar(for plan: MosaicPlan) -> SceneSidecar? {
+        guard let report = plan.sceneReport else { return nil }
+        return SceneSidecar(fingerprint: plan.sceneFingerprint, detector: report.detector, report: report,
+                            cellShotIndexes: plan.cellShotIndex)
     }
     
     /// Track performance metrics

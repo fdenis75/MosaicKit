@@ -28,6 +28,8 @@ public enum MosaicError: LocalizedError {
     case metalNotSupported
     /// Core image processing operation failed.
     case processingFailed(String)
+    /// Scene analysis failed while scene-aware sampling was requested.
+    case sceneDetectionFailed(SceneDetectionError)
 
     public var errorDescription: String? {
         switch self {
@@ -55,6 +57,8 @@ public enum MosaicError: LocalizedError {
             return "Metal is not supported on this device"
         case .processingFailed(let message):
             return "Processing failed: \(message)"
+        case .sceneDetectionFailed(let error):
+            return "Scene detection failed: \(error.plainDescription)"
         }
     }
 }

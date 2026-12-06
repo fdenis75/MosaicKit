@@ -140,7 +140,7 @@ struct PreviewCoordinatorTests {
                 switch progress.status {
                case .queued:
                     print("  ⏳ Queued:    \(progress.video.title)")
-                case .analyzing, .extracting, .composing:
+                case .analyzing, .detectingScenes, .extracting, .composing:
                     return
                  //   print("  🔄 \(progress.status.displayLabel.padding(toLength: 22, withPad: " ", startingAt: 0)) \(progress.video.title)")
                 case .encoding, .saving:
