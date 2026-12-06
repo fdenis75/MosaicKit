@@ -21,6 +21,14 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.1.0
+
+Opt-in scene-aware mosaics and previews: `scenes` on `MosaicConfiguration` and `PreviewConfiguration` chooses where
+frames come from, with the cell and extract counts unchanged and scenes off identical to 2.0.11. New `.detectingScenes`
+status cases and `.sceneDetectionFailed` error cases break exhaustive switches: see
+[MIGRATING-TO-2.1.0.md](MIGRATING-TO-2.1.0.md). MosaicKit ships no detector; register one with
+`SceneDetectorRegistry.shared`.
+
 ## New in 2.0.11
 
 Opt-in resumable preview export on macOS and iOS 27 (`PreviewConfiguration.enableResumableExport`). No API breaks:
@@ -499,7 +507,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.11")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.1.0")
 ]
 ```
 
