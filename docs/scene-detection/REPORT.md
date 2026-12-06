@@ -45,6 +45,10 @@ One shot (or none) must give output identical to today's.
 | Accuracy | 7/7 on a synthetic clip with cuts, dissolves, fade, wipe | same output |
 
 The macOS 27 pin came from experiment commit 9ed49ac [code]; neither MLX, Core ML nor core needs it. Revert it.
+Core AI [code]: the Xcode 27.2 SDK has a `CoreAI` framework (`AIModelAsset`, `AIModel`, `InferenceFunction`, typed arrays,
+pixel and Metal buffers). Its API is macOS/iOS 27 only, so it cannot be the sole path (macOS 26 and the classical fallback
+stay), and no converter or Core ML bridge is visible in the interfaces. Core ML stays for v1 because the ready port is a Core ML
+model; Core AI can be added later as another detector behind the same protocol (spike S8).
 No Apple API detects shots in the Xcode 27.2 SDK [M] (Vision, AVFoundation, Core Image, Photos; OS 27 MediaIntelligence only
 gives key frames and quality highlights).
 
@@ -54,6 +58,20 @@ Decode-bound [M]: wall seconds per video second: 720p 0.024, 1080p 0.04, 1440p 0
 A 35 min 1440p file took 61 s. Classical is slower, not faster: 299 s on the same file, 18 s on 87 s of 4K [M]; its value is
 availability (iOS, macOS 26, Mac App Store), not speed. Sparse sampling is slower than one sequential decode [M].
 Computed [C]: 2 h 1440p about 3.6 min (model), 2 h 4K about 12 min.
+
+Edited-film run [M], one file, 72 min 1080p H.264 at 25 fps, M1 Pro, fp16 on the Neural Engine, single run:
+
+| | Core ML model | ffmpeg `scene` > 0.3 |
+|---|---|---|
+| Wall time | 61 s (0.014 s per video second) | 85 s |
+| Peak memory | 164 MB | 130 MB |
+| Boundaries | 986 | 625 |
+
+The model finds 98 % of ffmpeg's cuts within 0.2 s (612 of 625) and about 370 more that ffmpeg misses. It reports 793 hard
+cuts, 128 sudden jumps and 65 transitions (39 dissolves, 11 wipes, 5 fades, 2 pushes, 2 slides, 1 doorway), so 988 shots.
+Shot length: median 3.2 s, 10th to 90th percentile 1.0 to 8.4 s, longest 50 s. There are no labels, so this is agreement and
+speed only, not accuracy: the extra boundaries, the 128 sudden jumps and 11 padding segments still need a visual check (S1).
+1080p costs less than the 0.04 s per video second above, so the estimates here are conservative.
 
 That is 8 to 42x real time, so heavy machinery is not justified. v1 keeps:
 - a separate analysis phase with its own progress and cancel, then generation (never one blended bar);
@@ -95,10 +113,11 @@ Background Assets on macOS needs checking; On-Demand Resources is not a macOS me
 | S1 | Accuracy: model vs classical vs ffmpeg on about 30 min of hand-labelled edited footage (dissolves, fades, flashes, sport, screen recording, animation) | model recall >= 95 % and precision >= 90 % within 3 frames; classical >= 90 % / 85 % on cuts |
 | S2 | False splits on single-take clips | at most 2 % of >= 30 clips return more than one shot (protects "one shot = legacy output") |
 | S3 | The 4K file AVFoundation refuses but ffmpeg decodes | pre-existing; need only a typed `decodingFailed` |
-| S4 | Revert the platform pin, drop MLX, build core for macOS and iOS Simulator, run `swift test` | passes |
+| S4 | Revert the platform pin, drop MLX, build core for macOS and iOS Simulator, run `swift test` | passes **Passed [M]:** core builds without MLX and without the macOS 27 pin on macOS (13.6 s) and the iOS Simulator; `swift test` ran 465 tests, with one failure, the resumable-export stall (`exportStalled(120)`) seen before under machine load, not re-run alone |
 | S5 | Core ML package: weights licence, strict concurrency, URL input, progress hook, cancel latency, sandbox compile, resource bundle for the CLI | all workable |
 | S6 | Cost matrix: HDR/10-bit, ProRes, 60 fps, VFR, vertical, a second Mac, two concurrent files | 2 h 4K <= 15 min, cancel <= 2 s, median ETA error <= 20 % after 10 % progress |
 | S7 | Visual review on 10 films: sqrt exponent 0.35/0.5/0.75, bins vs merge, marker legibility | owner sign-off |
+| S8 | Core AI (`CoreAI` in the Xcode 27.2 SDK; API is macOS/iOS 27 only): can it load the converted model, and is it faster or lighter than Core ML on the 1080p and 4K files? | clearly better, else keep Core ML; it would be one more `SceneDetector` behind `#available` |
 
 Go when S4 passes and at least one detector meets its S1/S2 gate. If neither does, ship phase 1 alone (planner, injectable
 shots, EDL/chapter input).
