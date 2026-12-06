@@ -1,5 +1,8 @@
 # Scene detection for previews: test matrix
 
+> **Superseded in part by [REPORT.md](REPORT.md) (2026-12-06):** add a bins test for S > N and drop the 'extend previous shot' cases; see IMPLEMENTATION-PLAN.md.
+
+
 Pure planner tests (`ShotPlan`, normal `swift test`, no MLX, no media): rows P. Composition tests need a synthetic clip made with ffmpeg or AVAssetWriter (colour bars with a burned frame counter, hard cuts at known times): rows C. Detector tests (`xcodebuild test`, macOS 27 runner, MLX): rows D. Do not commit media or local paths; build fixtures in the test.
 
 | Id | Layer | Input | Expected |

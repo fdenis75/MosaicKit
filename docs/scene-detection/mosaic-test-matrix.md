@@ -1,5 +1,8 @@
 # Scene detection for mosaics: test matrix
 
+> **Superseded in part by [REPORT.md](REPORT.md) (2026-12-06):** add a bins test for S > N; see IMPLEMENTATION-PLAN.md test plan.
+
+
 Fixtures should be **generated** (ffmpeg `lavfi` colour/testsrc segments joined with `concat`, with a
 known list of cut times) so expected shot lists are exact and no private video is needed. Real footage is
 used only for the manual checks in section C; describe it by character, never commit names or paths.

@@ -1,5 +1,8 @@
 # Experiment: scene-aware sampling (OmniShotCutMLX)
 
+> The study in `docs/scene-detection/` supersedes the "What a real feature needs" section: use Core ML, not MLX, and revert the macOS 27 platform pin.
+
+
 Branch `experiment/scene-detection`. A throwaway proof of concept, **not mergeable as is**. It skips the
 repo's usual process on purpose (knowledge base, issue register, benchmark, migration note, iOS check).
 

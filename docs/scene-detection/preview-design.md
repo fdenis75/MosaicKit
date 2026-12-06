@@ -1,5 +1,8 @@
 # Scene detection for previews: design
 
+> **Superseded in part by [REPORT.md](REPORT.md) (2026-12-06):** minimum shot is 0.75 s [A]; transitions are not sampled and not absorbed (no 'extend the previous shot'); S > N uses the same bins rule as mosaics; failure policy is a typed library error with auto handled by the apps.
+
+
 Status: research, not implemented. Scope: PREVIEW videos only (mosaics and animated exports are out of scope; detection is opt-in).
 Branch `research/scene-detection`, from `experiment/scene-detection`. Read with `EXPERIMENT-SCENES.md`.
 

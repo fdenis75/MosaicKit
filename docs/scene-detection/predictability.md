@@ -1,5 +1,8 @@
 # Making scene analysis predictable
 
+> **Superseded in part by [REPORT.md](REPORT.md) (2026-12-06):** sized for an unknown cost. Measured 0.03 to 0.1 s per video second, so v1 keeps only a separate analysis phase, cache, typed fallbacks and a range-then-point ETA; checkpoints, thermal pause, throughput store and self-benchmark are dropped.
+
+
 Status: research, 2026-12-06. Companion to `tessera-integration.md`. The detector is a black box: `cost per minute of video`, `progress`, `cancel`. Everything below is a design to be validated by the phase 0 spike; numeric targets are proposals to measure, not measurements.
 
 Facts used: the experiment note says detection decodes every frame at the source rate, the run is hidden inside generation, and a shared detector actor serialises batches. Tessera already has `GenerationRunner` (run IDs, cancel), `RunPhase`, `JobPhase`, `PauseSnapshotPlan`, a queue, and an iOS background grant that is CPU-only (no background GPU on iPhone; MLX uses Metal).

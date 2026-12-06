@@ -1,5 +1,8 @@
 # Scene detection for mosaics: design
 
+> **Superseded in part by [REPORT.md](REPORT.md) (2026-12-06):** S > N uses equal time bins (longest shot per bin), not agglomerative merging; transitions are never sampled or absorbed; inset is min(0.25 s, 10 %); minimum shot is max(0.5 s, 3/fps); naming token is +sc only when on.
+
+
 Branch `research/scene-detection` (from `experiment/scene-detection`). Scope: mosaics only. Previews and
 animations are out of scope. Detection is opt-in. Status: proposal, nothing here is implemented.
 

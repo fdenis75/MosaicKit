@@ -1,5 +1,8 @@
 # Scene / shot detector options for MosaicKit and Tessera
 
+> **Superseded in part by [REPORT.md](REPORT.md) (2026-12-06):** the classical detector is not faster than the model (299 s on the 35 min 1440p file, 18 s on 87 s of 4K); its value is availability. On-Demand Resources is not a macOS mechanism [A].
+
+
 Research note, 2026-12-06, branch `research/scene-detection`. Question: is OmniShotCutMLX the right detector for the
 Mac App Store build, the direct-download app and CLI, iOS/iPadOS, and MosaicKit as a library (iOS + macOS 26)?
 

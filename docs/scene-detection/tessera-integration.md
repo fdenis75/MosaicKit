@@ -1,5 +1,8 @@
 # Scene detection in Tessera: integration plan
 
+> **Superseded in part by [REPORT.md](REPORT.md) (2026-12-06):** written for MLX. Now: Core ML plus classical, CLI stays swift build, macOS-direct model bundled, Mac App Store classical only, iOS later; borders are optional (default divider + badge); cache about 70 to 90 B per segment; chunked checkpoints dropped for v1.
+
+
 Status: research, 2026-12-06. Branch `research/scene-detection`. Nothing here is implemented. The detector (OmniShotCutMLX) is treated as a black box with three properties: a cost per minute of video, a progress value, and cancellation. Which detector to use is another document's question. Companion: `predictability.md` (how to make the long stage predictable).
 
 Sources read: `EXPERIMENT-SCENES.md`, Tessera `CLAUDE.md`, `docs/state-machines.md`, `docs/background-pause-resume-spec.md`, `AppState+Generation/Queue`, `RunPhase`, `JobPhase`, `GenerationDraft`, `MosaicProcessor`, the CLI layout, `bundle.sh`, the entitlements files.
