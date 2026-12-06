@@ -153,6 +153,10 @@ public actor SceneAnalyzer: SceneAnalysisProviding {
         self.cache = cache
         self.detectors = detectors
         self.progress = progress
+        // A disk cache is trimmed once per analyzer, off the caller's thread.
+        if let disk = cache as? DiskSceneCache {
+            Task.detached(priority: .utility) { disk.sweep() }
+        }
     }
 
     public func analysis(for source: SceneSource) async throws -> SceneAnalysis {
