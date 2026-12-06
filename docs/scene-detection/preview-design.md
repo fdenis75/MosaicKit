@@ -22,14 +22,13 @@ Numbers at the defaults (target 60 s, density M, base count 16, count adjustment
 | 87 s, 1 shot | 34 / 1.8 s | 4 / 15 s | A video with no cut becomes 4 long blocks: a different, worse preview exactly when detection finds nothing |
 | 10 min, 120 shots | 42 / 1.4 s | 20 / 3 s | Fewer, longer extracts: most shots (about 100 of 120) get nothing |
 | 2 h film, 1500 shots | 87 / 0.69 s | 240 / 0.25 s | 0.25 s is below what a viewer can read (about 6 frames at 24 fps), and the video is nearly a strobe. The count is up to 800 at XXS (0.075 s, 2 frames) |
-| 30 s clip, 12 shots | 31 / 1.9 s | 4 / 15 s, but `min(extract, shot)` trims each to about 2.5 s | Total is 10 s of a 60 s target: the output ends up much shorter than requested, and `validateDuration` is not shot aware |
 
 Faults, one by one:
 
 1. **The rate is tied to how long the shots last, not to what the viewer can absorb.** A preview's budget is its target duration. Rate x minutes makes the output length depend on the source length, but the budget does not change. Allocation must start from T (target duration).
 2. **The clamp hides the problem.** `max(...,4)` forces 4 extracts for a video with no cut; `min(...,800)` allows 800 extracts into 60 s.
 3. **Proportional allocation starves short shots**, which are the ones detection is meant to reveal (the EXPERIMENT notes already say so). Time proportional to duration reproduces time-based sampling, with cuts as decoration.
-4. **Extract trimming to the shot silently shortens the output**: `length = min(extractDuration, shot.duration)` and nothing reclaims the difference.
+4. **Extract trimming to the shot silently shortens the output**: `length = min(extractDuration, shot.duration)` and nothing reclaims the difference (a source of many shots shorter than the slot ends well under the target).
 5. **Centring ignores boundary error.** Detectors place cuts within a few frames; dissolves have no exact cut. An extract that starts at the shot's first frame often shows the end of the previous shot, so it looks like a "cut at the wrong place".
 6. **Speed from the new count.** A count above the legacy one pushes `extractDuration` below `minimumExtractDuration` and triggers speed-up (playbackSpeed != 1), which disables resumable export and forces an audio mix.
 7. Detection reads `video.url`, not the prepared asset. For a source remuxed by `SourceRouter` this would read the wrong file or fail [A: check `SourceRouter.prepare` for when the asset is not the original URL].
