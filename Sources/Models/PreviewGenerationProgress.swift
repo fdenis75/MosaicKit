@@ -202,3 +202,20 @@ public struct PreviewCompositionResult: Sendable {
         PreviewCompositionResult(video: video, playerItem: nil, error: error)
     }
 }
+
+/// What `PreviewVideoGenerator.generateReportingScenes` returns: the file, and what scene analysis did.
+public struct PreviewOutcome: Sendable {
+    /// The preview file.
+    public let url: URL
+    /// `nil` when scenes were off, the source was too short to analyse, or the preview was skipped
+    /// because its output already existed.
+    public let scenes: SceneReport?
+    /// Where each shot sits in the output; empty unless `scenes?.outcome == .applied`.
+    public let markers: [PreviewSceneMarker]
+
+    public init(url: URL, scenes: SceneReport? = nil, markers: [PreviewSceneMarker] = []) {
+        self.url = url
+        self.scenes = scenes
+        self.markers = markers
+    }
+}
