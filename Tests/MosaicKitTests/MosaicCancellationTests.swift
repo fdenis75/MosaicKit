@@ -344,7 +344,7 @@ private actor ProgressTracker {
 
     private static func isProcessing(_ status: MosaicGenerationStatus) -> Bool {
         switch status {
-        case .inProgress, .countingThumbnails, .computingLayout, .extractingThumbnails, .creatingMosaic, .savingMosaic:
+        case .inProgress, .detectingScenes, .countingThumbnails, .computingLayout, .extractingThumbnails, .creatingMosaic, .savingMosaic:
             return true
         case .queued, .completed, .failed, .cancelled:
             return false

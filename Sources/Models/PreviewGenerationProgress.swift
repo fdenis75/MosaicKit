@@ -13,6 +13,7 @@
 public enum PreviewGenerationStatus: String, Codable, Sendable {
     case queued
     case analyzing
+    case detectingScenes
     case extracting
     case composing
     case encoding
@@ -28,6 +29,8 @@ public enum PreviewGenerationStatus: String, Codable, Sendable {
             return "Queued"
         case .analyzing:
             return "Analyzing video..."
+        case .detectingScenes:
+            return "Detecting scenes..."
         case .extracting:
             return "Extracting segments..."
         case .composing:
@@ -48,7 +51,7 @@ public enum PreviewGenerationStatus: String, Codable, Sendable {
     /// Whether generation is still in progress
     public var isActive: Bool {
         switch self {
-        case .queued, .analyzing, .extracting, .composing, .encoding, .saving:
+        case .queued, .analyzing, .detectingScenes, .extracting, .composing, .encoding, .saving:
             return true
         case .completed, .failed, .cancelled:
             return false

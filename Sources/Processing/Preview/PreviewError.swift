@@ -31,6 +31,8 @@ public enum PreviewError: LocalizedError, Sendable {
     case ffmpegNotFound(path: String)
     /// The FFmpeg encoding process failed.
     case ffmpegEncodingFailed(exitCode: Int32, output: String)
+    /// Scene analysis failed while scene-aware extraction was requested.
+    case sceneDetectionFailed(SceneDetectionError)
 
     public var errorDescription: String? {
         switch self {
@@ -74,6 +76,8 @@ public enum PreviewError: LocalizedError, Sendable {
             return "FFmpeg binary not found or not executable at: \(path)"
         case .ffmpegEncodingFailed(let code, let output):
             return "FFmpeg exited with code \(code): \(output)"
+        case .sceneDetectionFailed(let error):
+            return "Scene detection failed: \(error.plainDescription)"
         }
     }
 
@@ -107,6 +111,8 @@ public enum PreviewError: LocalizedError, Sendable {
             return "The specified FFmpeg binary was not found"
         case .ffmpegEncodingFailed:
             return "FFmpeg failed to encode the video"
+        case .sceneDetectionFailed:
+            return "The video could not be split into shots"
         }
     }
 
@@ -138,6 +144,8 @@ public enum PreviewError: LocalizedError, Sendable {
             return "Check that the ffmpeg binary path is correct and the binary is executable"
         case .ffmpegEncodingFailed:
             return "Check the ffmpeg encoding options or try a different codec/quality setting"
+        case .sceneDetectionFailed:
+            return "Turn scene detection off, or check that a scene detector is available"
         }
     }
 }

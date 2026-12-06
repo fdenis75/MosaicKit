@@ -338,7 +338,7 @@ private actor PreviewProgressTracker {
 
     private static func isProcessing(_ status: PreviewGenerationStatus) -> Bool {
         switch status {
-        case .analyzing, .extracting, .composing, .encoding, .saving:
+        case .analyzing, .detectingScenes, .extracting, .composing, .encoding, .saving:
             return true
         case .queued, .completed, .failed, .cancelled:
             return false
