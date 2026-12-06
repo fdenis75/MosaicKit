@@ -484,12 +484,9 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     /// - Parameter videoDuration: Duration of the input video in seconds
     /// - Returns: Tuple of (extractDuration, playbackSpeed)
     public func calculateExtractParameters(forVideoDuration videoDuration: TimeInterval) -> (extractDuration: TimeInterval, playbackSpeed: Double) {
-        calculateExtractParameters(forVideoDuration: videoDuration, count: extractCount(forVideoDuration: videoDuration))
-    }
-
-    func calculateExtractParameters(forVideoDuration videoDuration: TimeInterval, count: Int) -> (extractDuration: TimeInterval, playbackSpeed: Double) {
         guard videoDuration.isFinite, videoDuration > 0,
               targetDuration.isFinite, targetDuration > 0 else { return (0, 1) }
+        let count = extractCount(forVideoDuration: videoDuration)
         let baseExtractDuration = targetDuration / Double(count)
         guard let minimumExtractDuration = normalizedMinimumExtractDuration else {
             return (baseExtractDuration, 1.0)

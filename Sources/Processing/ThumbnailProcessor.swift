@@ -555,8 +555,6 @@ public final class ThumbnailProcessor: Sendable {
         /// A grid read left to right shows equal time steps, and a handful of cells still covers
         /// the whole video (the weighted policy puts a single frame at 65 %).
         case uniform
-        /// EXPERIMENT: the exact times, in seconds, picked from the detected scenes.
-        case explicit([Double])
     }
 
     func calculateExtractionTimes(duration: Double, count: Int, policy: FrameSamplingPolicy = .weighted) -> [CMTime] {
@@ -564,9 +562,6 @@ public final class ThumbnailProcessor: Sendable {
         let intervalState = signposter.beginInterval("calculateExtractionTimes")
         defer { signposter.endInterval("calculateExtractionTimes", intervalState) }
         guard duration.isFinite, duration > 0, count > 0, count <= 100_000 else { return [] }
-        if case .explicit(let seconds) = policy {
-            return seconds.map { CMTime(seconds: $0, preferredTimescale: 600) }
-        }
         if policy == .uniform {
             return (0..<count).map { index in
                 CMTime(seconds: duration * (0.05 + 0.90 * (Double(index) + 0.5) / Double(count)), preferredTimescale: 600)

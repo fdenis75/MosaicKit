@@ -1,5 +1,7 @@
 # Experiment: scene-aware sampling (OmniShotCutMLX)
 
+> **Superseded.** The experiment code (`SceneSampling`, `SceneBorder`, the OmniShotCutMLX dependency and the macOS 27 pin) was removed on `feature/scene-aware-2.1`. Kept as a record of what was tried; the design is in `docs/scene-detection/REPORT.md`.
+
 > The study in `docs/scene-detection/` supersedes the "What a real feature needs" section: use Core ML, not MLX, and revert the macOS 27 platform pin.
 
 

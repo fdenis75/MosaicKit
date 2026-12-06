@@ -505,23 +505,6 @@ struct PreviewGenerationLogic {
             try await validateVideo(asset: asset, video: video, config: config)
             if cancellationCheck() { throw PreviewError.cancelled }
             let videoDuration = CMTimeGetSeconds(try await asset.load(.duration))
-            progressHandler(0.05, .analyzing, nil, "Detecting scenes...")
-            let scenes = try await polling(cancellationCheck) { try await SceneSampling.scenes(in: video.url) }
-            if !scenes.isEmpty {
-                let count = SceneSampling.count(for: scenes, density: config.density)
-                let (extractDuration, playbackSpeed) = config.calculateExtractParameters(forVideoDuration: videoDuration, count: count)
-                // One extract around each sample, never crossing its scene's boundaries.
-                let timestamps = SceneSampling.samples(count, in: scenes).map { sample in
-                    let length = min(extractDuration, sample.scene.duration)
-                    let start = min(max(sample.time - length / 2, sample.scene.start),
-                                    sample.scene.start + sample.scene.duration - length)
-                    return (start: CMTime(seconds: start, preferredTimescale: 600),
-                            duration: CMTime(seconds: length, preferredTimescale: 600))
-                }
-                SceneSampling.report("\(video.title): \(scenes.count) scenes, density \(config.density.name) gives \(count) extracts of up to \(String(format: "%.2f", extractDuration)) s at \(String(format: "%.2f", playbackSpeed))x")
-                return PreviewSource(asset: asset, timestamps: timestamps,
-                                     extractDuration: extractDuration, playbackSpeed: playbackSpeed)
-            }
             let (extractDuration, playbackSpeed) = config.calculateExtractParameters(forVideoDuration: videoDuration)
             progressHandler(0.05, .analyzing, nil, "Calculating timestamps...")
             let timestamps = try await calculateExtractTimestamps(
