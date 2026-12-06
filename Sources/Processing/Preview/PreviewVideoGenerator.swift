@@ -350,6 +350,7 @@ struct PreviewGenerationLogic {
         let playbackSpeed = source.playbackSpeed
         let sceneReport = source.sceneReport
         let sceneMarkers = source.markers
+        let sceneFingerprint = source.sceneFingerprint
 
         if cancellationCheck() { throw PreviewError.cancelled }
 
@@ -436,6 +437,12 @@ struct PreviewGenerationLogic {
             )
         }
 
+        if let sceneReport {
+            SceneSidecarStore.record(
+                options: config.scenes, forOutput: returnURL,
+                sidecar: SceneSidecar(fingerprint: sceneFingerprint, detector: sceneReport.detector,
+                                      report: sceneReport, markers: sceneMarkers))
+        }
         return PreviewOutcome(url: returnURL, scenes: sceneReport, markers: sceneMarkers)
     }
     
@@ -528,6 +535,8 @@ struct PreviewGenerationLogic {
         var sceneReport: SceneReport? = nil
         /// Set when scene extracts are used; empty otherwise.
         var markers: [PreviewSceneMarker] = []
+        /// Fingerprint of the analysed video, for the scene sidecar.
+        var sceneFingerprint: String = ""
         /// One "shot i/N" pill text per extract, only when scene extracts are used.
         var shotLabels: [String]? = nil
     }
@@ -577,6 +586,7 @@ struct PreviewGenerationLogic {
                     asset: asset, timestamps: timestamps, extractDuration: extractDuration,
                     playbackSpeed: playbackSpeed, sceneReport: resolution.report,
                     markers: PreviewScenePlan.markers(extracts: extracts, playbackSpeed: playbackSpeed),
+                    sceneFingerprint: resolution.fingerprint,
                     shotLabels: extracts.map { PreviewScenePlan.shotPillText(shotIndex: $0.shotIndex, total: total) })
             }
 
@@ -586,7 +596,8 @@ struct PreviewGenerationLogic {
                 extractDuration: extractDuration)
             return PreviewSource(asset: asset, timestamps: timestamps,
                                  extractDuration: extractDuration, playbackSpeed: playbackSpeed,
-                                 sceneReport: resolution?.report)
+                                 sceneReport: resolution?.report,
+                                 sceneFingerprint: resolution?.fingerprint ?? "")
 
         case .ffmpeg(let source):
             #if os(macOS)

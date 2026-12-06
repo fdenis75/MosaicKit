@@ -219,7 +219,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 for: video,
                 config: config,
                 forIphone: forIphone,
-                referenceDate: referenceDate
+                referenceDate: referenceDate,
+                sceneSidecar: Self.sceneSidecar(for: plan)
             )
 
             attemptProgressHandler?(MosaicGenerationProgress(
@@ -343,6 +344,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         let cellShotIndex: [Int]
         /// What scene analysis did; `nil` when scenes are off or analysis was skipped.
         let sceneReport: SceneReport?
+        /// Fingerprint of the analysed video, for the scene sidecar.
+        var sceneFingerprint: String = ""
     }
 
     /// Validates the source, reports `.countingThumbnails` and `.computingLayout`, and computes
@@ -382,7 +385,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             if !resolution.times.isEmpty { sampling = .explicit(resolution.times) }
         }
         return MosaicPlan(source: source, layout: layout, config: adjustedConfig, sampling: sampling,
-                          cellShotIndex: resolution.shotIndexByCell, sceneReport: resolution.report)
+                          cellShotIndex: resolution.shotIndexByCell, sceneReport: resolution.report,
+                          sceneFingerprint: resolution.fingerprint)
     }
 
     /// Scene analysis for one mosaic. Cancellation is rethrown as `CancellationError` (the coordinator
@@ -966,7 +970,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         for video: VideoInput,
         config: MosaicConfiguration,
         forIphone: Bool = false,
-        referenceDate fallbackDate: Date = Date()
+        referenceDate fallbackDate: Date = Date(),
+        sceneSidecar: SceneSidecar? = nil
     ) async throws -> URL {
         let referenceDate = config.runDate ?? fallbackDate
         let state = signposter.beginInterval("Save Mosaic")
@@ -1005,7 +1010,16 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                                   to: transaction.stagingURL, reportedURL: mosaicURL)
 
         try transaction.commit()
+        // After the output is in place, inside the folder's access grant; a failure is logged only.
+        SceneSidecarStore.record(options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
         return mosaicURL
+    }
+
+    /// What goes in the sidecar of a mosaic; `nil` when analysis did not run.
+    static func sceneSidecar(for plan: MosaicPlan) -> SceneSidecar? {
+        guard let report = plan.sceneReport else { return nil }
+        return SceneSidecar(fingerprint: plan.sceneFingerprint, detector: report.detector, report: report,
+                            cellShotIndexes: plan.cellShotIndex)
     }
     
     /// Track performance metrics

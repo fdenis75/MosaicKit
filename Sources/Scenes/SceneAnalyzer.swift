@@ -222,6 +222,17 @@ public actor SceneAnalyzer: SceneAnalysisProviding {
         return SceneAnalysisResult(analysis: analysis, cacheHit: false)
     }
 
+    /// The analysis the cache holds for this video, or `nil`. Never runs a detector, so an app can show
+    /// "scanned" without starting a scan. `nil` too for a source under 5 s, with no detector registered,
+    /// or one that cannot be fingerprinted.
+    public func cachedAnalysis(for source: SceneSource) -> SceneAnalysis? {
+        guard source.duration >= Self.minimumDetectableDuration,
+              let detector = detectors.preferred(),
+              let fingerprint = try? SceneFingerprint.make(url: source.url, trackDuration: source.duration)
+        else { return nil }
+        return cache.load(key: DiskSceneCache.key(fingerprint: fingerprint, detector: detector.identity))
+    }
+
     private func finish(key: String, id: UUID) {
         if inFlight[key]?.id == id { inFlight[key] = nil }
     }

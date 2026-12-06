@@ -13,6 +13,8 @@ enum MosaicScenePlan {
         var shotIndexByCell: [Int]
         /// `nil` when analysis was skipped (source shorter than 5 s).
         var report: SceneReport?
+        /// Fingerprint of the analysed video, for the sidecar; empty when `report` is `nil`.
+        var fingerprint: String = ""
 
         static let legacy = Resolution(times: [], shotIndexByCell: [], report: nil)
     }
@@ -62,6 +64,7 @@ enum MosaicScenePlan {
         let report = SceneReport(
             outcome: applied ? .applied : .noCuts, detector: result.analysis.detector,
             shotsTotal: plan.shotsTotal, shotsShown: applied ? plan.shotsShown : 0, cacheHit: result.cacheHit)
-        return Resolution(times: times, shotIndexByCell: applied ? cellShotIndex(plan: plan) : [], report: report)
+        return Resolution(times: times, shotIndexByCell: applied ? cellShotIndex(plan: plan) : [], report: report,
+                          fingerprint: result.analysis.fingerprint)
     }
 }

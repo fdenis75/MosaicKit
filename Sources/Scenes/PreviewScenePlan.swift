@@ -14,6 +14,8 @@ struct PreviewSceneResolution: Sendable, Equatable {
     /// Empty when the legacy extracts apply (`report.outcome == .noCuts`).
     var extracts: [PreviewExtract]
     var report: SceneReport
+    /// Fingerprint of the analysed video, for the sidecar.
+    var fingerprint: String = ""
 }
 
 /// Turns a `ShotPlan` into preview extracts and markers. Pure apart from `resolve`, which asks a provider.
@@ -108,7 +110,8 @@ enum PreviewScenePlan {
             outcome: plan.outcome, detector: result.analysis.detector,
             shotsTotal: plan.shotsTotal, shotsShown: plan.shotsShown, cacheHit: result.cacheHit)
         return PreviewSceneResolution(
-            extracts: extracts(plan: plan, slotDuration: slotDuration, count: count), report: report)
+            extracts: extracts(plan: plan, slotDuration: slotDuration, count: count), report: report,
+            fingerprint: result.analysis.fingerprint)
     }
 
     /// The default analyzer: shots are kept in `~/Library/Caches/MosaicKit/Scenes`.
