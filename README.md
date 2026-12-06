@@ -21,6 +21,11 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.0.11
+
+Opt-in resumable preview export on macOS and iOS 27 (`PreviewConfiguration.enableResumableExport`). No API breaks:
+see [MIGRATING-TO-2.0.11.md](MIGRATING-TO-2.0.11.md).
+
 ## New in 2.0.10
 
 Upgrading? Read [MIGRATING-TO-2.0.10.md](MIGRATING-TO-2.0.10.md): clean your build folder once. No MosaicKit API
@@ -494,7 +499,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.10")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.0.11")
 ]
 ```
 
@@ -1087,6 +1092,8 @@ public struct PreviewConfiguration {
     public var filenameTemplate: String?             // Token-based filename (nil = default)
     public var enableAppLifecycleMonitor: Bool       // Wait for foreground before exporting (default: true)
     public var enableExportRetry: Bool               // Retry on export stall, up to 3 times (default: true)
+    public var enableResumableExport: Bool           // Continue an interrupted .native export (OS 27, default: false)
+    public var resumableExportDirectory: URL?        // Checkpoint folder (nil = Application Support)
 }
 ```
 
