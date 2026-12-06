@@ -318,6 +318,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         let config: MosaicConfiguration
         /// How frames are spread over the video: scene times when scenes were detected.
         let sampling: ThumbnailProcessor.FrameSamplingPolicy
+        /// For each cell, which of the represented scenes it shows; empty without scene detection.
+        let sceneGroups: [Int]
     }
 
     /// Validates the source, reports `.countingThumbnails` and `.computingLayout`, and computes
@@ -344,9 +346,18 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             progressHandler: progressHandler
         )
         var sampling = Self.samplingPolicy(for: config, forIphone: forIphone)
+        var sceneGroups: [Int] = []
         if !scenes.isEmpty {
             // The layout decides the number of cells, so share exactly that many between the scenes.
-            let times = SceneSampling.samples(layout.positions.count, in: scenes).map(\.time)
+            let samples = SceneSampling.samples(layout.positions.count, in: scenes)
+            let times = samples.map(\.time)
+            // Numbered over the scenes that got a thumbnail, so neighbors never share a color.
+            var group = -1
+            var previous: SceneSampling.Scene?
+            for sample in samples {
+                if sample.scene != previous { group += 1; previous = sample.scene }
+                sceneGroups.append(group)
+            }
             sampling = .explicit(times)
             SceneSampling.report("\(video.title): \(scenes.count) scenes, density \(config.density.name) asked \(sceneCount ?? 0) thumbnails, layout has \(layout.positions.count)")
         }
@@ -354,7 +365,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
         var adjustedConfig = config
         adjustedConfig.updateAspectRatio(new: AspectRatio.findNearest(to: layout.mosaicSize))
-        return MosaicPlan(source: source, layout: layout, config: adjustedConfig, sampling: sampling)
+        return MosaicPlan(source: source, layout: layout, config: adjustedConfig, sampling: sampling, sceneGroups: sceneGroups)
     }
 
     /// Throws ``VideoError/unsupportedCodec(_:_:)`` for an MPEG transport stream AVFoundation
@@ -732,7 +743,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         }
 
         var mosaic = try await metalProcessor.renderMosaic(
-            stream: processedStream,
+            stream: SceneBorder.apply(to: processedStream, groups: plan.sceneGroups),
             layout: layout,
             config: config,
             header: header,
