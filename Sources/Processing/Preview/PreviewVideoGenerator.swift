@@ -90,6 +90,11 @@ public actor PreviewVideoGenerator {
         sceneProviderFactory = { SceneAnalyzer(cache: sceneCache, progress: $0) }
     }
 
+    /// Same, with the detectors chosen too (tests and tools).
+    init(sceneCache: any SceneAnalysisCache, detectors: SceneDetectorRegistry) {
+        sceneProviderFactory = { SceneAnalyzer(cache: sceneCache, detectors: detectors, progress: $0) }
+    }
+
     /// Builds the provider of each run; it receives a sink for the detection fraction (0...1).
     init(sceneProviderFactory: @escaping PreviewSceneProviderFactory) {
         self.sceneProviderFactory = sceneProviderFactory

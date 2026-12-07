@@ -731,6 +731,18 @@ public func createDefaultMosaicCoordinator(concurrencyLimit: Int = 0) throws -> 
     try createMosaicCoordinatorWithMetal(concurrencyLimit: concurrencyLimit)
 }
 
+/// Creates a coordinator with a Metal generator that keeps scene analyses in `sceneCache`.
+public func createMosaicCoordinatorWithMetal(concurrencyLimit: Int = 0, sceneCache: any SceneAnalysisCache) throws -> MosaicGeneratorCoordinator<MetalMosaicGenerator> {
+    let generator = try MetalMosaicGenerator(sceneCache: sceneCache)
+    return MosaicGeneratorCoordinator(mosaicGenerator: generator, concurrencyLimit: concurrencyLimit)
+}
+
+/// Creates a coordinator with a Metal generator that keeps scene analyses in `sceneCacheRoot`.
+public func createMosaicCoordinatorWithMetal(concurrencyLimit: Int = 0, sceneCacheRoot: URL) throws -> MosaicGeneratorCoordinator<MetalMosaicGenerator> {
+    let generator = try MetalMosaicGenerator(sceneCacheRoot: sceneCacheRoot)
+    return MosaicGeneratorCoordinator(mosaicGenerator: generator, concurrencyLimit: concurrencyLimit)
+}
+
 // Placeholder for CoordinatorError - Define this properly elsewhere
 enum CoordinatorError: Error {
     case missingVideoID
