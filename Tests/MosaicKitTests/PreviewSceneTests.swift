@@ -340,3 +340,78 @@ struct PreviewSceneTests {
         #expect(log.all.first?.status == .analyzing)
     }
 }
+
+// MARK: - Choosing the cache folder on the coordinator
+
+private struct CoordinatorStubDetector: SceneDetector {
+    var identity = SceneDetectorIdentity(id: "preview-coordinator-cache-stub", version: "1", algorithmVersion: 1)
+    let calls = CallCounter()
+
+    func detect(_ source: SceneSource, progress: @Sendable (Double) -> Void) async throws -> [SceneSegment] {
+        await calls.increment()
+        return shots([0, 29, 58, source.duration])
+    }
+}
+
+@Suite("Preview coordinator scene cache folder")
+struct PreviewCoordinatorSceneCacheTests {
+    private func makeRoot() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("preview-scene-cache-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    private func analysisFiles(in root: URL) -> [URL] {
+        let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+        return (walker?.allObjects as? [URL] ?? []).filter { $0.pathExtension == "json" }
+    }
+
+    private func fixtureVideo() async throws -> VideoInput {
+        let url = try #require(Bundle.module.url(forResource: "test_video", withExtension: "mp4"))
+        return try await VideoInput(from: url)
+    }
+
+    private func makeConfig() throws -> (PreviewConfiguration, URL) {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MosaicKitPreviewCoordCache-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var config = PreviewConfiguration(
+            targetDuration: 10, density: .xxl, format: .mp4, includeAudio: false, outputDirectory: dir,
+            exportMode: .native, exportPresetName: .AVAssetExportPresetMediumQuality,
+            enableAppLifecycleMonitor: false, enableExportRetry: false)
+        config.overwrite = true
+        config.scenes = SceneOptions(mode: .on)
+        return (config, dir)
+    }
+
+    @Test func customCacheReceivesTheAnalysisAndSecondRunIsACacheHit() async throws {
+        let root = makeRoot()
+        let video = try await fixtureVideo()
+        let (config, dir) = try makeConfig()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let detector = CoordinatorStubDetector()
+        let registry = SceneDetectorRegistry()
+        registry.register(detector)
+
+        let first = PreviewGeneratorCoordinator(concurrencyLimit: 1, sceneCache: DiskSceneCache(root: root), detectors: registry)
+        _ = try await first.generatePreview(for: video, config: config)
+        #expect(await detector.calls.value == 1)
+        #expect(analysisFiles(in: root).count == 1)
+
+        let second = PreviewGeneratorCoordinator(concurrencyLimit: 1, sceneCache: DiskSceneCache(root: root), detectors: registry)
+        _ = try await second.generatePreview(for: video, config: config)
+        #expect(await detector.calls.value == 1)
+    }
+
+    @Test func publicInitsCompileAndDefaultRootIsUnchanged() {
+        let root = makeRoot()
+        _ = PreviewGeneratorCoordinator(concurrencyLimit: 1, sceneCacheRoot: root)
+        _ = PreviewGeneratorCoordinator(concurrencyLimit: 1, sceneCache: DiskSceneCache(root: root))
+        _ = PreviewGeneratorCoordinator()
+        _ = try? createMosaicCoordinatorWithMetal(concurrencyLimit: 1, sceneCacheRoot: root)
+        _ = try? createMosaicCoordinatorWithMetal(concurrencyLimit: 1, sceneCache: DiskSceneCache(root: root))
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        #expect(SceneAnalyzer.defaultCacheRoot == caches.appendingPathComponent("MosaicKit/Scenes", isDirectory: true))
+    }
+}

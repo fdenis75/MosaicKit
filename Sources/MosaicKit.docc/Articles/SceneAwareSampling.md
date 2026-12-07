@@ -34,7 +34,8 @@ returns a ``PreviewOutcome`` with the ``SceneReport`` and the ``PreviewSceneMark
 ``SceneAnalyzer`` keeps each analysis in a ``SceneAnalysisCache``, keyed by the content of the file (size, modification
 time, duration and a hash of its first and last 64 KiB) and by the detector, never by its path. A moved or renamed file
 is a hit; an edited one is a miss. ``DiskSceneCache`` stores one JSON file per analysis and trims itself at 200 MB or
-365 days. Pass your own folder to keep scanned videos scanned.
+365 days. Pass your own folder to keep scanned videos scanned: ``PreviewGeneratorCoordinator/init(concurrencyLimit:sceneCacheRoot:)``,
+``PreviewVideoGenerator/init(sceneCache:)`` and ``MetalMosaicGenerator/init(layoutProcessor:sceneCacheRoot:)`` take it.
 
 With ``SceneOptions/writeSidecar`` on, each output gets a `<name>.scenes.json` file with the report and the markers.
 It is for reading without the video; it is never used to plan a run.

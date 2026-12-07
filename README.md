@@ -21,6 +21,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.1.1
+
+`PreviewGeneratorCoordinator` can now choose the scene cache folder: `init(concurrencyLimit:sceneCache:)` and
+`init(concurrencyLimit:sceneCacheRoot:)`, like `PreviewVideoGenerator` and `MetalMosaicGenerator`. The mosaic
+coordinator factories gained the same two parameters. Additive, no breaks: see
+[MIGRATING-TO-2.1.1.md](MIGRATING-TO-2.1.1.md).
+
 ## New in 2.1.0
 
 Opt-in scene-aware mosaics and previews: `scenes` on `MosaicConfiguration` and `PreviewConfiguration` chooses where
@@ -507,7 +514,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.1.0")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.1.1")
 ]
 ```
 

@@ -37,7 +37,29 @@ public actor PreviewGeneratorCoordinator {
     // MARK: - Initialization
 
     public init(concurrencyLimit: Int = 0) {
-        self.previewGenerator = PreviewVideoGenerator()
+        self.init(concurrencyLimit: concurrencyLimit, previewGenerator: PreviewVideoGenerator())
+    }
+
+    /// Scene analyses are kept in `sceneCache`; use this to choose where (for example, an app's own
+    /// folder). Mirrors ``PreviewVideoGenerator/init(sceneCache:)``. The default is
+    /// ``SceneAnalyzer/defaultCacheRoot``.
+    public init(concurrencyLimit: Int = 0, sceneCache: any SceneAnalysisCache) {
+        self.init(concurrencyLimit: concurrencyLimit, previewGenerator: PreviewVideoGenerator(sceneCache: sceneCache))
+    }
+
+    /// Same, keeping the analyses in `sceneCacheRoot` (a ``DiskSceneCache`` there).
+    public init(concurrencyLimit: Int = 0, sceneCacheRoot: URL) {
+        self.init(concurrencyLimit: concurrencyLimit, sceneCache: DiskSceneCache(root: sceneCacheRoot))
+    }
+
+    /// Same, with the detectors chosen too (tests and tools).
+    init(concurrencyLimit: Int = 0, sceneCache: any SceneAnalysisCache, detectors: SceneDetectorRegistry) {
+        self.init(concurrencyLimit: concurrencyLimit,
+                  previewGenerator: PreviewVideoGenerator(sceneCache: sceneCache, detectors: detectors))
+    }
+
+    private init(concurrencyLimit: Int, previewGenerator: PreviewVideoGenerator) {
+        self.previewGenerator = previewGenerator
         self.concurrencyLimit = concurrencyLimit
         logger.info("PreviewGeneratorCoordinator initialized with concurrency limit: \(concurrencyLimit)")
     }
