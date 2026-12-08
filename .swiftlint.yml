@@ -1,0 +1,13 @@
+included:
+  - Package.swift
+  - Sources
+  - SourcesWebP
+  - Tests
+  - Examples
+only_rules:
+  - force_try
+  - force_cast
+  - identical_operands
+  - duplicate_enum_cases
+  - unused_optional_binding
+  - unhandled_throwing_task
