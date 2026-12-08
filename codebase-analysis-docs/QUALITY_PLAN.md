@@ -18,6 +18,8 @@ Le formateur a traité 147 fichiers Swift. Un deuxième passage a produit un dif
 
 Les matrices conservent les cas actifs. La matrice mosaïque génère deux densités, un layout classique, chaque aspect et deux densités croisées avec chaque aspect. La matrice preview génère une configuration par preset natif. Le test FFmpeg de fiabilité et les suites spécialisées continuent à couvrir leurs propres modes.
 
+Les quatre conversions DocC strictes (deux produits sur deux plateformes) ont abouti avec zéro diagnostic et le Quick Start compile en Swift 6. Le test macOS `singleShotMatchesScenesOffOutput` a reproduit le même blocage d’export à 120 s sur la référence 2.1.1 et sur la branche.
+
 La publication SPI des deux modules se vérifie après intégration. Les résultats des suites et des contrôles distants sont suivis dans la PR.
 
 ## Suivi et critères de clôture

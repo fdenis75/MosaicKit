@@ -5,11 +5,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   quality:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
