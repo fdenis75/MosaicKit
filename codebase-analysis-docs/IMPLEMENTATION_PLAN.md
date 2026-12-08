@@ -5,6 +5,8 @@ Status: **proposed, 2026-09-26**. Maintainer decisions are recorded in
 (`I-n`) refer to the verified issue register in
 [CODEBASE_KNOWLEDGE.md §4.2](CODEBASE_KNOWLEDGE.md#42-verified-issue-register).
 
+The [quality plan](QUALITY_PLAN.md) tracks the proposed cleanup, DocC and style checks for 2.1.1 onward.
+
 The plan runs in five waves:
 
 1. **Safety net:** a benchmark and the tests that are missing today.
