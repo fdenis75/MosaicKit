@@ -21,7 +21,9 @@ public final class ThumbnailProcessor: Sendable {
     public let signposter = OSSignposter(subsystem: "com.mosaicKit", category: "thumbnail-processor")
 
     /// Initialize a new thumbnail processor
-    /// - Parameter config: Configuration for thumbnail processing
+    /// - Parameters:
+    ///   - config: Configuration for thumbnail processing
+    ///   - decodeQualityScale: Multiplier for decoded thumbnail dimensions, clamped to 1 through 4.
     public init(config: MosaicConfiguration, decodeQualityScale: CGFloat = 1) {
         Self.staticSignposter.emitEvent("init")
         let intervalState = Self.staticSignposter.beginInterval("init")
@@ -743,6 +745,9 @@ public final class ThumbnailProcessor: Sendable {
     ///   - thumbnailHeight: Height of a thumbnail in the layout, used to enforce a
     ///     density-based minimum header height so the header stays readable at high densities
     ///   - backgroundColor: Optional background color (if nil, platform-specific default will be used)
+    ///   - headerConfig: Header fields and appearance settings.
+    ///   - forIphone: Selects the legacy single-column iPhone layout.
+    ///   - swatchColors: Colors sampled from the video for the palette row.
     /// - Returns: A CGImage containing the metadata header
     public func createMetadataHeader(
         for video: VideoInput,

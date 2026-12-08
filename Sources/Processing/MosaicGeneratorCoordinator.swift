@@ -178,6 +178,7 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
     ///   - video: The video to generate a mosaic for
     ///   - config: The configuration for mosaic generation
     ///   - progressHandler: Handler for progress updates
+    ///   - forIphone: Selects the legacy single-column iPhone layout.
     /// - Returns: The result of mosaic generation
     public func generateMosaic(for video: VideoInput, config: MosaicConfiguration, forIphone: Bool = false, progressHandler: @escaping @Sendable (MosaicGenerationProgress) -> Void) async throws -> MosaicGenerationResult {
 
@@ -349,12 +350,12 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
         }
     }
 
-    /// Generate mosaics for videos in a folder
+    /// Generate mosaics for a batch of video inputs
     /// - Parameters:
-    ///   - folderURL: The URL of the folder containing videos
     ///   - config: The configuration for mosaic generation
-    ///   - recursive: Whether to search for videos recursively
     ///   - progressHandler: Handler for progress updates
+    ///   - forIphone: Selects the legacy single-column iPhone layout.
+    ///   - videos: Source videos to process.
     /// - Returns: Array of generation results
   
     

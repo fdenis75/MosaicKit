@@ -126,6 +126,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     /// - Parameters:
     ///   - video: The video to generate a mosaic for
     ///   - config: The configuration for mosaic generation
+    ///   - forIphone: Selects the legacy single-column iPhone layout.
     /// - Returns: The URL of the generated mosaic image
     public func generate(for video: VideoInput, config: MosaicConfiguration, forIphone: Bool = false) async throws -> URL {
         try await RemoteReadMeter.measure(url: video.url, operation: "mosaic") {

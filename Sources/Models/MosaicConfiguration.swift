@@ -442,12 +442,14 @@ public struct MosaicConfiguration: Codable, Sendable {
     /// Placed in the same directory as the mosaic, same base filename, with the
     /// extension determined by `animatedFormat` (`.gif`, `.heics`, or `.webp`).
     ///
-    /// - Parameter referenceDate: The date/time used to resolve `{date}`/`{time}`
+    /// - Parameters:
+    ///   - referenceDate: The date/time used to resolve `{date}`/`{time}`
     ///   tokens in `outputDirectoryTemplate`. Defaults to `Date()`; callers that
     ///   also call `generateOutputDirectory(...)` for the same logical save
     ///   operation (e.g. an existence check followed by the actual save) should
     ///   pass the same `referenceDate` to both so a `{time}` token can't resolve
     ///   to two different directories.
+    ///   - video: Source video used to resolve the output path.
     public func animatedOutputURL(for video: VideoInput, referenceDate: Date? = nil) -> URL {
         let referenceDate = referenceDate ?? runDate ?? Date()
         let rootFolder = outputdirectory ?? video.url.deletingLastPathComponent()

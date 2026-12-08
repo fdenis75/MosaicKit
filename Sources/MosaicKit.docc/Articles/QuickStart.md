@@ -32,6 +32,7 @@ Or in Xcode: **File → Add Package Dependencies**
 ## Step 2: Import and Create a Generator
 
 ```swift
+import Foundation
 import MosaicKit
 
 // Construct the Metal engine directly — there's no factory or platform switch.

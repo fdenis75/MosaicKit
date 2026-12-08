@@ -281,7 +281,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         // _exportMaxResolutionRaw keeps its property default, 1080p.
     }
 
-    /// Deprecated. Use ``init(exportMode:)`` instead.
+    /// Deprecated. Choose the export backend using the initializer’s `exportMode` argument.
     @available(*, deprecated, renamed: "init(exportMode:)")
     public init(
         targetDuration: TimeInterval = 60,

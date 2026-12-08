@@ -258,55 +258,11 @@ textures rather than allocating a new `MTLTexture` per frame.
 and GPU with no explicit copy step, which is one reason the single Metal path performs well across
 both macOS and iOS.
 
-### Memory Warning Handling (iOS)
+### Responding to memory pressure
 
-There's no dedicated cache-clearing entry point beyond canceling in-flight work. On a memory
-warning, canceling active generations also drops their frame caches:
-
-```swift
-#if os(iOS)
-NotificationCenter.default.addObserver(
-    forName: UIApplication.didReceiveMemoryWarningNotification,
-    object: nil,
-    queue: .main
-) { _ in
-    Task {
-        await generator.cancelAll()  // Cancels in-flight tasks and clears frameCache
-    }
-}
-#endif
-```
-
-## Memory Management
-
-### Monitor Memory Usage
-
-```swift
-import os
-
-let memory = ProcessInfo.processInfo.physicalMemory
-let usedMemory = // ... get used memory
-
-if usedMemory > memory * 0.8 {
-    // Reduce concurrency, or cancel in-flight work to drop cached frames
-    await generator.cancelAll()
-}
-```
-
-### Clear Caches Periodically
-
-`MetalMosaicGenerator` caches extracted frames per video (`frameCache: [UUID: [CMTime: CGImage]]`)
-until that video's generation completes or is cancelled. There's no standalone "clear caches"
-call — `cancelAll()` cancels every in-flight task and clears the cache as a side effect:
-
-```swift
-// After processing a batch
-for result in results {
-    // ... handle result
-}
-
-await generator.cancelAll()
-```
+Limit the number of concurrent jobs when processing large videos. To stop one video's
+work, call `await generator.cancel(for: video)`. Use `await generator.cancelAll()` when
+the caller intends to cancel every active job owned by that generator.
 
 ## Performance Monitoring
 

@@ -16,6 +16,7 @@ public struct AnimatedGifGenerator: Sendable {
     ///   - url: Destination file URL; the parent directory must already exist.
     ///   - format: Container format (`gif`, `heic`, or `webp`). Defaults to `.gif`.
     ///   - frameDelay: Duration each frame is displayed, in seconds.
+    ///   - overwrite: Whether publication may replace an existing output.
     public static func save(
         frames: [CGImage],
         to url: URL,

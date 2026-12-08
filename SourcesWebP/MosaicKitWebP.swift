@@ -143,6 +143,7 @@ public struct DefaultMosaicKitWebPEncoder: MosaicKitWebPEncoding {
     }
 }
 
+/// Registers the WebP encoder for still mosaics and animated previews.
 public enum MosaicKitWebP {
     /// Enables `.webp` output for `MetalMosaicGenerator`/`AnimatedGifGenerator`.
     ///

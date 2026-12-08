@@ -150,7 +150,7 @@ struct IOCounterSnapshot: Sendable {
 ///   share attributed to this file is an equal split between the overlapping operations.
 ///   It is closest to the truth when ``isolated`` is `true`.
 /// - ``networkBytesInWindow`` is the raw counter delta over the operation: an upper bound.
-/// - ``fileSize`` is exact metadata, so `networkBytesIn / fileSize` shows how much of the file was
+/// - ``RemoteSourceInfo/fileSize`` is exact metadata, so `networkBytesIn / fileSize` shows how much of the file was
 ///   really transferred (a mosaic seeks to a few frames, so it is usually a small fraction).
 /// - ``processDiskBytesRead`` is *physical disk* I/O of this process (cache, temp files,
 ///   output). Reads from an SMB/NFS mount do not count there.

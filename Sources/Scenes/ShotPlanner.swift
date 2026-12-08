@@ -53,6 +53,7 @@ public enum ShotPlanner {
     ///   - minimumShot: shots shorter than this are merged into a touching neighbour or dropped.
     ///   - inset: largest distance kept from each end of a shot; the effective inset is
     ///     `min(inset, 10 %` of the shot`)`.
+    ///   - analysis: Scene analysis containing the candidate shot segments.
     public static func plan(analysis: SceneAnalysis, slotCount: Int, minimumShot: Double, inset: Double) -> ShotPlan {
         let rawShots = analysis.segments.filter { $0.kind == .shot }
         let total = rawShots.count

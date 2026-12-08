@@ -50,7 +50,7 @@ swift build
 swift test
 
 # Build documentation
-swift package generate-documentation
+xcodebuild docbuild -scheme MosaicKit -destination 'generic/platform=macOS'
 ```
 
 ### Platform-Specific Testing

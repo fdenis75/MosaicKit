@@ -2,10 +2,6 @@
 
 Understanding MosaicKit's Metal-based architecture and component design.
 
-@Metadata {
-    @PageImage(purpose: card, source: "architecture-diagram")
-}
-
 ## Overview
 
 MosaicKit is built on a single Metal GPU backend used on every supported platform (macOS, iOS,

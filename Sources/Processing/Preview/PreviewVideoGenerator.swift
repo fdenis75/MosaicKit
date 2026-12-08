@@ -106,6 +106,8 @@ public actor PreviewVideoGenerator {
     /// - Parameters:
     ///   - video: The source video
     ///   - config: Preview configuration
+    ///   - progressHandler: Optional callback for progress updates during this operation.
+    ///   - progressHandler: Optional callback for progress updates during this operation.
     /// - Returns: URL of the generated preview
     public func generate(
         for video: VideoInput,
