@@ -21,6 +21,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.2.0
+
+- **Documentation** — both MosaicKit and MosaicKitWebP have DocC catalogs. The Quick Start is checked with the Swift compiler, and the guides clarify WebP registration and how to cancel active generations.
+- **Package maintenance** — CI checks formatting, SwiftLint and DocC. The cleanup removes unused private code and preserves the active test matrices.
+
+Clients upgrading from 2.1.1 can update their package dependency. See [MIGRATING-TO-2.2.0.md](MIGRATING-TO-2.2.0.md).
+
 ## New in 2.1.1
 
 `PreviewGeneratorCoordinator` can now choose the scene cache folder: `init(concurrencyLimit:sceneCache:)` and
@@ -514,7 +521,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.1.1")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.2.0")
 ]
 ```
 
