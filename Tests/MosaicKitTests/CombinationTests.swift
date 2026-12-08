@@ -250,7 +250,7 @@ private extension ComboConfig {
     static let baseDNA:       ColorDNAStyle?       = nil
     static let baseDNAPos:    ColorDNAPosition     = .bottom
 
-    /// Generates all 200 combination descriptors.
+    /// Generates the active density, layout and aspect-ratio combinations.
     static func makeAll() -> [ComboConfig] {
         var configs: [ComboConfig] = []
         var idx = 1
@@ -279,17 +279,17 @@ private extension ComboConfig {
             idx += 1
         }
         
-        // G01 – density sweep (7)
+        // G01 – density sweep (XXL and XL)
         for d in [DensityConfig.xxl, DensityConfig.xl] {
          add(group: "G01-density", density: d)
          }
          
-         // G02 – layout type sweep (5)
+         // G02 – classic layout
         for l in [LayoutType.classic] {
          add(group: "G02-layout", layout: l)
          }
          
-         // G03 – aspect ratio sweep (5)
+         // G03 – all aspect ratios
          for a in AspectRatio.allCases {
          add(group: "G03-aspect", aspect: a)
          }
@@ -301,62 +301,6 @@ private extension ComboConfig {
             }
         }
         
-        
-       /*  // G04 – includeMetadata sweep (2)
-         for m in [true, false] {
-         add(group: "G04-metadata", meta: m)
-         }*/
-         
-         
-         
-         // G06 – frame label position sweep (5)
-      //      for p in [FrameLabelPosition.topLeft, .topRight, .bottomLeft, .bottomRight, .center] {
-         
-         
-         // G08 – watermark sweep (2)
-         //  add(group: "G08-watermark", wm: nil)
-         // add(group: "G08-watermark", wm: "© Test Studio")
-         
-         // G09 – Color DNA sweep: off + 2 styles × 2 positions = 5
-   /*      add(group: "G09-colorDNA")   // off
-         for style in [ColorDNAStyle.barcode, .gradient] {
-         for pos in [ColorDNAPosition.bottom] {
-         add(group: "G09-colorDNA", dnaStyle: style, dnaPos: pos)
-         }
-         }*/
-         
-        
-        // G11 – density × layout cross-product (7 × 5 = 35)
-   /*     for d in DensityConfig.allCases {
-            for l in [LayoutType.custom] {
-                for a in AspectRatio.allCases {
-                    add(group: "G11-dens×layxasp", density: d, layout: l, aspect: a)
-                }
-            }
-        }*/
-
-       
-
-    /*    // G13 – overlay matrix: labelFmt(3) × labelBg(3) × watermark(2) × colorDNA(5) = 90
-        let dnaStates: [(ColorDNAStyle?, ColorDNAPosition)] = [
-            (nil,       .bottom),
-            (.barcode,  .bottom),
-           
-     
-            (.gradient, .top)
-        ]
-        for lf in [FrameLabelFormat.timestamp] {
-            for lb in [FrameLabelBackground.pill] {
-                for wm in [String?.none] {
-                    for (dnaS, dnaP) in dnaStates {
-                        add(group: "G13-overlay",
-                            labelFmt: lf, labelBg: lb,
-                            wm: wm, dnaStyle: dnaS, dnaPos: dnaP)
-                    }
-                }
-            }
-        }*/
-
         return configs
     }
 }
@@ -484,27 +428,7 @@ private func timingSummary(_ results: [ComboResult]) -> String {
 
 // MARK: - Test Suite
 
-/// Generates a mosaic for every combination of mosaic-configuration parameters
-/// and produces a timing-impact report in `TARGET_Folder`.
-///
-/// ## Totals
-/// | Group | Description                        | Count |
-/// |-------|------------------------------------|-------|
-/// | G01   | density sweep                      |     7 |
-/// | G02   | layout type sweep                  |     5 |
-/// | G03   | aspect ratio sweep                 |     5 |
-/// | G04   | includeMetadata sweep              |     2 |
-/// | G05   | frame-label format sweep           |     3 |
-/// | G06   | frame-label position sweep         |     5 |
-/// | G07   | frame-label background sweep       |     3 |
-/// | G08   | watermark sweep                    |     2 |
-/// | G09   | Color DNA sweep                    |     5 |
-/// | G10   | header height sweep                |     3 |
-/// | G11   | density × layout cross-product     |    35 |
-/// | G12   | density × aspect cross-product     |    35 |
-/// | G13   | full overlay matrix (fmt×bg×wm×DNA)|    90 |
-/// | **—** | **Total**                          | **200** |
-///
+/// Exercises two densities, classic layout, every aspect ratio, and custom layout across both densities
 /// ## Fixed settings for every combination
 /// - width: **4000 px**
 /// - format: **HEIF**
@@ -548,7 +472,7 @@ struct CombinationTests {
 
     // MARK: Main test
 
-    @Test("Generate all 200 parameter combinations and produce timing report")
+    @Test("Generate the active parameter combinations and produce timing report")
     func runAllCombinations() async throws {
 
         // ── Guard: skip when no video is provided ─────────────────────────────

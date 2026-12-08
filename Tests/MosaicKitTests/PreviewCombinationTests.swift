@@ -148,148 +148,15 @@ private struct PreviewComboConfig: Sendable {
 
 private extension PreviewComboConfig {
 
-    /// Builds all parameter combinations across three export engines.
-    ///
-    /// The shared axes are:
-    /// - `targetDuration`          [60 s, 120 s]              ×2
-    /// - `density`                 [S, XXS]                   ×2
-    /// - `includeAudio`            [true]                     ×1
-    /// - `minimumExtractDuration`  [1.0 s, 3.0 s]             ×2
-    /// - `maximumPlaybackSpeed`    [1.2×, 1.5×, 2.0×]         ×3
-    ///   → 24 base combinations per export variant
-    ///
-    /// Per export engine:
-    /// - **Native** (`.native`)  ×2 presets  → 48 combos
-    /// - **SJS**    (`.sjs`)     ×1 preset   → 24 combos
-    /// - **FFmpeg** (`.ffmpeg`)  ×3 variants → 72 combos
-    ///   (only added when an ffmpeg binary is available; silently omitted otherwise)
-    ///
-    ///   FFmpeg variants (fastest first):
-    ///   1. `hevc_videotoolbox` / superfast / -q:v 50 (hardware, real-time)
-    ///   2. `hevc_videotoolbox` / fast      / -q:v 65 (hardware, real-time)
-    ///   3. `libx264`           / fast      / CRF 23  (software fallback)
-    ///
-    /// Total **with** ffmpeg: **144** | without ffmpeg: **72**
-    ///
-    /// Enable with:
-    /// ```bash
-    /// MOSAICKIT_PREVIEW_COMBO_RUN=1 MOSAICKIT_LOCALVIDEO1=/path/a.mp4 swift test --filter PreviewCombinationTests
-    /// # Optionally override the ffmpeg path:
-    /// MOSAICKIT_FFMPEG_PATH=/opt/homebrew/bin/ffmpeg MOSAICKIT_PREVIEW_COMBO_RUN=1 swift test --filter PreviewCombinationTests
-    /// ```
+    /// One 30-second SD preview per native preset, with audio and XL density.
     static func makeAll() -> [PreviewComboConfig] {
-        let durations:   [TimeInterval]          = [30]
-        let densities:   [DensityConfig]         = [.xl]
-        let audioValues: [Bool]                  = [true]
-        let minDurations:[TimeInterval]          = [2.0]
-        let maxSpeeds:   [Double]                = [1.0]
-        let maxResolutions: [ExportMaxResolution] = [.SD]
-
-        let nativePresets: [nativeExportPreset]  = nativeExportPreset.allCases
-        
-        // let sjsPresets: [SjSExportPreset]        = [.hevc]
-
-        // FFmpeg option variants — ordered from fastest to highest quality:
-        //
-        //  [0] hevc_videotoolbox / superfast / q:v 50  → hardware, real-time, low quality (fastest)
-        //  [1] hevc_videotoolbox / fast       / q:v 65 → hardware, real-time, good quality
-        //  [2] h264              / crf 23     / fast   → software H.264 fallback
-        //
-        // VideoToolbox variants are first so the fastest paths are exercised early in the run.
-        let ffmpegOptionsList: [FFmpegEncodingOptions] = [
-            // VideoToolbox — real-time, lowest acceptable quality (max speed)
-            FFmpegEncodingOptions(
-                videoCodec: .hevcVideoToolbox, crf: nil, speedPreset: .ultrafast,
-                maxResolution: ._4K , audioCodec: .aac, audioBitrate: "128k"
-            ),
-            FFmpegEncodingOptions(
-                videoCodec: .hevcVideoToolbox, crf: nil, speedPreset: .ultrafast,
-                maxResolution: ._1080p , audioCodec: .aac, audioBitrate: "128k"
-            ),
-            FFmpegEncodingOptions(
-                videoCodec: .hevcVideoToolbox, crf: nil, speedPreset: .ultrafast,
-                maxResolution: ._720p , audioCodec: .aac, audioBitrate: "128k"
-            ),
-            FFmpegEncodingOptions(
-                videoCodec: .hevcVideoToolbox, crf: nil, speedPreset: .ultrafast,
-                maxResolution: .sd , audioCodec: .aac, audioBitrate: "128k"
-            ),
-            
-           /* // VideoToolbox — real-time, balanced quality (preview sweet-spot)
-            FFmpegEncodingOptions(
-                videoCodec: .hevcVideoToolbox, crf: nil, speedPreset: .fast,
-                maxResolution: ._1080p, audioCodec: .aac, audioBitrate: "128k"
-            ),
-            // Software H.264 — cross-platform fallback
-            FFmpegEncodingOptions(
-                videoCodec: .h264, crf: 23, speedPreset: .fast,
-                maxResolution: ._1080p, audioCodec: .aac, audioBitrate: "128k"
-            ),*/
-        ]
-
-        let ffmpegPath = ffmpegBinaryPath  // nil → omit FFmpeg branch
-        if ffmpegPath == nil {
-            print("⚠️  ffmpeg not found — FFmpeg combinations will be skipped.")
-            print("    Set MOSAICKIT_FFMPEG_PATH or install via Homebrew (`brew install ffmpeg`).\n")
+        nativeExportPreset.allCases.enumerated().map { index, preset in
+            PreviewComboConfig(
+                index: index + 1, targetDuration: 30, density: .xl, includeAudio: true,
+                exportMode: .native, nativePreset: preset, sjsPreset: nil, ffmpegOptions: nil,
+                minimumExtractDuration: 2, maximumPlaybackSpeed: 1, maxRes: .SD
+            )
         }
-
-        var configs: [PreviewComboConfig] = []
-        var idx = 1
-
-        for dur in durations {
-            for dens in densities {
-                for audio in audioValues {
-                    for minDur in minDurations {
-                        for maxSpd in maxSpeeds {
-                            for maxRes in maxResolutions {
-                                
-                                // --- Native export ---
-                                for preset in nativePresets {
-                                    configs.append(PreviewComboConfig(
-                                        index: idx, targetDuration: dur, density: dens,
-                                        includeAudio: audio,
-                                        exportMode: .native,
-                                        nativePreset: preset, sjsPreset: nil, ffmpegOptions: nil,
-                                        minimumExtractDuration: minDur, maximumPlaybackSpeed: maxSpd, maxRes: maxRes
-                                    ))
-                                    idx += 1
-                                }
-                            }
-                         /*
-
-                            // --- SJS export ---
-                                       for preset in sjsPresets {
-                                configs.append(PreviewComboConfig(
-                                    index: idx, targetDuration: dur, density: dens,
-                                    includeAudio: audio,
-                                    exportMode: .sjs,
-                                    nativePreset: nil, sjsPreset: preset, ffmpegOptions: nil,
-                                    minimumExtractDuration: minDur, maximumPlaybackSpeed: maxSpd
-                                ))
-                                idx += 1
-                            }
-
-                            // --- FFmpeg export (only when binary is available) ---
-                         if ffmpegPath != nil {
-                                for options in ffmpegOptionsList {
-                                    configs.append(PreviewComboConfig(
-                                        index: idx, targetDuration: dur, density: dens,
-                                        includeAudio: audio,
-                                        exportMode: .ffmpeg,
-                                        nativePreset: nil, sjsPreset: nil, ffmpegOptions: options,
-                                        minimumExtractDuration: minDur, maximumPlaybackSpeed: maxSpd
-                                    ))
-                                    idx += 1
-                                }
-                            }
-                            */
-                        }
-                    }
-                }
-            }
-        }
-
-        return configs
     }
 }
 
@@ -368,37 +235,11 @@ private func previewTimingSummary(results: [PreviewComboResult], label: String) 
 
 // MARK: - Suite
 
-/// Exhaustive preview-generation parameter combination tests covering all three export engines.
+/// Native preview export matrix, one configuration per native preset.
 ///
 /// Runs three ordered phases against the real video files `MOSAICKIT_LOCALVIDEO1…4`.
 /// All output is saved to `<MOSAICKIT_OUTPUTFOLDER or temp>/PreviewCombinations/<timestamp>/` and is
 /// **not deleted** after the test completes.
-///
-/// ## Combination matrix
-///
-/// Shared axes (24 base combinations):
-///
-/// | Parameter                | Values                      |
-/// |:-------------------------|:----------------------------|
-/// | `targetDuration`         | 60 s, 120 s                 |
-/// | `density`                | S, XXS                      |
-/// | `includeAudio`           | true                        |
-/// | `minimumExtractDuration` | 1.0 s, 3.0 s                |
-/// | `maximumPlaybackSpeed`   | 1.2×, 1.5×, 2.0×            |
-///
-/// Per export engine:
-///
-/// | Engine   | Variants                                         | Combos |
-/// |:---------|:-------------------------------------------------|-------:|
-/// | Native   | MediumQuality, LowQuality                        | 48     |
-/// | SJS      | h264_lowAutoLevel                                | 24     |
-/// | FFmpeg ¹ | hevc_vt/superfast, hevc_vt/fast, h264/CRF23/fast | 72     |
-///
-/// ¹ FFmpeg combos are included only when an `ffmpeg` binary is discoverable.
-///   Override the path via `MOSAICKIT_FFMPEG_PATH=/path/to/ffmpeg`.
-///   VideoToolbox variants use `-realtime 1` and `-q:v` (no `-preset`/`-crf`).
-///
-/// Total **with** ffmpeg: **144** | without: **72**
 ///
 /// ## Phases
 /// - **Phase 1**: `MOSAICKIT_LOCALVIDEO1` — all combos, sequential
@@ -408,8 +249,6 @@ private func previewTimingSummary(results: [PreviewComboResult], label: String) 
 /// ## Run
 /// ```bash
 /// MOSAICKIT_PREVIEW_COMBO_RUN=1 MOSAICKIT_LOCALVIDEO1=/path/a.mp4 swift test --filter PreviewCombinationTests
-/// # With a custom ffmpeg path:
-/// MOSAICKIT_FFMPEG_PATH=/opt/homebrew/bin/ffmpeg MOSAICKIT_PREVIEW_COMBO_RUN=1 swift test --filter PreviewCombinationTests
 /// ```
 ///
 /// The test is silently skipped when `MOSAICKIT_PREVIEW_COMBO_RUN` is not set so it does not block CI.
@@ -435,7 +274,6 @@ struct PreviewCombinationTests {
     }
 
     /// All parameter combinations — built once at suite load.
-    /// FFmpeg combos are included only when an ffmpeg binary is found.
     private static let allCombos: [PreviewComboConfig] = PreviewComboConfig.makeAll()
 
     // MARK: Helpers
@@ -461,9 +299,6 @@ struct PreviewCombinationTests {
 
     private func printHeader(phase: Int, videos: [String], combosPerVideo: Int) {
         let bar = String(repeating: "─", count: 72)
-        let ffmpegNote = PreviewComboConfig.ffmpegBinaryPath != nil
-            ? "ffmpeg: \(PreviewComboConfig.ffmpegBinaryPath!)"
-            : "ffmpeg: not found (FFmpeg combos skipped)"
         print("""
 
         🎬 Phase \(phase) — \(videos.joined(separator: " → "))
@@ -471,7 +306,6 @@ struct PreviewCombinationTests {
           Combinations per video : \(combosPerVideo)
           Total runs             : \(combosPerVideo * videos.count)
           Output                 : \(Self.runOutputDirectory.path)
-          \(ffmpegNote)
         \(bar)
         """)
     }
