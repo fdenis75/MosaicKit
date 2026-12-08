@@ -154,7 +154,7 @@ Every PR updates its row here (status) and the matching §4.2 / §6.1 entries in
 |---|---|---|
 | P-1 | done; baseline recorded 2026-09-30 (§8.1) | #39 |
 | P-2 | done (found I-26) | #40 |
-| S-1 | done | #38 |
+| S-1 | done | #38. The [quality plan](QUALITY_PLAN.md) follows up on I-25 with unused private helpers and a Metal kernel. |
 | S-2 | done; benchmark gate passed (§8.1) | #41 |
 | S-3 | done; A/B/A benchmark gate passed (§8.1) | #42 |
 | S-4 | done; I-26 still open (see A-26) | #43 |

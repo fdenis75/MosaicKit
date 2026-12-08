@@ -54,58 +54,18 @@ private struct PreviewComboConfig: Sendable {
   let targetDuration: TimeInterval
   let density: DensityConfig
   let includeAudio: Bool
-  /// Selects the export engine for this combination.
-  let exportMode: PreviewExportMode
-  /// Preset used when `exportMode == .native`. `nil` → quality-derived.
-  let nativePreset: nativeExportPreset?
-  /// Preset used when `exportMode == .sjs`. `nil` → quality-derived.
-  let sjsPreset: SjSExportPreset?
-  /// Encoding options forwarded to ffmpeg when `exportMode == .ffmpeg`.
-  /// `nil` → derived from `compressionQuality` via `FFmpegEncodingOptions.from(quality:format:)`.
-  let ffmpegOptions: FFmpegEncodingOptions?
+  let nativePreset: nativeExportPreset
   let minimumExtractDuration: TimeInterval
   let maximumPlaybackSpeed: Double
   let maxRes: ExportMaxResolution?
-  // MARK: FFmpeg binary discovery
-
-  /// Resolves the ffmpeg binary path from, in order:
-  ///  1. `MOSAICKIT_FFMPEG_PATH` environment variable
-  ///  2. `/opt/homebrew/bin/ffmpeg`  (Apple Silicon Homebrew)
-  ///  3. `/usr/local/bin/ffmpeg`     (Intel Homebrew / custom installs)
-  ///  4. `/usr/bin/ffmpeg`           (system, rare)
-  ///
-  /// Returns `nil` when no executable is found; FFmpeg combos are silently
-  /// omitted from the matrix in that case.
-  static var ffmpegBinaryPath: String? { TestEnvironment.ffmpegPath }
-
   // MARK: Short name
 
   var shortName: String {
     let dur = "\(Int(targetDuration))s"
     let dens = density.name.lowercased()
     let audio = includeAudio ? "aud" : "noaud"
-    let exportTag: String
-    switch exportMode {
-    case .native:
-      let preset = (nativePreset?.displayString ?? "auto").replacingOccurrences(of: " ", with: "_")
-      exportTag = "nat_\(preset)"
-    case .sjs:
-      let preset = (sjsPreset?.displayString ?? "def").replacingOccurrences(of: " ", with: "_")
-      exportTag = "sjs_\(preset)"
-    case .ffmpeg:
-      let codec = ffmpegOptions?.videoCodec.tag ?? "auto"
-      let qualityTag: String
-      if let opts = ffmpegOptions {
-        if opts.videoCodec.isVideoToolbox {
-          qualityTag = "q\(opts.speedPreset.videoToolboxQuality)"
-        } else {
-          qualityTag = opts.crf.map { "crf\($0)" } ?? "qdef"
-        }
-      } else {
-        qualityTag = "qdef"
-      }
-      exportTag = "ffmpeg_\(codec)_\(qualityTag)"
-    }
+    let preset = nativePreset.displayString.replacingOccurrences(of: " ", with: "_")
+    let exportTag = "nat_\(preset)"
     let minD = "min\(numStr(minimumExtractDuration))s"
     let maxS = "max\(numStr(maximumPlaybackSpeed))x"
     return String(
@@ -135,12 +95,9 @@ private struct PreviewComboConfig: Sendable {
       outputDirectory: outputDirectory,
       fullPathInName: false,
       compressionQuality: 0.8,
-      exportMode: exportMode,
+      exportMode: .native,
       exportPresetName: nativePreset,
-      sjSExportPresetName: sjsPreset,
-      ffmpegBinaryPath: exportMode == .ffmpeg ? Self.ffmpegBinaryPath : nil,
-      ffmpegTempFolder: nil,  // auto-create under system temp
-      ffmpegEncodingOptions: ffmpegOptions
+      sjSExportPresetName: nil
     )
     config.outputDirectoryTemplate = "{root}"
     config.overwrite = false
@@ -158,7 +115,7 @@ private extension PreviewComboConfig {
     nativeExportPreset.allCases.enumerated().map { index, preset in
       PreviewComboConfig(
         index: index + 1, targetDuration: 30, density: .xl, includeAudio: true,
-        exportMode: .native, nativePreset: preset, sjsPreset: nil, ffmpegOptions: nil,
+        nativePreset: preset,
         minimumExtractDuration: 2, maximumPlaybackSpeed: 1, maxRes: .SD
       )
     }
@@ -172,24 +129,9 @@ private func previewTimingSummary(results: [PreviewComboResult], label: String) 
   let bar = String(repeating: "═", count: 72)
   var out = "Preview Combination Test — \(label)\n\(bar)\n\n"
 
-  // Per-mode breakdown
-  let byMode: [(String, [PreviewComboResult])] = [
-    ("native", results.filter { $0.comboName.contains("_nat_") }),
-    ("sjs", results.filter { $0.comboName.contains("_sjs_") }),
-    ("ffmpeg", results.filter { $0.comboName.contains("_ffmpeg_") }),
-  ]
-  let modeSummary =
-    byMode
-    .filter { !$0.1.isEmpty }
-    .map { name, rs in
-      let s = rs.filter(\.succeeded).count
-      return "\(name): \(s)/\(rs.count)"
-    }
-    .joined(separator: "  |  ")
-
   out +=
     "Runs    : \(results.count) total  |  \(ok.count) succeeded  |  \(results.count - ok.count) failed\n"
-  out += "By mode : \(modeSummary)\n"
+  out += "Export  : native\n"
 
   guard !ok.isEmpty else { out += "\nNo successful runs.\n"; return out }
 
@@ -208,18 +150,10 @@ private func previewTimingSummary(results: [PreviewComboResult], label: String) 
   }
   out += "\n"
 
-  // Per-mode timing
-  out += "PER-MODE (successful runs)\n" + String(repeating: "─", count: 52) + "\n"
-  for (name, rs) in byMode {
-    let okRs = rs.filter(\.succeeded)
-    guard !okRs.isEmpty else { continue }
-    let ts = okRs.map(\.elapsed)
-    let mean = ts.reduce(0, +) / Double(ts.count)
-    out += String(
-      format: "  %-8@  n=%4d  mean=%6.1fs  min=%5.1fs  max=%6.1fs\n",
-      name as NSString, okRs.count, mean, ts.min()!, ts.max()!)
-  }
-  out += "\n"
+  let times = ok.map(\.elapsed)
+  out += String(
+    format: "Native export: n=%d  mean=%.1fs  min=%.1fs  max=%.1fs\n\n",
+    times.count, times.reduce(0, +) / Double(times.count), times.min()!, times.max()!)
 
   // Slowest 10
   let slowest = ok.sorted { $0.elapsed > $1.elapsed }.prefix(10)
