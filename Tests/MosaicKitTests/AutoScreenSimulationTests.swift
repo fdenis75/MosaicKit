@@ -55,8 +55,6 @@ struct AutoScreenSimulationTests {
         var count = 0
         for device in Self.devices {
             for (label, screen) in device.screens() {
-          //  let folder = root.appendingPathComponent(label, isDirectory: true)
-             //   try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 for density in DensityConfig.allCases {
                     var config = MosaicConfiguration(width: 1000, density: density, format: .jpeg,
                                                      layout: LayoutConfiguration(layoutType: .auto),

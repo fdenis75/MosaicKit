@@ -342,43 +342,6 @@ public final class ThumbnailProcessor: Sendable {
         return stream
     }
 
-    private func makeImageStream(
-        file: URL, layout: MosaicLayout, asset: AVAsset, accurate: Bool
-    ) -> AsyncThrowingStream<(index: Int, image: CGImage, timestamp: String), Error> {
-        let generator = configureGenerator(for: asset, accurate: accurate, preview: false, layout: layout)
-        let cancellation = ImageGeneratorCancellation([generator])
-        nonisolated(unsafe) let assetRef = asset
-        nonisolated(unsafe) let generatorRef = generator
-        let (stream, continuation) = AsyncThrowingStream<(index: Int, image: CGImage, timestamp: String), Error>.makeStream()
-        let producer = Task {
-            do {
-                let duration = try await assetRef.load(.duration).seconds
-                let times = calculateExtractionTimes(duration: duration, count: layout.positions.count)
-                var index = 0
-                for try await result in generatorRef.images(for: times) {
-                    try Task.checkCancellation()
-                    switch result {
-                    case .success(_, let image, let actualTime):
-                        continuation.yield((index, image, formatTimestamp(seconds: actualTime.seconds)))
-                    case .failure(_, let error):
-                        throw MosaicError.processingFailed("Frame extraction failed: \(error.localizedDescription)")
-                    }
-                    index += 1
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-        continuation.onTermination = { _ in
-            producer.cancel()
-            cancellation.cancel()
-        }
-        return stream
-    }
-
-
-    
     // MARK: - Private Methods
     
     /// Track performance metrics

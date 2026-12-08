@@ -711,29 +711,6 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
         }
     }
 
-    private var extractTimingFilenameComponent: String? {
-        guard minimumExtractDuration != nil || maximumPlaybackSpeed != nil else {
-            return nil
-        }
-
-        let minimumLabel = minimumExtractDuration.map { "min\(Self.filenameNumber($0))s" } ?? "minoff"
-        let maximumLabel = maximumPlaybackSpeed.map { "max\(Self.filenameNumber($0))x" } ?? "maxoff"
-        return "\(minimumLabel)_\(maximumLabel)"
-    }
-
-    private static func filenameNumber(_ value: Double) -> String {
-        var formatted = String(format: "%.2f", value)
-        while formatted.hasSuffix("0") {
-            formatted.removeLast()
-        }
-        if formatted.hasSuffix(".") {
-            formatted.removeLast()
-        }
-        return formatted
-            .replacingOccurrences(of: "-", with: "m")
-            .replacingOccurrences(of: ".", with: "p")
-    }
-
     // MARK: - Hashable
 
     public func hash(into hasher: inout Hasher) {

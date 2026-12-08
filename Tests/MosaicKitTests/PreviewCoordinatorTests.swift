@@ -27,15 +27,6 @@ struct PreviewCoordinatorTests {
     // MARK: - Environment helpers
 
     private var folderURL: URL? { TestEnvironment.localFolder }
-    private static let runTimestamp: String = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        return f.string(from: Date())
-    }()
-
-  //  private static let runOutputDirectory: URL =
-//        folderURL.appendingPathComponent(runTimestamp)
     
     private var ffmpegBinaryPath: String? { TestEnvironment.ffmpegPath }
 
@@ -43,18 +34,11 @@ struct PreviewCoordinatorTests {
         TestEnvironment.flag("MOSAICKIT_PREVIEW_RECURSIVE")
     }
 
-    private var isCIMode: Bool {
-        TestEnvironment.isCIMode
-    }
 
     // MARK: - Tests
 
     @Test("Batch preview generation timing across concurrency settings 1/2/4/8")
     func batchPreviewGeneration() async throws {
-    /*    guard !isCIMode else {
-            print("⏭️  Skipped: MOSAICKIT_SUITE_MODE=none")
-            return
-        }*/
 
         guard let folder = folderURL else {
             print("⏭️  Skipped: set MOSAICKIT_LOCALFOLDER to a directory containing video files")
@@ -131,7 +115,6 @@ struct PreviewCoordinatorTests {
 
             let coordinator = PreviewGeneratorCoordinator(concurrencyLimit: concurrency)
             let startTime = Date()
-            let progressTracker = ProgressBucketTracker()
 
             let results = try await coordinator.generatePreviewsForBatch(
                 videos: videos,
@@ -142,14 +125,8 @@ struct PreviewCoordinatorTests {
                     print("  ⏳ Queued:    \(progress.video.title)")
                 case .analyzing, .detectingScenes, .extracting, .composing:
                     return
-                 //   print("  🔄 \(progress.status.displayLabel.padding(toLength: 22, withPad: " ", startingAt: 0)) \(progress.video.title)")
                 case .encoding, .saving:
                     return
-                 /*   let pct = Int(progress.progress * 100)
-                    let bucket = min(4, max(0, pct / 25))
-                    guard progressTracker.shouldReport(key: progress.video.title, bucket: bucket) else { break }
-                    let msg = progress.message.map { " — \($0)" } ?? ""
-                    print("  📊 \(progress.video.title): \(bucket * 25)%\(msg)")*/
                 case .completed:
                     let out = progress.outputURL?.lastPathComponent ?? ""
                     let secs = String(format: "%.1f", Date().timeIntervalSince(startTime))
@@ -206,20 +183,5 @@ struct PreviewCoordinatorTests {
             print(" \(conc) │ \(secs)   │ \(sp)   │ \(ok) │ \(ko)")
         }
         print("═════════════════════════════════════════════════════════════")
-    }
-}
-
-private final class ProgressBucketTracker: @unchecked Sendable {
-    private var buckets: [String: Int] = [:]
-    private let lock = NSLock()
-
-    func shouldReport(key: String, bucket: Int) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if (buckets[key] ?? -1) < bucket {
-            buckets[key] = bucket
-            return true
-        }
-        return false
     }
 }

@@ -22,7 +22,6 @@ public enum nativeExportPreset: String, Codable, Sendable, CaseIterable, Identif
     case AVAssetExportPresetLowQuality = "AVAssetExportPresetLowQuality"
     /// An SD quality H.264 preset (960x540).
     case AVAssetExportPreset960x540 = "AVAssetExportPreset960x540"
-//let preset = AVAssetExportPreset960x540
     /// The codec identifier associated with the preset.
     public var codec: String {
         switch self {

@@ -37,7 +37,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
     private let compositePipeline: MTLComputePipelineState
     private let fillPipeline: MTLComputePipelineState
     private let borderPipeline: MTLComputePipelineState
-    // Note: shadowPipeline removed - unused in codebase
     
     private let ciContext: CIContext
 
@@ -133,14 +132,12 @@ public final class MetalImageProcessor: @unchecked Sendable {
             self.compositePipeline = try device.makeComputePipelineState(function: compositeFunction)
             self.fillPipeline = try device.makeComputePipelineState(function: fillFunction)
             self.borderPipeline = try device.makeComputePipelineState(function: borderFunction)
-            // Note: shadowPipeline removed - unused shader
 
             logger.debug("✅ Created all compute pipelines")
         } catch {
             logger.error("❌ Failed to create compute pipeline: \(error.localizedDescription)")
             throw MetalProcessorError.pipelineCreationFailed
         }
-     //   logger.debug("✅ Metal image processor initialized successfully")
     }
     
     // MARK: - Public Methods
@@ -203,7 +200,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
 
         let width = cgImage.width
         let height = cgImage.height
-   //     print("width: \(width), height: \(height)")
 
         // Create a texture descriptor with proper alpha channel support
         let textureDescriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -245,7 +241,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
             texture.replace(region: region, mipmapLevel: 0, withBytes: data, bytesPerRow: bytesPerRow)
         }
 
-   //     logger.debug("✅ Created Metal texture: \(width)x\(height)")
         return texture
     }
     
@@ -295,7 +290,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
             throw MetalProcessorError.cgImageCreationFailed
         }
         
- //       logger.debug("✅ Created CGImage from texture: \(width)x\(height)")
         return cgImage
     }
     
@@ -380,7 +374,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
             }
         }
 
-      //  logger.debug("✅ Scaled texture: \(texture.width)x\(texture.height) -> \(outputTexture.width)x\(outputTexture.height)")
         return outputTexture
     }
     
@@ -440,7 +433,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
             }
         }
 
-       // logger.debug("✅ Composited texture at position: (\(position.x), \(position.y))")
     }
     
     /// Create a new texture filled with a solid color
@@ -508,7 +500,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
             }
         }
 
-       // logger.debug("✅ Created filled texture: \(outputTexture.width)x\(outputTexture.height)")
         return outputTexture
     }
     
@@ -578,7 +569,6 @@ public final class MetalImageProcessor: @unchecked Sendable {
             }
         }
 
-    //    logger.debug("✅ Added border at position: (\(position.x), \(position.y)), size: \(size.width)x\(size.height)")
     }
 
 
