@@ -8,135 +8,156 @@ import OSLog
 /// Supports GIF, animated HEIC (HEICS), and animated WebP via `CGImageDestination`.
 public struct AnimatedGifGenerator: Sendable {
 
-    private static let logger = Logger(subsystem: "com.mosaicKit", category: "gif-generator")
+  private static let logger = Logger(subsystem: "com.mosaicKit", category: "gif-generator")
 
-    /// Saves an animated image to disk from an ordered array of frames.
-    /// - Parameters:
-    ///   - frames: Ordered sequence of frames (no timestamp overlay).
-    ///   - url: Destination file URL; the parent directory must already exist.
-    ///   - format: Container format (`gif`, `heic`, or `webp`). Defaults to `.gif`.
-    ///   - frameDelay: Duration each frame is displayed, in seconds.
-    ///   - overwrite: Whether publication may replace an existing output.
-    public static func save(
-        frames: [CGImage],
-        to url: URL,
-        format: AnimatedFormat = .gif,
-        frameDelay: Double = 1.0 / 10.0,
-        overwrite: Bool = true
-    ) throws {
-        guard !frames.isEmpty, frameDelay.isFinite, frameDelay > 0 else {
-            throw MosaicError.processingFailed("Animation requires frames and a finite positive delay")
-        }
-        try Task.checkCancellation()
-        let transaction = try OutputTransaction(finalURL: url, overwrite: overwrite)
-        defer { transaction.discard() }
+  /// Saves an animated image to disk from an ordered array of frames.
+  /// - Parameters:
+  ///   - frames: Ordered sequence of frames (no timestamp overlay).
+  ///   - url: Destination file URL; the parent directory must already exist.
+  ///   - format: Container format (`gif`, `heic`, or `webp`). Defaults to `.gif`.
+  ///   - frameDelay: Duration each frame is displayed, in seconds.
+  ///   - overwrite: Whether publication may replace an existing output.
+  public static func save(
+    frames: [CGImage],
+    to url: URL,
+    format: AnimatedFormat = .gif,
+    frameDelay: Double = 1.0 / 10.0,
+    overwrite: Bool = true
+  ) throws {
+    guard !frames.isEmpty, frameDelay.isFinite, frameDelay > 0 else {
+      throw MosaicError.processingFailed("Animation requires frames and a finite positive delay")
+    }
+    try Task.checkCancellation()
+    let transaction = try OutputTransaction(finalURL: url, overwrite: overwrite)
+    defer { transaction.discard() }
 
-        if format == .webp {
-            try saveWebP(frames: frames, to: transaction.stagingURL, frameDelay: frameDelay)
-            try transaction.commit()
-            return
-        }
-
-        guard format.isWritable else {
-            throw MosaicError.saveFailed(url, NSError(
-                domain: "com.mosaicKit",
-                code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "\(format.rawValue.uppercased()) animated writing is not supported by CGImageDestination on this platform"]
-            ))
-        }
-
-        guard let destination = CGImageDestinationCreateWithURL(
-            transaction.stagingURL as CFURL,
-            format.uti as CFString,
-            frames.count,
-            nil
-        ) else {
-            throw MosaicError.saveFailed(url, NSError(
-                domain: "com.mosaicKit",
-                code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "Could not create \(format.rawValue.uppercased()) image destination"]
-            ))
-        }
-
-        CGImageDestinationSetProperties(destination, containerProperties(for: format) as CFDictionary)
-
-        let frameProps = frameProperties(for: format, delay: frameDelay)
-        for frame in frames {
-            // Respects cancellation of the surrounding task when called from an
-            // async context; a no-op when there is no task.
-            try Task.checkCancellation()
-            CGImageDestinationAddImage(destination, frame, frameProps as CFDictionary)
-        }
-
-        guard CGImageDestinationFinalize(destination) else {
-            throw MosaicError.saveFailed(url, NSError(
-                domain: "com.mosaicKit",
-                code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "CGImageDestinationFinalize failed for \(format.rawValue.uppercased())"]
-            ))
-        }
-
-        try transaction.commit()
-        logger.debug("✅ \(format.rawValue.uppercased()) saved — \(frames.count) frames at \(String(format: "%.3f", frameDelay))s/frame → \(url.lastPathComponent)")
+    if format == .webp {
+      try saveWebP(frames: frames, to: transaction.stagingURL, frameDelay: frameDelay)
+      try transaction.commit()
+      return
     }
 
-    // MARK: - Private helpers
-
-    private static func saveWebP(frames: [CGImage], to url: URL, frameDelay: Double) throws {
-        guard let encoder = MosaicKitWebPSupport.encoder else {
-            throw MosaicKitWebPError.encoderNotRegistered
-        }
-        let data = try encoder.encodeAnimatedWebP(frames: frames, frameDelay: frameDelay)
-        try data.write(to: url)
-        logger.debug("✅ WEBP saved — \(frames.count) frames at \(String(format: "%.3f", frameDelay))s/frame → \(url.lastPathComponent)")
+    guard format.isWritable else {
+      throw MosaicError.saveFailed(
+        url,
+        NSError(
+          domain: "com.mosaicKit",
+          code: -1,
+          userInfo: [
+            NSLocalizedDescriptionKey:
+              "\(format.rawValue.uppercased()) animated writing is not supported by CGImageDestination on this platform"
+          ]
+        ))
     }
 
-    private static func containerProperties(for format: AnimatedFormat) -> [String: Any] {
-        switch format {
-        case .gif:
-            return [
-                kCGImagePropertyGIFDictionary as String: [
-                    kCGImagePropertyGIFLoopCount as String: 0  // 0 = loop forever
-                ]
-            ]
-        case .heic:
-            return [
-                kCGImagePropertyHEICSDictionary as String: [
-                    kCGImagePropertyHEICSLoopCount as String: 0
-                ]
-            ]
-        case .webp:
-            return [
-                kCGImagePropertyWebPDictionary as String: [
-                    kCGImagePropertyWebPLoopCount as String: 0
-                ]
-            ]
-        }
+    guard
+      let destination = CGImageDestinationCreateWithURL(
+        transaction.stagingURL as CFURL,
+        format.uti as CFString,
+        frames.count,
+        nil
+      )
+    else {
+      throw MosaicError.saveFailed(
+        url,
+        NSError(
+          domain: "com.mosaicKit",
+          code: -1,
+          userInfo: [
+            NSLocalizedDescriptionKey:
+              "Could not create \(format.rawValue.uppercased()) image destination"
+          ]
+        ))
     }
 
-    private static func frameProperties(for format: AnimatedFormat, delay: Double) -> [String: Any] {
-        switch format {
-        case .gif:
-            return [
-                kCGImagePropertyGIFDictionary as String: [
-                    kCGImagePropertyGIFDelayTime as String: delay,
-                    kCGImagePropertyGIFUnclampedDelayTime as String: delay
-                ]
-            ]
-        case .heic:
-            return [
-                kCGImagePropertyHEICSDictionary as String: [
-                    kCGImagePropertyHEICSDelayTime as String: delay,
-                    kCGImagePropertyHEICSUnclampedDelayTime as String: delay
-                ]
-            ]
-        case .webp:
-            return [
-                kCGImagePropertyWebPDictionary as String: [
-                    kCGImagePropertyWebPDelayTime as String: delay,
-                    kCGImagePropertyWebPUnclampedDelayTime as String: delay
-                ]
-            ]
-        }
+    CGImageDestinationSetProperties(destination, containerProperties(for: format) as CFDictionary)
+
+    let frameProps = frameProperties(for: format, delay: frameDelay)
+    for frame in frames {
+      // Respects cancellation of the surrounding task when called from an
+      // async context; a no-op when there is no task.
+      try Task.checkCancellation()
+      CGImageDestinationAddImage(destination, frame, frameProps as CFDictionary)
     }
+
+    guard CGImageDestinationFinalize(destination) else {
+      throw MosaicError.saveFailed(
+        url,
+        NSError(
+          domain: "com.mosaicKit",
+          code: -1,
+          userInfo: [
+            NSLocalizedDescriptionKey:
+              "CGImageDestinationFinalize failed for \(format.rawValue.uppercased())"
+          ]
+        ))
+    }
+
+    try transaction.commit()
+    logger.debug(
+      "✅ \(format.rawValue.uppercased()) saved — \(frames.count) frames at \(String(format: "%.3f", frameDelay))s/frame → \(url.lastPathComponent)"
+    )
+  }
+
+  // MARK: - Private helpers
+
+  private static func saveWebP(frames: [CGImage], to url: URL, frameDelay: Double) throws {
+    guard let encoder = MosaicKitWebPSupport.encoder else {
+      throw MosaicKitWebPError.encoderNotRegistered
+    }
+    let data = try encoder.encodeAnimatedWebP(frames: frames, frameDelay: frameDelay)
+    try data.write(to: url)
+    logger.debug(
+      "✅ WEBP saved — \(frames.count) frames at \(String(format: "%.3f", frameDelay))s/frame → \(url.lastPathComponent)"
+    )
+  }
+
+  private static func containerProperties(for format: AnimatedFormat) -> [String: Any] {
+    switch format {
+    case .gif:
+      return [
+        kCGImagePropertyGIFDictionary as String: [
+          kCGImagePropertyGIFLoopCount as String: 0  // 0 = loop forever
+        ]
+      ]
+    case .heic:
+      return [
+        kCGImagePropertyHEICSDictionary as String: [
+          kCGImagePropertyHEICSLoopCount as String: 0
+        ]
+      ]
+    case .webp:
+      return [
+        kCGImagePropertyWebPDictionary as String: [
+          kCGImagePropertyWebPLoopCount as String: 0
+        ]
+      ]
+    }
+  }
+
+  private static func frameProperties(for format: AnimatedFormat, delay: Double) -> [String: Any] {
+    switch format {
+    case .gif:
+      return [
+        kCGImagePropertyGIFDictionary as String: [
+          kCGImagePropertyGIFDelayTime as String: delay,
+          kCGImagePropertyGIFUnclampedDelayTime as String: delay,
+        ]
+      ]
+    case .heic:
+      return [
+        kCGImagePropertyHEICSDictionary as String: [
+          kCGImagePropertyHEICSDelayTime as String: delay,
+          kCGImagePropertyHEICSUnclampedDelayTime as String: delay,
+        ]
+      ]
+    case .webp:
+      return [
+        kCGImagePropertyWebPDictionary as String: [
+          kCGImagePropertyWebPDelayTime as String: delay,
+          kCGImagePropertyWebPUnclampedDelayTime as String: delay,
+        ]
+      ]
+    }
+  }
 }

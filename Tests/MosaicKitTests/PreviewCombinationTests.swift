@@ -6,231 +6,241 @@ import Testing
 // MARK: - Result
 
 private struct PreviewComboResult: Sendable {
-    let comboIndex: Int
-    let comboName: String
-    let videoFilename: String
-    let phase: Int
-    let elapsed: TimeInterval
-    let outputURL: URL?
-    let errorDescription: String?
-    var succeeded: Bool { errorDescription == nil }
+  let comboIndex: Int
+  let comboName: String
+  let videoFilename: String
+  let phase: Int
+  let elapsed: TimeInterval
+  let outputURL: URL?
+  let errorDescription: String?
+  var succeeded: Bool { errorDescription == nil }
 }
 
 // MARK: - Progress reporter
 
 private actor PreviewProgressReporter {
-    private let total: Int
-    private var completed = 0
+  private let total: Int
+  private var completed = 0
 
-    init(total: Int) { self.total = total }
+  init(total: Int) { self.total = total }
 
-    func record(_ result: PreviewComboResult) {
-        completed += 1
-        if result.succeeded {
-            print(String(format: "[%5d/%5d] ✅ P%d %-22@ %-56@ %.1fs",
-                         completed, total, result.phase,
-                         result.videoFilename as NSString,
-                         result.comboName as NSString,
-                         result.elapsed))
-        } else {
-            print(String(format: "[%5d/%5d] ❌ P%d %-22@ %-56@ %@",
-                         completed, total, result.phase,
-                         result.videoFilename as NSString,
-                         result.comboName as NSString,
-                         result.errorDescription ?? "unknown"))
-        }
-        fflush(stdout)
+  func record(_ result: PreviewComboResult) {
+    completed += 1
+    if result.succeeded {
+      print(
+        String(
+          format: "[%5d/%5d] ✅ P%d %-22@ %-56@ %.1fs",
+          completed, total, result.phase,
+          result.videoFilename as NSString,
+          result.comboName as NSString,
+          result.elapsed))
+    } else {
+      print(
+        String(
+          format: "[%5d/%5d] ❌ P%d %-22@ %-56@ %@",
+          completed, total, result.phase,
+          result.videoFilename as NSString,
+          result.comboName as NSString,
+          result.errorDescription ?? "unknown"))
     }
+    fflush(stdout)
+  }
 }
 
 // MARK: - Combination config descriptor
 
 private struct PreviewComboConfig: Sendable {
-    let index: Int
-    let targetDuration: TimeInterval
-    let density: DensityConfig
-    let includeAudio: Bool
-    /// Selects the export engine for this combination.
-    let exportMode: PreviewExportMode
-    /// Preset used when `exportMode == .native`. `nil` → quality-derived.
-    let nativePreset: nativeExportPreset?
-    /// Preset used when `exportMode == .sjs`. `nil` → quality-derived.
-    let sjsPreset: SjSExportPreset?
-    /// Encoding options forwarded to ffmpeg when `exportMode == .ffmpeg`.
-    /// `nil` → derived from `compressionQuality` via `FFmpegEncodingOptions.from(quality:format:)`.
-    let ffmpegOptions: FFmpegEncodingOptions?
-    let minimumExtractDuration: TimeInterval
-    let maximumPlaybackSpeed: Double
-    let maxRes: ExportMaxResolution?
-    // MARK: FFmpeg binary discovery
+  let index: Int
+  let targetDuration: TimeInterval
+  let density: DensityConfig
+  let includeAudio: Bool
+  /// Selects the export engine for this combination.
+  let exportMode: PreviewExportMode
+  /// Preset used when `exportMode == .native`. `nil` → quality-derived.
+  let nativePreset: nativeExportPreset?
+  /// Preset used when `exportMode == .sjs`. `nil` → quality-derived.
+  let sjsPreset: SjSExportPreset?
+  /// Encoding options forwarded to ffmpeg when `exportMode == .ffmpeg`.
+  /// `nil` → derived from `compressionQuality` via `FFmpegEncodingOptions.from(quality:format:)`.
+  let ffmpegOptions: FFmpegEncodingOptions?
+  let minimumExtractDuration: TimeInterval
+  let maximumPlaybackSpeed: Double
+  let maxRes: ExportMaxResolution?
+  // MARK: FFmpeg binary discovery
 
-    /// Resolves the ffmpeg binary path from, in order:
-    ///  1. `MOSAICKIT_FFMPEG_PATH` environment variable
-    ///  2. `/opt/homebrew/bin/ffmpeg`  (Apple Silicon Homebrew)
-    ///  3. `/usr/local/bin/ffmpeg`     (Intel Homebrew / custom installs)
-    ///  4. `/usr/bin/ffmpeg`           (system, rare)
-    ///
-    /// Returns `nil` when no executable is found; FFmpeg combos are silently
-    /// omitted from the matrix in that case.
-    static var ffmpegBinaryPath: String? { TestEnvironment.ffmpegPath }
+  /// Resolves the ffmpeg binary path from, in order:
+  ///  1. `MOSAICKIT_FFMPEG_PATH` environment variable
+  ///  2. `/opt/homebrew/bin/ffmpeg`  (Apple Silicon Homebrew)
+  ///  3. `/usr/local/bin/ffmpeg`     (Intel Homebrew / custom installs)
+  ///  4. `/usr/bin/ffmpeg`           (system, rare)
+  ///
+  /// Returns `nil` when no executable is found; FFmpeg combos are silently
+  /// omitted from the matrix in that case.
+  static var ffmpegBinaryPath: String? { TestEnvironment.ffmpegPath }
 
-    // MARK: Short name
+  // MARK: Short name
 
-    var shortName: String {
-        let dur   = "\(Int(targetDuration))s"
-        let dens  = density.name.lowercased()
-        let audio = includeAudio ? "aud" : "noaud"
-        let exportTag: String
-        switch exportMode {
-        case .native:
-            let preset = (nativePreset?.displayString ?? "auto").replacingOccurrences(of: " ", with: "_")
-            exportTag = "nat_\(preset)"
-        case .sjs:
-            let preset = (sjsPreset?.displayString ?? "def").replacingOccurrences(of: " ", with: "_")
-            exportTag = "sjs_\(preset)"
-        case .ffmpeg:
-            let codec = ffmpegOptions?.videoCodec.tag ?? "auto"
-            let qualityTag: String
-            if let opts = ffmpegOptions {
-                if opts.videoCodec.isVideoToolbox {
-                    qualityTag = "q\(opts.speedPreset.videoToolboxQuality)"
-                } else {
-                    qualityTag = opts.crf.map { "crf\($0)" } ?? "qdef"
-                }
-            } else {
-                qualityTag = "qdef"
-            }
-            exportTag = "ffmpeg_\(codec)_\(qualityTag)"
+  var shortName: String {
+    let dur = "\(Int(targetDuration))s"
+    let dens = density.name.lowercased()
+    let audio = includeAudio ? "aud" : "noaud"
+    let exportTag: String
+    switch exportMode {
+    case .native:
+      let preset = (nativePreset?.displayString ?? "auto").replacingOccurrences(of: " ", with: "_")
+      exportTag = "nat_\(preset)"
+    case .sjs:
+      let preset = (sjsPreset?.displayString ?? "def").replacingOccurrences(of: " ", with: "_")
+      exportTag = "sjs_\(preset)"
+    case .ffmpeg:
+      let codec = ffmpegOptions?.videoCodec.tag ?? "auto"
+      let qualityTag: String
+      if let opts = ffmpegOptions {
+        if opts.videoCodec.isVideoToolbox {
+          qualityTag = "q\(opts.speedPreset.videoToolboxQuality)"
+        } else {
+          qualityTag = opts.crf.map { "crf\($0)" } ?? "qdef"
         }
-        let minD = "min\(numStr(minimumExtractDuration))s"
-        let maxS = "max\(numStr(maximumPlaybackSpeed))x"
-        return String(format: "%04d_%@_%@_%@_%@_%@_%@",
-                      index, dur, dens, audio, exportTag, minD, maxS)
+      } else {
+        qualityTag = "qdef"
+      }
+      exportTag = "ffmpeg_\(codec)_\(qualityTag)"
     }
+    let minD = "min\(numStr(minimumExtractDuration))s"
+    let maxS = "max\(numStr(maximumPlaybackSpeed))x"
+    return String(
+      format: "%04d_%@_%@_%@_%@_%@_%@",
+      index, dur, dens, audio, exportTag, minD, maxS)
+  }
 
-    private func numStr(_ v: Double) -> String {
-        var s = String(format: "%.2f", v)
-        while s.hasSuffix("0") { s.removeLast() }
-        if s.hasSuffix(".") { s.removeLast() }
-        return s.replacingOccurrences(of: ".", with: "p")
-    }
+  private func numStr(_ v: Double) -> String {
+    var s = String(format: "%.2f", v)
+    while s.hasSuffix("0") { s.removeLast() }
+    if s.hasSuffix(".") { s.removeLast() }
+    return s.replacingOccurrences(of: ".", with: "p")
+  }
 
-    // MARK: Config builder
+  // MARK: Config builder
 
-    /// Build a `PreviewConfiguration` that writes output directly to `outputDirectory`
-    /// (no "movieprev" subfolder) and skips files that already exist.
-    func makeConfig(outputDirectory: URL) -> PreviewConfiguration {
-        var config = PreviewConfiguration(
-            targetDuration: targetDuration,
-            minimumExtractDuration: minimumExtractDuration,
-            maximumPlaybackSpeed: maximumPlaybackSpeed,
-            density: density,
-            format: .mp4,
-            includeAudio: includeAudio,
-            outputDirectory: outputDirectory,
-            fullPathInName: false,
-            compressionQuality: 0.8,
-            exportMode: exportMode,
-            exportPresetName: nativePreset,
-            sjSExportPresetName: sjsPreset,
-            ffmpegBinaryPath: exportMode == .ffmpeg ? Self.ffmpegBinaryPath : nil,
-            ffmpegTempFolder: nil,   // auto-create under system temp
-            ffmpegEncodingOptions: ffmpegOptions
-        )
-        config.outputDirectoryTemplate = "{root}"
-        config.overwrite = false
-        config.exportMaxResolution = maxRes
-        return config
-    }
+  /// Build a `PreviewConfiguration` that writes output directly to `outputDirectory`
+  /// (no "movieprev" subfolder) and skips files that already exist.
+  func makeConfig(outputDirectory: URL) -> PreviewConfiguration {
+    var config = PreviewConfiguration(
+      targetDuration: targetDuration,
+      minimumExtractDuration: minimumExtractDuration,
+      maximumPlaybackSpeed: maximumPlaybackSpeed,
+      density: density,
+      format: .mp4,
+      includeAudio: includeAudio,
+      outputDirectory: outputDirectory,
+      fullPathInName: false,
+      compressionQuality: 0.8,
+      exportMode: exportMode,
+      exportPresetName: nativePreset,
+      sjSExportPresetName: sjsPreset,
+      ffmpegBinaryPath: exportMode == .ffmpeg ? Self.ffmpegBinaryPath : nil,
+      ffmpegTempFolder: nil,  // auto-create under system temp
+      ffmpegEncodingOptions: ffmpegOptions
+    )
+    config.outputDirectoryTemplate = "{root}"
+    config.overwrite = false
+    config.exportMaxResolution = maxRes
+    return config
+  }
 }
 
 // MARK: - Combination matrix builder
 
 private extension PreviewComboConfig {
 
-    /// One 30-second SD preview per native preset, with audio and XL density.
-    static func makeAll() -> [PreviewComboConfig] {
-        nativeExportPreset.allCases.enumerated().map { index, preset in
-            PreviewComboConfig(
-                index: index + 1, targetDuration: 30, density: .xl, includeAudio: true,
-                exportMode: .native, nativePreset: preset, sjsPreset: nil, ffmpegOptions: nil,
-                minimumExtractDuration: 2, maximumPlaybackSpeed: 1, maxRes: .SD
-            )
-        }
+  /// One 30-second SD preview per native preset, with audio and XL density.
+  static func makeAll() -> [PreviewComboConfig] {
+    nativeExportPreset.allCases.enumerated().map { index, preset in
+      PreviewComboConfig(
+        index: index + 1, targetDuration: 30, density: .xl, includeAudio: true,
+        exportMode: .native, nativePreset: preset, sjsPreset: nil, ffmpegOptions: nil,
+        minimumExtractDuration: 2, maximumPlaybackSpeed: 1, maxRes: .SD
+      )
     }
+  }
 }
 
 // MARK: - Timing / failure report
 
 private func previewTimingSummary(results: [PreviewComboResult], label: String) -> String {
-    let ok  = results.filter(\.succeeded)
-    let bar = String(repeating: "═", count: 72)
-    var out = "Preview Combination Test — \(label)\n\(bar)\n\n"
+  let ok = results.filter(\.succeeded)
+  let bar = String(repeating: "═", count: 72)
+  var out = "Preview Combination Test — \(label)\n\(bar)\n\n"
 
-    // Per-mode breakdown
-    let byMode: [(String, [PreviewComboResult])] = [
-        ("native", results.filter { $0.comboName.contains("_nat_") }),
-        ("sjs",    results.filter { $0.comboName.contains("_sjs_") }),
-        ("ffmpeg", results.filter { $0.comboName.contains("_ffmpeg_") }),
-    ]
-    let modeSummary = byMode
-        .filter { !$0.1.isEmpty }
-        .map { name, rs in
-            let s = rs.filter(\.succeeded).count
-            return "\(name): \(s)/\(rs.count)"
-        }
-        .joined(separator: "  |  ")
-
-    out += "Runs    : \(results.count) total  |  \(ok.count) succeeded  |  \(results.count - ok.count) failed\n"
-    out += "By mode : \(modeSummary)\n"
-
-    guard !ok.isEmpty else { out += "\nNo successful runs.\n"; return out }
-
-    out += String(format: "Wall    : %.0f s\n\n", ok.map(\.elapsed).reduce(0, +))
-
-    // Per-video breakdown
-    var vBuckets: [String: [TimeInterval]] = [:]
-    for r in ok { vBuckets[r.videoFilename, default: []].append(r.elapsed) }
-    out += "PER-VIDEO\n" + String(repeating: "─", count: 52) + "\n"
-    for vid in vBuckets.keys.sorted() {
-        let ts = vBuckets[vid]!
-        let mean = ts.reduce(0, +) / Double(ts.count)
-        out += String(format: "  %-24@  n=%4d  mean=%6.1fs  min=%5.1fs  max=%6.1fs\n",
-                      vid as NSString, ts.count, mean, ts.min()!, ts.max()!)
+  // Per-mode breakdown
+  let byMode: [(String, [PreviewComboResult])] = [
+    ("native", results.filter { $0.comboName.contains("_nat_") }),
+    ("sjs", results.filter { $0.comboName.contains("_sjs_") }),
+    ("ffmpeg", results.filter { $0.comboName.contains("_ffmpeg_") }),
+  ]
+  let modeSummary =
+    byMode
+    .filter { !$0.1.isEmpty }
+    .map { name, rs in
+      let s = rs.filter(\.succeeded).count
+      return "\(name): \(s)/\(rs.count)"
     }
-    out += "\n"
+    .joined(separator: "  |  ")
 
-    // Per-mode timing
-    out += "PER-MODE (successful runs)\n" + String(repeating: "─", count: 52) + "\n"
-    for (name, rs) in byMode {
-        let okRs = rs.filter(\.succeeded)
-        guard !okRs.isEmpty else { continue }
-        let ts   = okRs.map(\.elapsed)
-        let mean = ts.reduce(0, +) / Double(ts.count)
-        out += String(format: "  %-8@  n=%4d  mean=%6.1fs  min=%5.1fs  max=%6.1fs\n",
-                      name as NSString, okRs.count, mean, ts.min()!, ts.max()!)
+  out +=
+    "Runs    : \(results.count) total  |  \(ok.count) succeeded  |  \(results.count - ok.count) failed\n"
+  out += "By mode : \(modeSummary)\n"
+
+  guard !ok.isEmpty else { out += "\nNo successful runs.\n"; return out }
+
+  out += String(format: "Wall    : %.0f s\n\n", ok.map(\.elapsed).reduce(0, +))
+
+  // Per-video breakdown
+  var vBuckets: [String: [TimeInterval]] = [:]
+  for r in ok { vBuckets[r.videoFilename, default: []].append(r.elapsed) }
+  out += "PER-VIDEO\n" + String(repeating: "─", count: 52) + "\n"
+  for vid in vBuckets.keys.sorted() {
+    let ts = vBuckets[vid]!
+    let mean = ts.reduce(0, +) / Double(ts.count)
+    out += String(
+      format: "  %-24@  n=%4d  mean=%6.1fs  min=%5.1fs  max=%6.1fs\n",
+      vid as NSString, ts.count, mean, ts.min()!, ts.max()!)
+  }
+  out += "\n"
+
+  // Per-mode timing
+  out += "PER-MODE (successful runs)\n" + String(repeating: "─", count: 52) + "\n"
+  for (name, rs) in byMode {
+    let okRs = rs.filter(\.succeeded)
+    guard !okRs.isEmpty else { continue }
+    let ts = okRs.map(\.elapsed)
+    let mean = ts.reduce(0, +) / Double(ts.count)
+    out += String(
+      format: "  %-8@  n=%4d  mean=%6.1fs  min=%5.1fs  max=%6.1fs\n",
+      name as NSString, okRs.count, mean, ts.min()!, ts.max()!)
+  }
+  out += "\n"
+
+  // Slowest 10
+  let slowest = ok.sorted { $0.elapsed > $1.elapsed }.prefix(10)
+  out += "SLOWEST 10\n" + String(repeating: "─", count: 52) + "\n"
+  for r in slowest {
+    out += String(
+      format: "  %6.1fs  %-22@ %@\n", r.elapsed, r.videoFilename as NSString, r.comboName)
+  }
+  out += "\n"
+
+  // Failures
+  let failed = results.filter { !$0.succeeded }
+  if !failed.isEmpty {
+    out += "FAILED (\(failed.count))\n" + String(repeating: "─", count: 52) + "\n"
+    for r in failed {
+      out += "  P\(r.phase) [\(r.videoFilename)] \(r.comboName)\n"
+      out += "  → \(r.errorDescription ?? "unknown error")\n\n"
     }
-    out += "\n"
+  }
 
-    // Slowest 10
-    let slowest = ok.sorted { $0.elapsed > $1.elapsed }.prefix(10)
-    out += "SLOWEST 10\n" + String(repeating: "─", count: 52) + "\n"
-    for r in slowest {
-        out += String(format: "  %6.1fs  %-22@ %@\n", r.elapsed, r.videoFilename as NSString, r.comboName)
-    }
-    out += "\n"
-
-    // Failures
-    let failed = results.filter { !$0.succeeded }
-    if !failed.isEmpty {
-        out += "FAILED (\(failed.count))\n" + String(repeating: "─", count: 52) + "\n"
-        for r in failed {
-            out += "  P\(r.phase) [\(r.videoFilename)] \(r.comboName)\n"
-            out += "  → \(r.errorDescription ?? "unknown error")\n\n"
-        }
-    }
-
-    return out
+  return out
 }
 
 // MARK: - Suite
@@ -255,268 +265,281 @@ private func previewTimingSummary(results: [PreviewComboResult], label: String) 
 @Suite("Preview Combination Tests", .serialized)
 struct PreviewCombinationTests {
 
-    // MARK: Constants
+  // MARK: Constants
 
-    /// Timestamp determined once at suite start; all three phases write to the same directory.
-    private static let runTimestamp: String = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-        return f.string(from: Date())
-    }()
+  /// Timestamp determined once at suite start; all three phases write to the same directory.
+  private static let runTimestamp: String = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "yyyy-MM-dd_HH-mm-ss"
+    return f.string(from: Date())
+  }()
 
-    private static let runOutputDirectory: URL =
-        ((try? TestEnvironment.outputFolder(named: "PreviewCombinations")) ?? FileManager.default.temporaryDirectory)
-            .appendingPathComponent(runTimestamp)
+  private static let runOutputDirectory: URL =
+    ((try? TestEnvironment.outputFolder(named: "PreviewCombinations"))
+    ?? FileManager.default.temporaryDirectory)
+    .appendingPathComponent(runTimestamp)
 
-    private static var isEnabled: Bool {
-        TestEnvironment.flag("MOSAICKIT_PREVIEW_COMBO_RUN")
+  private static var isEnabled: Bool {
+    TestEnvironment.flag("MOSAICKIT_PREVIEW_COMBO_RUN")
+  }
+
+  /// All parameter combinations — built once at suite load.
+  private static let allCombos: [PreviewComboConfig] = PreviewComboConfig.makeAll()
+
+  // MARK: Helpers
+
+  /// The `MOSAICKIT_LOCALVIDEO<n>` files for the given 1-based slots, or `nil` (after
+  /// printing why) when one of them is unset or missing.
+  private func requireVideos(_ slots: [Int]) -> [URL]? {
+    let urls = slots.compactMap(TestEnvironment.localVideo)
+    guard urls.count == slots.count else {
+      let keys = slots.map { TestEnvironment.localVideoKeys[$0 - 1] }.joined(separator: ", ")
+      print("⏭️  Skipped: set \(keys) to existing video files")
+      return nil
     }
+    return urls
+  }
 
-    /// All parameter combinations — built once at suite load.
-    private static let allCombos: [PreviewComboConfig] = PreviewComboConfig.makeAll()
+  private func ensureOutputDirectory() throws {
+    try FileManager.default.createDirectory(
+      at: Self.runOutputDirectory,
+      withIntermediateDirectories: true
+    )
+  }
 
-    // MARK: Helpers
+  private func printHeader(phase: Int, videos: [String], combosPerVideo: Int) {
+    let bar = String(repeating: "─", count: 72)
+    print(
+      """
 
-    /// The `MOSAICKIT_LOCALVIDEO<n>` files for the given 1-based slots, or `nil` (after
-    /// printing why) when one of them is unset or missing.
-    private func requireVideos(_ slots: [Int]) -> [URL]? {
-        let urls = slots.compactMap(TestEnvironment.localVideo)
-        guard urls.count == slots.count else {
-            let keys = slots.map { TestEnvironment.localVideoKeys[$0 - 1] }.joined(separator: ", ")
-            print("⏭️  Skipped: set \(keys) to existing video files")
-            return nil
-        }
-        return urls
-    }
+      🎬 Phase \(phase) — \(videos.joined(separator: " → "))
+      \(bar)
+        Combinations per video : \(combosPerVideo)
+        Total runs             : \(combosPerVideo * videos.count)
+        Output                 : \(Self.runOutputDirectory.path)
+      \(bar)
+      """)
+  }
 
-    private func ensureOutputDirectory() throws {
-        try FileManager.default.createDirectory(
-            at: Self.runOutputDirectory,
-            withIntermediateDirectories: true
-        )
-    }
+  // MARK: - Phase 1 ── LOCALVIDEO1, all combos, sequential
 
-    private func printHeader(phase: Int, videos: [String], combosPerVideo: Int) {
-        let bar = String(repeating: "─", count: 72)
-        print("""
+  @Test("Phase 1 – LOCALVIDEO1, combinations sequential")
+  func phase1_singleVideo() async throws {
+    guard Self.isEnabled else {
+      print(
+        """
 
-        🎬 Phase \(phase) — \(videos.joined(separator: " → "))
-        \(bar)
-          Combinations per video : \(combosPerVideo)
-          Total runs             : \(combosPerVideo * videos.count)
-          Output                 : \(Self.runOutputDirectory.path)
-        \(bar)
+        ⚠️  PreviewCombinationTests skipped — MOSAICKIT_PREVIEW_COMBO_RUN is not set.
+            Run with:
+              MOSAICKIT_PREVIEW_COMBO_RUN=1 MOSAICKIT_LOCALVIDEO1=/path/to/video.mp4 swift test --filter PreviewCombinationTests
+
         """)
+      return
     }
 
-    // MARK: - Phase 1 ── LOCALVIDEO1, all combos, sequential
+    try ensureOutputDirectory()
 
-    @Test("Phase 1 – LOCALVIDEO1, combinations sequential")
-    func phase1_singleVideo() async throws {
-        guard Self.isEnabled else {
-            print("""
+    let combos = Self.allCombos
+    let outputDir = Self.runOutputDirectory
+    guard let urls = requireVideos([1]) else { return }
+    let video = await VideoInput(url: urls[0])
+    let reporter = PreviewProgressReporter(total: combos.count)
 
-            ⚠️  PreviewCombinationTests skipped — MOSAICKIT_PREVIEW_COMBO_RUN is not set.
-                Run with:
-                  MOSAICKIT_PREVIEW_COMBO_RUN=1 MOSAICKIT_LOCALVIDEO1=/path/to/video.mp4 swift test --filter PreviewCombinationTests
+    printHeader(phase: 1, videos: [urls[0].lastPathComponent], combosPerVideo: combos.count)
+    print(
+      String(
+        format: "  Video info: %@  %.0fs  %dx%d\n",
+        video.title, video.duration ?? 0,
+        Int(video.width ?? 0), Int(video.height ?? 0)))
 
-            """)
-            return
+    var results: [PreviewComboResult] = []
+    results.reserveCapacity(combos.count)
+    let generator = PreviewVideoGenerator()
+
+    for combo in combos {
+      let config = combo.makeConfig(outputDirectory: outputDir)
+      let start = Date()
+      do {
+        let outputURL = try await generator.generate(for: video, config: config)
+        let r = PreviewComboResult(
+          comboIndex: combo.index, comboName: combo.shortName,
+          videoFilename: urls[0].lastPathComponent, phase: 1,
+          elapsed: Date().timeIntervalSince(start),
+          outputURL: outputURL, errorDescription: nil)
+        results.append(r)
+        await reporter.record(r)
+      } catch {
+        let r = PreviewComboResult(
+          comboIndex: combo.index, comboName: combo.shortName,
+          videoFilename: urls[0].lastPathComponent, phase: 1,
+          elapsed: Date().timeIntervalSince(start),
+          outputURL: nil, errorDescription: error.localizedDescription)
+        results.append(r)
+        await reporter.record(r)
+      }
+    }
+
+    let succeeded = results.filter(\.succeeded).count
+    print("\n── Phase 1 complete: \(succeeded)/\(results.count) succeeded ──\n")
+
+    let summary = previewTimingSummary(
+      results: results, label: "Phase 1 — \(urls[0].lastPathComponent)")
+    let reportURL = outputDir.appendingPathComponent("phase1_report.txt")
+    try summary.write(to: reportURL, atomically: true, encoding: .utf8)
+    print(summary)
+    print("📄 Report: \(reportURL.path)\n")
+
+    #expect(succeeded > 0, "Phase 1: expected at least one successful preview generation")
+  }
+
+  // MARK: - Phase 2 ── LOCALVIDEO1 → LOCALVIDEO2, sequential
+
+  @Test("Phase 2 – LOCALVIDEO1 then LOCALVIDEO2, sequential")
+  func phase2_sequentialVideos() async throws {
+    guard Self.isEnabled else { return }
+
+    try ensureOutputDirectory()
+
+    let combos = Self.allCombos
+    let outputDir = Self.runOutputDirectory
+    guard let urls = requireVideos([1, 2]) else { return }
+    let filenames = urls.map(\.lastPathComponent)
+    let reporter = PreviewProgressReporter(total: combos.count * filenames.count)
+
+    printHeader(phase: 2, videos: filenames, combosPerVideo: combos.count)
+
+    var allResults: [PreviewComboResult] = []
+    allResults.reserveCapacity(combos.count * filenames.count)
+
+    for (filename, fileURL) in zip(filenames, urls) {
+      let video = await VideoInput(url: fileURL)
+      let generator = PreviewVideoGenerator()
+
+      print(
+        String(
+          format: "\n  ▶  %@  %.0fs  %dx%d",
+          filename, video.duration ?? 0,
+          Int(video.width ?? 0), Int(video.height ?? 0)))
+
+      for combo in combos {
+        let config = combo.makeConfig(outputDirectory: outputDir)
+        let start = Date()
+        do {
+          let outputURL = try await generator.generate(for: video, config: config)
+          let r = PreviewComboResult(
+            comboIndex: combo.index, comboName: combo.shortName,
+            videoFilename: filename, phase: 2,
+            elapsed: Date().timeIntervalSince(start),
+            outputURL: outputURL, errorDescription: nil)
+          allResults.append(r)
+          await reporter.record(r)
+        } catch {
+          let r = PreviewComboResult(
+            comboIndex: combo.index, comboName: combo.shortName,
+            videoFilename: filename, phase: 2,
+            elapsed: Date().timeIntervalSince(start),
+            outputURL: nil, errorDescription: error.localizedDescription)
+          allResults.append(r)
+          await reporter.record(r)
         }
+      }
+    }
 
-        try ensureOutputDirectory()
+    let succeeded = allResults.filter(\.succeeded).count
+    print("\n── Phase 2 complete: \(succeeded)/\(allResults.count) succeeded ──\n")
 
-        let combos    = Self.allCombos
-        let outputDir = Self.runOutputDirectory
-        guard let urls = requireVideos([1]) else { return }
-        let video     = await VideoInput(url: urls[0])
-        let reporter  = PreviewProgressReporter(total: combos.count)
+    let summary = previewTimingSummary(
+      results: allResults, label: "Phase 2 — \(filenames.joined(separator: " + "))")
+    let reportURL = outputDir.appendingPathComponent("phase2_report.txt")
+    try summary.write(to: reportURL, atomically: true, encoding: .utf8)
+    print(summary)
+    print("📄 Report: \(reportURL.path)\n")
 
-        printHeader(phase: 1, videos: [urls[0].lastPathComponent], combosPerVideo: combos.count)
-        print(String(format: "  Video info: %@  %.0fs  %dx%d\n",
-                     video.title, video.duration ?? 0,
-                     Int(video.width ?? 0), Int(video.height ?? 0)))
+    #expect(succeeded > 0, "Phase 2: expected at least one successful preview generation")
+  }
 
-        var results: [PreviewComboResult] = []
-        results.reserveCapacity(combos.count)
-        let generator = PreviewVideoGenerator()
+  // MARK: - Phase 3 ── LOCALVIDEO1…4, concurrent
 
-        for combo in combos {
+  @Test("Phase 3 – LOCALVIDEO1…4 concurrent")
+  func phase3_concurrentVideos() async throws {
+    guard Self.isEnabled else { return }
+
+    try ensureOutputDirectory()
+
+    let combos = Self.allCombos
+    let outputDir = Self.runOutputDirectory
+    guard let urls = requireVideos([1, 2, 3, 4]) else { return }
+    let filenames = urls.map(\.lastPathComponent)
+    let reporter = PreviewProgressReporter(total: combos.count * filenames.count)
+
+    printHeader(phase: 3, videos: filenames, combosPerVideo: combos.count)
+
+    // Load all four VideoInputs sequentially (metadata reads are fast)
+    var videos: [(filename: String, input: VideoInput)] = []
+    for (filename, fileURL) in zip(filenames, urls) {
+      let input = await VideoInput(url: fileURL)
+      videos.append((filename, input))
+      print(
+        String(
+          format: "  ↳ %@  %.0fs  %dx%d",
+          filename, input.duration ?? 0,
+          Int(input.width ?? 0), Int(input.height ?? 0)))
+    }
+    print("")
+
+    // Four tasks run concurrently; each task processes its video's combos sequentially
+    let allResults: [PreviewComboResult] = await withTaskGroup(of: [PreviewComboResult].self) {
+      group in
+
+      for (filename, video) in videos {
+        group.addTask {
+          var taskResults: [PreviewComboResult] = []
+          taskResults.reserveCapacity(combos.count)
+          let generator = PreviewVideoGenerator()
+
+          for combo in combos {
             let config = combo.makeConfig(outputDirectory: outputDir)
-            let start  = Date()
+            let start = Date()
             do {
-                let outputURL = try await generator.generate(for: video, config: config)
-                let r = PreviewComboResult(
-                    comboIndex: combo.index, comboName: combo.shortName,
-                    videoFilename: urls[0].lastPathComponent, phase: 1,
-                    elapsed: Date().timeIntervalSince(start),
-                    outputURL: outputURL, errorDescription: nil)
-                results.append(r)
-                await reporter.record(r)
+              let outputURL = try await generator.generate(for: video, config: config)
+              let r = PreviewComboResult(
+                comboIndex: combo.index, comboName: combo.shortName,
+                videoFilename: filename, phase: 3,
+                elapsed: Date().timeIntervalSince(start),
+                outputURL: outputURL, errorDescription: nil)
+              taskResults.append(r)
+              await reporter.record(r)
             } catch {
-                let r = PreviewComboResult(
-                    comboIndex: combo.index, comboName: combo.shortName,
-                    videoFilename: urls[0].lastPathComponent, phase: 1,
-                    elapsed: Date().timeIntervalSince(start),
-                    outputURL: nil, errorDescription: error.localizedDescription)
-                results.append(r)
-                await reporter.record(r)
+              let r = PreviewComboResult(
+                comboIndex: combo.index, comboName: combo.shortName,
+                videoFilename: filename, phase: 3,
+                elapsed: Date().timeIntervalSince(start),
+                outputURL: nil, errorDescription: error.localizedDescription)
+              taskResults.append(r)
+              await reporter.record(r)
             }
+          }
+
+          return taskResults
         }
+      }
 
-        let succeeded = results.filter(\.succeeded).count
-        print("\n── Phase 1 complete: \(succeeded)/\(results.count) succeeded ──\n")
-
-        let summary = previewTimingSummary(results: results, label: "Phase 1 — \(urls[0].lastPathComponent)")
-        let reportURL = outputDir.appendingPathComponent("phase1_report.txt")
-        try summary.write(to: reportURL, atomically: true, encoding: .utf8)
-        print(summary)
-        print("📄 Report: \(reportURL.path)\n")
-
-        #expect(succeeded > 0, "Phase 1: expected at least one successful preview generation")
+      var collected: [PreviewComboResult] = []
+      for await batch in group { collected.append(contentsOf: batch) }
+      return collected
     }
 
-    // MARK: - Phase 2 ── LOCALVIDEO1 → LOCALVIDEO2, sequential
+    let succeeded = allResults.filter(\.succeeded).count
+    print("\n── Phase 3 complete: \(succeeded)/\(allResults.count) succeeded ──\n")
 
-    @Test("Phase 2 – LOCALVIDEO1 then LOCALVIDEO2, sequential")
-    func phase2_sequentialVideos() async throws {
-        guard Self.isEnabled else { return }
+    let summary = previewTimingSummary(
+      results: allResults, label: "Phase 3 — Concurrent (4 videos)")
+    let reportURL = outputDir.appendingPathComponent("phase3_report.txt")
+    try summary.write(to: reportURL, atomically: true, encoding: .utf8)
+    print(summary)
+    print("📄 Report: \(reportURL.path)\n")
 
-        try ensureOutputDirectory()
-
-        let combos    = Self.allCombos
-        let outputDir = Self.runOutputDirectory
-        guard let urls = requireVideos([1, 2]) else { return }
-        let filenames = urls.map(\.lastPathComponent)
-        let reporter  = PreviewProgressReporter(total: combos.count * filenames.count)
-
-        printHeader(phase: 2, videos: filenames, combosPerVideo: combos.count)
-
-        var allResults: [PreviewComboResult] = []
-        allResults.reserveCapacity(combos.count * filenames.count)
-
-        for (filename, fileURL) in zip(filenames, urls) {
-            let video     = await VideoInput(url: fileURL)
-            let generator = PreviewVideoGenerator()
-
-            print(String(format: "\n  ▶  %@  %.0fs  %dx%d",
-                         filename, video.duration ?? 0,
-                         Int(video.width ?? 0), Int(video.height ?? 0)))
-
-            for combo in combos {
-                let config = combo.makeConfig(outputDirectory: outputDir)
-                let start  = Date()
-                do {
-                    let outputURL = try await generator.generate(for: video, config: config)
-                    let r = PreviewComboResult(
-                        comboIndex: combo.index, comboName: combo.shortName,
-                        videoFilename: filename, phase: 2,
-                        elapsed: Date().timeIntervalSince(start),
-                        outputURL: outputURL, errorDescription: nil)
-                    allResults.append(r)
-                    await reporter.record(r)
-                } catch {
-                    let r = PreviewComboResult(
-                        comboIndex: combo.index, comboName: combo.shortName,
-                        videoFilename: filename, phase: 2,
-                        elapsed: Date().timeIntervalSince(start),
-                        outputURL: nil, errorDescription: error.localizedDescription)
-                    allResults.append(r)
-                    await reporter.record(r)
-                }
-            }
-        }
-
-        let succeeded = allResults.filter(\.succeeded).count
-        print("\n── Phase 2 complete: \(succeeded)/\(allResults.count) succeeded ──\n")
-
-        let summary = previewTimingSummary(results: allResults, label: "Phase 2 — \(filenames.joined(separator: " + "))")
-        let reportURL = outputDir.appendingPathComponent("phase2_report.txt")
-        try summary.write(to: reportURL, atomically: true, encoding: .utf8)
-        print(summary)
-        print("📄 Report: \(reportURL.path)\n")
-
-        #expect(succeeded > 0, "Phase 2: expected at least one successful preview generation")
-    }
-
-    // MARK: - Phase 3 ── LOCALVIDEO1…4, concurrent
-
-    @Test("Phase 3 – LOCALVIDEO1…4 concurrent")
-    func phase3_concurrentVideos() async throws {
-        guard Self.isEnabled else { return }
-
-        try ensureOutputDirectory()
-
-        let combos    = Self.allCombos
-        let outputDir = Self.runOutputDirectory
-        guard let urls = requireVideos([1, 2, 3, 4]) else { return }
-        let filenames = urls.map(\.lastPathComponent)
-        let reporter  = PreviewProgressReporter(total: combos.count * filenames.count)
-
-        printHeader(phase: 3, videos: filenames, combosPerVideo: combos.count)
-
-        // Load all four VideoInputs sequentially (metadata reads are fast)
-        var videos: [(filename: String, input: VideoInput)] = []
-        for (filename, fileURL) in zip(filenames, urls) {
-            let input = await VideoInput(url: fileURL)
-            videos.append((filename, input))
-            print(String(format: "  ↳ %@  %.0fs  %dx%d",
-                         filename, input.duration ?? 0,
-                         Int(input.width ?? 0), Int(input.height ?? 0)))
-        }
-        print("")
-
-        // Four tasks run concurrently; each task processes its video's combos sequentially
-        let allResults: [PreviewComboResult] = await withTaskGroup(of: [PreviewComboResult].self) { group in
-
-            for (filename, video) in videos {
-                group.addTask {
-                    var taskResults: [PreviewComboResult] = []
-                    taskResults.reserveCapacity(combos.count)
-                    let generator = PreviewVideoGenerator()
-
-                    for combo in combos {
-                        let config = combo.makeConfig(outputDirectory: outputDir)
-                        let start  = Date()
-                        do {
-                            let outputURL = try await generator.generate(for: video, config: config)
-                            let r = PreviewComboResult(
-                                comboIndex: combo.index, comboName: combo.shortName,
-                                videoFilename: filename, phase: 3,
-                                elapsed: Date().timeIntervalSince(start),
-                                outputURL: outputURL, errorDescription: nil)
-                            taskResults.append(r)
-                            await reporter.record(r)
-                        } catch {
-                            let r = PreviewComboResult(
-                                comboIndex: combo.index, comboName: combo.shortName,
-                                videoFilename: filename, phase: 3,
-                                elapsed: Date().timeIntervalSince(start),
-                                outputURL: nil, errorDescription: error.localizedDescription)
-                            taskResults.append(r)
-                            await reporter.record(r)
-                        }
-                    }
-
-                    return taskResults
-                }
-            }
-
-            var collected: [PreviewComboResult] = []
-            for await batch in group { collected.append(contentsOf: batch) }
-            return collected
-        }
-
-        let succeeded = allResults.filter(\.succeeded).count
-        print("\n── Phase 3 complete: \(succeeded)/\(allResults.count) succeeded ──\n")
-
-        let summary = previewTimingSummary(results: allResults, label: "Phase 3 — Concurrent (4 videos)")
-        let reportURL = outputDir.appendingPathComponent("phase3_report.txt")
-        try summary.write(to: reportURL, atomically: true, encoding: .utf8)
-        print(summary)
-        print("📄 Report: \(reportURL.path)\n")
-
-        #expect(succeeded > 0, "Phase 3: expected at least one successful preview generation")
-    }
+    #expect(succeeded > 0, "Phase 3: expected at least one successful preview generation")
+  }
 }
