@@ -29,7 +29,7 @@ MosaicKit/
     └── PreviewCompositionExample.swift
 ```
 
-Build the DocC catalog into browsable API documentation with `swift package generate-documentation`.
+Build the DocC catalog into browsable API documentation with `xcodebuild docbuild -scheme MosaicKit -destination 'generic/platform=macOS'`.
 
 ## 🚀 Getting Started
 
@@ -50,7 +50,7 @@ Build the DocC catalog into browsable API documentation with `swift package gene
 
 ### I need API documentation
 👉 **Reference**: the DocC catalog at `Sources/MosaicKit.docc/`
-- Build it with `swift package generate-documentation`, or browse the `.md` sources directly
+- Build it with `xcodebuild docbuild -scheme MosaicKit -destination 'generic/platform=macOS'`, or browse the `.md` sources directly
 - Every public type, method, and property is documented in Sources/ doc comments and surfaced there
 
 ### I want working code examples
@@ -119,7 +119,7 @@ Build the DocC catalog into browsable API documentation with `swift package gene
 - DocC `Articles/BackgroundProcessing.md` - wrapping generation in `BGContinuedProcessingTask`
 
 ### API Reference
-- The DocC catalog at `Sources/MosaicKit.docc/` (build with `swift package generate-documentation`)
+- The DocC catalog at `Sources/MosaicKit.docc/` (build with `xcodebuild docbuild -scheme MosaicKit -destination 'generic/platform=macOS'`)
 - Doc comments on every public type in `Sources/`
 
 ## 🎯 Common Tasks
@@ -149,7 +149,7 @@ Build the DocC catalog into browsable API documentation with `swift package gene
 3. See [Examples/AdvancedExample.swift](Examples/AdvancedExample.swift)
 
 ### "I need the API details"
-1. Build the DocC catalog with `swift package generate-documentation`, or browse `Sources/MosaicKit.docc/`
+1. Build the DocC catalog with `xcodebuild docbuild -scheme MosaicKit -destination 'generic/platform=macOS'`, or browse `Sources/MosaicKit.docc/`
 2. Use the doc comments on public types in `Sources/` as the source of truth
 3. Reference code examples in [Examples/](Examples/)
 

@@ -380,7 +380,7 @@ No test fetches a remote file: the URLs in the tests are synthetic. Add a new ex
 ```bash
 swift build                              # Debug build
 swift build -c release                   # Release build
-swift package generate-documentation     # DocC
+xcodebuild docbuild -scheme MosaicKit -destination 'generic/platform=macOS'     # DocC
 ```
 
 Everything goes through `swift`. The `Makefile` (and its `scripts/xcbuild.sh` helper) targets an

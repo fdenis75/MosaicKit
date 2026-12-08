@@ -23,7 +23,7 @@ Add MosaicKit via Swift Package Manager:
 ```swift
 // Package.swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.1.1")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.2.0")
 ]
 ```
 
@@ -32,6 +32,7 @@ Or in Xcode: **File → Add Package Dependencies**
 ## Step 2: Import and Create a Generator
 
 ```swift
+import Foundation
 import MosaicKit
 
 // Construct the Metal engine directly — there's no factory or platform switch.

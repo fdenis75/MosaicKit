@@ -2,10 +2,6 @@
 
 Learn how to integrate MosaicKit into your project and generate your first video mosaic.
 
-@Metadata {
-    @PageImage(purpose: card, source: "mosaic-hero")
-}
-
 ## Overview
 
 MosaicKit makes it easy to create beautiful video mosaics with just a few lines of code. This guide will walk you through installation, basic usage, and your first mosaic generation.
@@ -25,12 +21,11 @@ Alternatively, add it to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.1.1")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.2.0")
 ]
 ```
 
-Link the `MosaicKit` product for mosaic and preview generation. If you also need `.webp` /
-`.heic`-animated output, additionally link the separate `MosaicKitWebP` product and call
+Link the `MosaicKit` product for mosaic and preview generation. For still or animated WebP output, additionally link the separate `MosaicKitWebP` product and call
 `MosaicKitWebP.register()` once at startup (before generating any WebP output) — it's kept
 out of the main `MosaicKit` product so that only clients that write WebP compile
 [libwebp](https://github.com/SDWebImage/libwebp-Xcode) (built from source):
@@ -62,6 +57,7 @@ MosaicKitWebP.register()
 Generate a mosaic from a single video file:
 
 ```swift
+import Foundation
 import MosaicKit
 
 // 1. Create a generator

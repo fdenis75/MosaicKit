@@ -2,11 +2,11 @@ version: 1
 builder:
   configs:
     # macOS builds with documentation
-    - documentation_targets: [MosaicKit]
+    - documentation_targets: [MosaicKit, MosaicKitWebP]
       platform: macos
       swift_version: 6.2
 
     # iOS builds with documentation
-    - documentation_targets: [MosaicKit]
+    - documentation_targets: [MosaicKit, MosaicKitWebP]
       platform: ios
       swift_version: 6.2

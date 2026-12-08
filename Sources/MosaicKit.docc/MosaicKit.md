@@ -3,7 +3,6 @@
 High-performance video mosaic generation with platform-optimized image processing for macOS and iOS.
 
 @Metadata {
-    @TechnologyRoot
     @Available(macOS, introduced: "26.0")
     @Available(iOS, introduced: "26.0")
 }
@@ -48,7 +47,6 @@ MosaicKit is a powerful Swift package that generates beautiful video mosaics by 
 - ``VideoSource``
 - ``VideoDiscoveryReport``
 - ``VideoDiscoveryFailure``
-- ``VideoMetadataExtractor``
 
 ### Thumbnail Extraction
 
@@ -89,7 +87,6 @@ WebP output (`OutputFormat.webp` / `AnimatedFormat.webp`) requires linking the s
 - ``PreviewConfiguration``
 - ``PreviewExportMode``
 - ``FFmpegEncodingOptions``
-- ``FFmpegEncoder``
 - ``PreviewGenerationProgress``
 - ``PreviewExportDescription``
 

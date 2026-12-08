@@ -50,7 +50,7 @@ swift build
 swift test
 
 # Build documentation
-swift package generate-documentation
+xcodebuild docbuild -scheme MosaicKit -destination 'generic/platform=macOS'
 ```
 
 ### Platform-Specific Testing
@@ -357,3 +357,20 @@ Does this apply to:
 - Check existing documentation in `/docs` and DocC catalog
 
 Thank you for contributing to MosaicKit!
+
+## Style and documentation checks
+
+Use Xcode 27.2 (swift-format 6.4.4) and SwiftLint 0.65.1 for the package quality checks.
+Run `scripts/check-style.sh` from the repository root. CI uses the same script. To format
+a file, run `xcrun swift-format format --in-place path/to/file.swift`. The package uses
+two spaces and a 100-column target. The configured formatter handles presentation.
+Review new public names and argument labels against the [Swift API Design Guidelines](https://docs.swift.org/latest/documentation/apiguidelines/).
+
+SwiftLint checks forced casts and tries, duplicate enum cases, identical operands,
+unused optional bindings and unhandled throwing tasks. The initial baseline records
+one intentional comparison of independent calls in the shot planner's determinism test.
+Review any baseline change separately. Concurrency design is reviewed independently.
+
+Run `scripts/check-docc.sh "$(mktemp -d)"` to build both products for macOS and iOS
+Simulator, generate the core module's coverage report and type-check the Quick Start.
+The quality workflow uploads documentation logs, coverage and lint results.

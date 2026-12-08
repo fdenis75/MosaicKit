@@ -10,31 +10,32 @@ import Synchronization
 /// `.webp` output link the additional `MosaicKitWebP` product and call
 /// `MosaicKitWebP.register()` once at startup.
 public protocol MosaicKitWebPEncoding: Sendable {
-    /// Encode a single still image as WebP.
-    func encodeStillWebP(_ image: CGImage, quality: Float) throws -> Data
-    /// Encode an ordered sequence of frames as an animated WebP.
-    func encodeAnimatedWebP(frames: [CGImage], frameDelay: Double) throws -> Data
+  /// Encode a single still image as WebP.
+  func encodeStillWebP(_ image: CGImage, quality: Float) throws -> Data
+  /// Encode an ordered sequence of frames as an animated WebP.
+  func encodeAnimatedWebP(frames: [CGImage], frameDelay: Double) throws -> Data
 }
 
 /// Registration point for the injected WebP encoder. Set by
 /// `MosaicKitWebP.register()`; `nil` until then.
 public enum MosaicKitWebPSupport {
-    private static let storage = Mutex<(any MosaicKitWebPEncoding)?>(nil)
+  private static let storage = Mutex<(any MosaicKitWebPEncoding)?>(nil)
 
-    /// Retrieves a stable encoder snapshot. Encoding runs outside the registry lock.
-    public static var encoder: (any MosaicKitWebPEncoding)? {
-        get { storage.withLock { $0 } }
-        set { storage.withLock { $0 = newValue } }
-    }
+  /// Retrieves a stable encoder snapshot. Encoding runs outside the registry lock.
+  public static var encoder: (any MosaicKitWebPEncoding)? {
+    get { storage.withLock { $0 } }
+    set { storage.withLock { $0 = newValue } }
+  }
 }
 
 public enum MosaicKitWebPError: Error, LocalizedError {
-    case encoderNotRegistered
+  case encoderNotRegistered
 
-    public var errorDescription: String? {
-        switch self {
-        case .encoderNotRegistered:
-            return "WebP output requires linking the MosaicKitWebP product and calling MosaicKitWebP.register() at startup."
-        }
+  public var errorDescription: String? {
+    switch self {
+    case .encoderNotRegistered:
+      return
+        "WebP output requires linking the MosaicKitWebP product and calling MosaicKitWebP.register() at startup."
     }
+  }
 }
