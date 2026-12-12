@@ -608,9 +608,12 @@ struct PreviewGenerationLogic {
 
       if let resolution, resolution.report.outcome == .applied, !resolution.extracts.isEmpty {
         let timedExtracts = resolution.extracts.map { extract in
-          (extract, extractTime(
-            start: extract.start, duration: extract.duration,
-            upperBound: trimWindow?.upperBound))
+          (
+            extract,
+            extractTime(
+              start: extract.start, duration: extract.duration,
+              upperBound: trimWindow?.upperBound)
+          )
         }.filter { trimWindow == nil || $0.1.duration > .zero }
         let extracts = timedExtracts.map { $0.0 }
         let timestamps = timedExtracts.map { $0.1 }
@@ -771,8 +774,7 @@ struct PreviewGenerationLogic {
     return window
   }
 
-  private static func validateVideo(asset: AVAsset, video: VideoInput) async throws -> Double
-  {
+  private static func validateVideo(asset: AVAsset, video: VideoInput) async throws -> Double {
     logger.info("🔍 Validating video: \(video.title)")
 
     // Check for video tracks
