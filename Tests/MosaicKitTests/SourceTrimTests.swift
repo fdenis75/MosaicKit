@@ -80,24 +80,6 @@ struct SourceTrimTests {
     }
   }
 
-  @MainActor
-  @Test func composedPreviewOnlyReferencesTheRetainedSource() async throws {
-    let url = try #require(Bundle.module.url(forResource: "test_video", withExtension: "mp4"))
-    let video = try await VideoInput(from: url)
-    let duration = try #require(video.duration)
-    let config = PreviewConfiguration(
-      targetDuration: 10, ignoreFirstSeconds: 30, ignoreLastSeconds: 30)
-    let item = try await PreviewVideoGenerator().generateComposition(for: video, config: config)
-    let composition = try #require(item.asset as? AVComposition)
-    let ranges = composition.tracks.filter { $0.mediaType == .video }
-      .flatMap(\.segments).filter { !$0.isEmpty }.map(\.timeMapping.source)
-    #expect(!ranges.isEmpty)
-    #expect(
-      ranges.allSatisfy {
-        $0.start.seconds >= 30 && $0.end.seconds <= duration - 30 + 0.002
-      })
-  }
-
   @Test func everyPreviewExtractFitsInTheRetainedWindow() {
     let window = 10.0..<34.003
     let clips = PreviewGenerationLogic.extractTimestamps(

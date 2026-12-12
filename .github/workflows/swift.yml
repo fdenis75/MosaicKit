@@ -96,7 +96,20 @@ jobs:
           exit 1
 
       - name: Test source-window regressions
-        run: swift test --skip-build --filter SourceTrimTests
+        run: |
+          set -o pipefail
+          if swift test --skip-build --filter SourceTrimTests 2>&1 | tee "$RUNNER_TEMP/window-tests.log"; then
+            exit 0
+          fi
+          python3 - "$RUNNER_TEMP/window-tests.log" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          for line in lines[-15:]:
+              if "Test " in line or "error:" in line:
+                  print("::error::" + line[:1200].replace("%", "%25"))
+          PYTHON
+          exit 1
       - name: Test (including bundled media fixtures)
         if: always() && !cancelled()
         run: |
