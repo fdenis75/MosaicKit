@@ -80,7 +80,25 @@ jobs:
         run: swift build --build-tests -v
 
       - name: Test (including bundled media fixtures)
-        run: swift test --skip-build
+        run: |
+          set -o pipefail
+          if swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/swift-test.log"; then
+            exit 0
+          fi
+          python3 - "$RUNNER_TEMP/swift-test.log" <<'PYTHON'
+          import sys
+          from pathlib import Path
+
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          for index, line in enumerate(lines):
+              if ("recorded an issue" not in line and " failed after " not in line
+                  and "error: " not in line and "unexpected error" not in line):
+                  continue
+              summary = "\n".join(lines[index:index + 3])
+              summary = summary.replace("%", "%25").replace("\n", "%0A").replace("\r", "%0D")
+              print(f"::error::{summary[:2500]}")
+          PYTHON
+          exit 1
 
   # ── iOS Simulator ───────────────────────────────────────────────────────────
   ios:
