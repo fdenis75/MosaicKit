@@ -163,6 +163,16 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// present, `.{ext}` is appended automatically.
   public var filenameTemplate: String? = nil
 
+  /// Whole seconds excluded from the beginning of each source before sampling.
+  public var ignoreFirstSeconds: Int = 0
+
+  /// Whole seconds excluded from the end of each source before sampling.
+  public var ignoreLastSeconds: Int = 0
+
+  internal var sourceTrim: SourceTrim {
+    SourceTrim(first: ignoreFirstSeconds, last: ignoreLastSeconds)
+  }
+
   /// Scene-aware sampling: where the extracts come from. Off by default; off changes no output.
   /// The default file name is the same either way; `{scenes}` in `filenameTemplate` resolves to
   /// `scenes` or `noscenes`.
@@ -226,6 +236,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     case showTimestampOverlay
     case enableResumableExport, resumableExportDirectory
     case scenes
+    case ignoreFirstSeconds, ignoreLastSeconds
   }
 
   // MARK: - Initialization
@@ -257,7 +268,9 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     ffmpegTempFolder: URL? = nil,
     ffmpegEncodingOptions: FFmpegEncodingOptions? = nil,
     enableAppLifecycleMonitor: Bool = true,
-    enableExportRetry: Bool = true
+    enableExportRetry: Bool = true,
+    ignoreFirstSeconds: Int = 0,
+    ignoreLastSeconds: Int = 0
   ) {
     self.targetDuration = targetDuration
     self.minimumExtractDuration = minimumExtractDuration
@@ -276,6 +289,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     self.ffmpegEncodingOptions = ffmpegEncodingOptions
     self.enableAppLifecycleMonitor = enableAppLifecycleMonitor
     self.enableExportRetry = enableExportRetry
+    self.ignoreFirstSeconds = ignoreFirstSeconds
+    self.ignoreLastSeconds = ignoreLastSeconds
     // _exportMaxResolutionRaw keeps its property default, 1080p.
   }
 
@@ -410,6 +425,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
       try container.decodeIfPresent(Bool.self, forKey: .enableResumableExport) ?? false
     resumableExportDirectory = try container.decodeIfPresent(
       URL.self, forKey: .resumableExportDirectory)
+    ignoreFirstSeconds = try container.decodeIfPresent(Int.self, forKey: .ignoreFirstSeconds) ?? 0
+    ignoreLastSeconds = try container.decodeIfPresent(Int.self, forKey: .ignoreLastSeconds) ?? 0
     scenes = try container.decodeIfPresent(SceneOptions.self, forKey: .scenes) ?? .off
   }
 
@@ -439,6 +456,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encode(showTimestampOverlay, forKey: .showTimestampOverlay)
     try container.encode(enableResumableExport, forKey: .enableResumableExport)
     try container.encodeIfPresent(resumableExportDirectory, forKey: .resumableExportDirectory)
+    if ignoreFirstSeconds != 0 { try container.encode(ignoreFirstSeconds, forKey: .ignoreFirstSeconds) }
+    if ignoreLastSeconds != 0 { try container.encode(ignoreLastSeconds, forKey: .ignoreLastSeconds) }
     try container.encode(scenes, forKey: .scenes)
   }
 
@@ -578,9 +597,9 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
       // Use full path in filename
       let sanitizedPath = videoInput.url.deletingLastPathComponent().path.replacingNonAlphanumerics(
         with: "_")
-      return "\(sanitizedPath)_\(originalFilename)_preview_\(timestamp).\(format.fileExtension)"
+      return "\(sanitizedPath)_\(originalFilename)\(sourceTrim.nameSuffix)_preview_\(timestamp).\(format.fileExtension)"
     } else {
-      return "\(originalFilename)_preview_\(timestamp).\(format.fileExtension)"
+      return "\(originalFilename)\(sourceTrim.nameSuffix)_preview_\(timestamp).\(format.fileExtension)"
     }
   }
 
@@ -665,12 +684,19 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
       "format": format.rawValue,
       "exportMode": exportMode.displayString,
       "audio": includeAudio ? "audio" : "noaudio",
+      "trim": sourceTrim.token,
       "scenes": scenes.mode == .on ? "scenes" : "noscenes",
       "date": today,
       "time": Self.timeString(referenceDate),
     ]
 
     var resolved = Self.applyTokens(to: template, values: values)
+    if sourceTrim.isActive, !template.contains("{trim}") {
+      let filename = resolved as NSString
+      let ext = filename.pathExtension
+      resolved = filename.deletingPathExtension + sourceTrim.nameSuffix
+      if !ext.isEmpty { resolved += "." + ext }
+    }
 
     let lastPathExt = (resolved as NSString).pathExtension
     if lastPathExt.isEmpty {
@@ -733,6 +759,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   // MARK: - Hashable
 
   public func hash(into hasher: inout Hasher) {
+    hasher.combine(ignoreFirstSeconds)
+    hasher.combine(ignoreLastSeconds)
     hasher.combine(targetDuration)
     hasher.combine(minimumExtractDuration)
     hasher.combine(maximumPlaybackSpeed)

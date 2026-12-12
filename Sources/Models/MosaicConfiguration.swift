@@ -127,6 +127,16 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// ``configurationHash``, like `useAccurateTimestamps`: switching it doesn't move outputs.
   public var reduceSourceReads: Bool = false
 
+  /// Whole seconds excluded from the beginning of each source before sampling.
+  public var ignoreFirstSeconds: Int = 0
+
+  /// Whole seconds excluded from the end of each source before sampling.
+  public var ignoreLastSeconds: Int = 0
+
+  internal var sourceTrim: SourceTrim {
+    SourceTrim(first: ignoreFirstSeconds, last: ignoreLastSeconds)
+  }
+
   /// Scene-aware sampling: where the cells come from. Off by default; off changes no output.
   /// When on, the layout token (and so ``configurationHash`` and the `{layout}`/`{hash}` tokens)
   /// carries `+sc`, so a scene mosaic never overwrites a plain one. `writeSidecar` is not part
@@ -178,6 +188,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     static let overwrite = false
     static let createOutputSubdirectory = true
     static let reduceSourceReads = false
+    static let ignoredSeconds = 0
     static let scenes = SceneOptions.off
     static let sceneMarking = SceneMarking.default
   }
@@ -207,7 +218,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       compressionQuality, outputdirectory, fullPathInName, useMovieColorsForBg,
       backgroundColor, overlay, gifMode, gifSize, animatedFormat, gifFps,
       overwrite, createOutputSubdirectory, outputDirectoryTemplate, filenameTemplate,
-      reduceSourceReads, scenes, sceneMarking
+      reduceSourceReads, scenes, sceneMarking, ignoreFirstSeconds, ignoreLastSeconds
   }
 
   public init(from decoder: Decoder) throws {
@@ -248,6 +259,8 @@ public struct MosaicConfiguration: Codable, Sendable {
     reduceSourceReads =
       try container.decodeIfPresent(Bool.self, forKey: .reduceSourceReads)
       ?? MissingKeyDefault.reduceSourceReads
+    ignoreFirstSeconds = try container.decodeIfPresent(Int.self, forKey: .ignoreFirstSeconds) ?? MissingKeyDefault.ignoredSeconds
+    ignoreLastSeconds = try container.decodeIfPresent(Int.self, forKey: .ignoreLastSeconds) ?? MissingKeyDefault.ignoredSeconds
     scenes =
       try container.decodeIfPresent(SceneOptions.self, forKey: .scenes) ?? MissingKeyDefault.scenes
     sceneMarking =
@@ -278,6 +291,8 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encodeIfPresent(outputDirectoryTemplate, forKey: .outputDirectoryTemplate)
     try container.encodeIfPresent(filenameTemplate, forKey: .filenameTemplate)
     try container.encode(reduceSourceReads, forKey: .reduceSourceReads)
+    if ignoreFirstSeconds != 0 { try container.encode(ignoreFirstSeconds, forKey: .ignoreFirstSeconds) }
+    if ignoreLastSeconds != 0 { try container.encode(ignoreLastSeconds, forKey: .ignoreLastSeconds) }
     try container.encode(scenes, forKey: .scenes)
     try container.encode(sceneMarking, forKey: .sceneMarking)
   }
@@ -301,7 +316,9 @@ public struct MosaicConfiguration: Codable, Sendable {
     gifMode: GifCreationMode = .disabled,
     gifSize: GifSize = .nochange,
     animatedFormat: AnimatedFormat = .webp,
-    gifFps: Double = 10
+    gifFps: Double = 10,
+    ignoreFirstSeconds: Int = 0,
+    ignoreLastSeconds: Int = 0
   ) {
     self.width = width
     self.density = density
@@ -319,6 +336,8 @@ public struct MosaicConfiguration: Codable, Sendable {
     self.gifSize = gifSize
     self.animatedFormat = animatedFormat
     self.gifFps = gifFps
+    self.ignoreFirstSeconds = ignoreFirstSeconds
+    self.ignoreLastSeconds = ignoreLastSeconds
   }
 
   public init(
@@ -416,9 +435,9 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// `.auto` ignores width and aspect ratio, so its hash leaves them out and ends with the
   /// screen resolution: `"M_auto-5120x2880@2x"`.
   public var configurationHash: String {
-    if layout.layoutType == .auto { return "\(density.name)_\(layoutToken)" }
+    if layout.layoutType == .auto { return "\(density.name)_\(layoutToken)\(sourceTrim.nameSuffix)" }
     let aspectRatioString = layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-")
-    return "\(width)_\(density.name)_\(aspectRatioString)_\(layoutToken)"
+    return "\(width)_\(density.name)_\(aspectRatioString)_\(layoutToken)\(sourceTrim.nameSuffix)"
   }
 
   /// The layout part of ``configurationHash`` and the `{layout}` template token.
@@ -653,7 +672,7 @@ public struct MosaicConfiguration: Codable, Sendable {
 
     // Default name: the run's timestamp, not the hash (the folder already carries the hash).
     return
-      "\(filename)_mosaic_\(Self.timestampString(referenceDate ?? runDate ?? Date())).\(format.fileExtension)"
+      "\(filename)\(sourceTrim.nameSuffix)_mosaic_\(Self.timestampString(referenceDate ?? runDate ?? Date())).\(format.fileExtension)"
   }
 
   /// Resolve `filenameTemplate` against the available token set.
@@ -688,11 +707,18 @@ public struct MosaicConfiguration: Codable, Sendable {
       "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
       "layout": layoutToken,
       "hash": configurationHash,
+      "trim": sourceTrim.token,
       "scenes": scenes.mode == .on ? "scenes" : "noscenes",
       "date": today,
     ]
 
     var resolved = Self.applyTokens(to: template, values: values)
+    if sourceTrim.isActive, !template.contains("{trim}"), !template.contains("{hash}") {
+      let filename = resolved as NSString
+      let ext = filename.pathExtension
+      resolved = filename.deletingPathExtension + sourceTrim.nameSuffix
+      if !ext.isEmpty { resolved += "." + ext }
+    }
 
     // Ensure the filename ends with an extension. The template can end
     // with `{ext}` (already substituted) or a literal extension; if not,

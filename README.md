@@ -21,6 +21,12 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.3.0
+
+- Set `ignoreFirstSeconds` and `ignoreLastSeconds` on mosaic or preview configurations to
+  exclude opening or closing segments when generating mosaics, animations and video previews.
+  Both default to zero. See [the migration guide](MIGRATING-TO-2.3.0.md) for timing and naming.
+
 ## New in 2.2.0
 
 - **Documentation** — both MosaicKit and MosaicKitWebP have DocC catalogs. The Quick Start is checked with the Swift compiler, and the guides clarify WebP registration and how to cancel active generations.

@@ -216,14 +216,15 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
                 guard duration.isFinite, duration > 0 else {
                   throw MosaicError.invalidVideo("Invalid duration")
                 }
+                let window = try Self.trimWindow(config.sourceTrim, duration: duration)
                 // The same layout `planMosaic` computes (P2): one shared helper.
                 let (_, layout) = try makeLayout(
-                  for: video, duration: duration, config: config,
-                  forIphone: forIphone, progressHandler: nil)
+                  for: video, duration: window.map { $0.upperBound - $0.lowerBound } ?? duration,
+                  config: config, forIphone: forIphone, progressHandler: nil)
                 // `config.overwrite` is false on this path.
                 try await exportAnimation(
                   for: video, source: source, layout: layout, config: config,
-                  forIphone: forIphone, to: animationURL)
+                  forIphone: forIphone, window: window, to: animationURL)
               }
             }
             return mosaicURL
@@ -254,7 +255,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         }
         try await exportAnimation(
           for: video, source: source, layout: layout, config: plannedConfig,
-          forIphone: forIphone, to: animURL)
+          forIphone: forIphone, window: plan.window, to: animURL)
         logger.debug("💾 Animation-only saved to: \(animURL.path)")
         return animURL
       }
@@ -295,7 +296,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         } else {
           try await exportAnimation(
             for: video, source: source, layout: layout, config: plannedConfig,
-            forIphone: forIphone, to: animURL)
+            forIphone: forIphone, window: plan.window, to: animURL)
           logger.debug("💾 Animation saved to: \(animURL.path)")
         }
       }
@@ -410,6 +411,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     let config: MosaicConfiguration
     /// How the cells are sampled: the legacy policy, or the scene plan's explicit times.
     let sampling: ThumbnailProcessor.FrameSamplingPolicy
+    let window: Range<Double>?
     /// Shot shown by each cell; empty unless scenes were applied.
     let cellShotIndex: [Int]
     /// What scene analysis did; `nil` when scenes are off or analysis was skipped.
@@ -440,11 +442,13 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       (video.width ?? 1).isFinite, (video.height ?? 1).isFinite, (video.width ?? 1) > 0,
       (video.height ?? 1) > 0
     else { throw MosaicError.invalidVideo("Invalid duration or dimensions") }
-    if duration < 5.0 {
+    let window = try Self.trimWindow(config.sourceTrim, duration: duration)
+    let usableDuration = window.map { $0.upperBound - $0.lowerBound } ?? duration
+    if usableDuration < 5.0 {
       throw MosaicError.invalidVideo("video too short")
     }
     let (frameCount, layout) = try makeLayout(
-      for: video, duration: duration, config: config, forIphone: forIphone,
+      for: video, duration: usableDuration, config: config, forIphone: forIphone,
       progressHandler: progressHandler
     )
     logger.debug(
@@ -460,12 +464,12 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       progressHandler?(
         MosaicGenerationProgress(video: video, progress: 0.00, status: .detectingScenes))
       resolution = try await resolveScenes(
-        for: video, source: source, duration: duration, options: config.scenes,
+        for: video, source: source, duration: duration, options: config.scenes, window: window,
         cellCount: layout.positions.count)
       if !resolution.times.isEmpty { sampling = .explicit(resolution.times) }
     }
     return MosaicPlan(
-      source: source, layout: layout, config: adjustedConfig, sampling: sampling,
+      source: source, layout: layout, config: adjustedConfig, sampling: sampling, window: window,
       cellShotIndex: resolution.shotIndexByCell, sceneReport: resolution.report,
       sceneFingerprint: resolution.fingerprint)
   }
@@ -477,6 +481,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     source: PreparedSource,
     duration: Double,
     options: SceneOptions,
+    window: Range<Double>?,
     cellCount: Int
   ) async throws -> MosaicScenePlan.Resolution {
     // The detector opens the file itself, so only a plain file source can be analysed.
@@ -489,7 +494,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     do {
       return try await MosaicScenePlan.resolve(
         provider: resolvedSceneProvider(), source: sceneSource, options: options,
-        cellCount: cellCount)
+        cellCount: cellCount, window: window)
     } catch {
       switch SceneErrorMapping.mosaic(error) {
       case .cancelled: throw CancellationError()
@@ -514,6 +519,15 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       throw RemoteVideoSupport.isUnreadableMediaError(error) ? unreadable : error
     }
     if videoTracks.isEmpty { throw unreadable }
+  }
+
+  private static func trimWindow(_ trim: SourceTrim, duration: Double) throws -> Range<Double>? {
+    guard trim.isActive else { return nil }
+    guard let window = trim.window(in: duration), window.upperBound - window.lowerBound >= 5 else {
+      throw MosaicError.processingFailed(
+        "Ignoring the requested seconds leaves less than 5 seconds of video")
+    }
+    return window
   }
 
   /// The duration planning uses: the input's own, else what the source reports.
@@ -794,7 +808,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       do {
         swatchColors = try await thumbnailProcessor.paletteSwatchColors(
           url: video.url, duration: video.duration, count: swatchCount,
-          reduceReads: config.reduceSourceReads
+          reduceReads: config.reduceSourceReads, trim: config.sourceTrim
         )
       } catch is CancellationError {
         throw CancellationError()
@@ -872,11 +886,13 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     if sampleCollector != nil {
       let times = thumbnailProcessor.calculateExtractionTimes(
         duration: video.duration ?? 0, count: layout.positions.count,
-        policy: plan.sampling)
+        policy: plan.sampling, window: plan.window)
+      let start = plan.window?.lowerBound ?? 0
+      let length = plan.window.map { $0.upperBound - $0.lowerBound } ?? video.duration
       backgroundTiles =
         times.isEmpty
         ? Set(layout.positions.indices)
-        : MosaicPalette.windowIndices(times: times.map(\.seconds), duration: video.duration)
+        : MosaicPalette.windowIndices(times: times.map { $0.seconds - start }, duration: length)
     } else {
       backgroundTiles = []
     }
@@ -901,6 +917,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           snapToKeyframes: config.reduceSourceReads,
           labelConfig: overlayConfig.frameLabel,
           sampling: plan.sampling,
+          window: plan.window,
           crop: crop,
           subsecondLabels: subsecondLabels,
           collectColor: collectColor
@@ -910,6 +927,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           from: source, layout: layout, duration: video.duration,
           labelConfig: overlayConfig.frameLabel,
           sampling: plan.sampling,
+          window: plan.window,
           crop: crop,
           subsecondLabels: subsecondLabels,
           collectColor: collectColor
@@ -990,6 +1008,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     layout: MosaicLayout,
     config: MosaicConfiguration,
     forIphone: Bool,
+    window: Range<Double>?,
     to url: URL
   ) async throws {
     let frames = try await thumbnailProcessor.extractAnimationFrames(
@@ -999,7 +1018,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       gifSize: config.gifSize,
       accurate: config.useAccurateTimestamps,
       snapToKeyframes: config.reduceSourceReads,
-      policy: Self.samplingPolicy(for: config, forIphone: forIphone)
+      policy: Self.samplingPolicy(for: config, forIphone: forIphone), window: window
     )
     try AnimatedGifGenerator.save(
       frames: frames, to: url, format: config.animatedFormat,

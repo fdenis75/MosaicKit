@@ -17,6 +17,9 @@ extension MosaicConfiguration {
   /// Validates geometry, numeric settings and optional encoder availability.
   /// Call again after changing mutable configuration properties.
   public func validate() throws {
+    guard sourceTrim.isValid else {
+      throw MosaicError.invalidConfiguration("Ignored seconds must be nonnegative")
+    }
     try density.validate()
     let height = Double(width) / Double(layout.aspectRatio.ratio)
     guard width > 0, height.isFinite, height > 0,
@@ -215,6 +218,9 @@ extension PreviewConfiguration {
 
   /// Validates numeric settings and combinations supported by the selected exporter.
   public func validate() throws {
+    guard sourceTrim.isValid else {
+      throw PreviewError.invalidConfiguration("Ignored seconds must be nonnegative")
+    }
     do { try density.validate() } catch {
       throw PreviewError.invalidConfiguration(
         "Density factors must be finite, positive and representable as frame counts")

@@ -587,9 +587,10 @@ struct PreviewGenerationLogic {
 
     switch prepared {
     case .asset(let asset):
-      try await validateVideo(asset: asset, video: video, config: config)
+      let duration = try await validateVideo(asset: asset, video: video)
       if cancellationCheck() { throw PreviewError.cancelled }
-      let videoDuration = CMTimeGetSeconds(try await asset.load(.duration))
+      let window = try retainedWindow(duration, config: config)
+      let videoDuration = window.upperBound - window.lowerBound
       let (extractDuration, playbackSpeed) = config.calculateExtractParameters(
         forVideoDuration: videoDuration)
       let extractCount = config.extractCount(forVideoDuration: videoDuration)
@@ -597,20 +598,21 @@ struct PreviewGenerationLogic {
       var resolution: PreviewSceneResolution?
       if scenesOn, let sceneProviderFactory {
         resolution = try await resolveScenes(
-          asset: asset, options: config.scenes, duration: videoDuration, count: extractCount,
+          asset: asset, options: config.scenes, duration: duration, count: extractCount,
+          window: config.sourceTrim.isActive ? window : nil,
           slotDuration: extractDuration, factory: sceneProviderFactory,
           progressHandler: progressHandler, cancellationCheck: cancellationCheck)
       }
       progressHandler(0.05, .analyzing, nil, "Calculating timestamps...")
 
       if let resolution, resolution.report.outcome == .applied, !resolution.extracts.isEmpty {
-        let extracts = resolution.extracts
-        let timestamps = extracts.map {
-          (
-            start: CMTime(seconds: $0.start, preferredTimescale: 600),
-            duration: CMTime(seconds: $0.duration, preferredTimescale: 600)
-          )
-        }
+        let timedExtracts = resolution.extracts.map { extract in
+          (extract, extractTime(
+            start: extract.start, duration: extract.duration,
+            upperBound: config.sourceTrim.isActive ? window.upperBound : nil))
+        }.filter { !config.sourceTrim.isActive || $0.1.duration > .zero }
+        let extracts = timedExtracts.map { $0.0 }
+        let timestamps = timedExtracts.map { $0.1 }
         let total = resolution.report.shotsTotal
         return PreviewSource(
           asset: asset, timestamps: timestamps, extractDuration: extractDuration,
@@ -622,10 +624,9 @@ struct PreviewGenerationLogic {
           })
       }
 
-      let timestamps = try await calculateExtractTimestamps(
-        asset: asset, video: video,
-        extractCount: extractCount,
-        extractDuration: extractDuration)
+      let timestamps = extractTimestamps(
+        totalDuration: videoDuration, extractCount: extractCount, extractDuration: extractDuration,
+        window: config.sourceTrim.isActive ? window : nil)
       return PreviewSource(
         asset: asset, timestamps: timestamps,
         extractDuration: extractDuration, playbackSpeed: playbackSpeed,
@@ -634,8 +635,8 @@ struct PreviewGenerationLogic {
 
     case .ffmpeg(let source):
       #if os(macOS)
-        let videoDuration = source.info.duration
-        try validateDuration(videoDuration, config: config)
+        let window = try retainedWindow(source.info.duration, config: config)
+        let videoDuration = window.upperBound - window.lowerBound
         // The detector reads the source file itself; a source only ffmpeg decodes has no such file.
         if scenesOn, videoDuration >= SceneAnalyzer.minimumDetectableDuration {
           throw PreviewError.sceneDetectionFailed(.unsupportedSource)
@@ -646,7 +647,7 @@ struct PreviewGenerationLogic {
         let timestamps = extractTimestamps(
           totalDuration: videoDuration,
           extractCount: config.extractCount(forVideoDuration: videoDuration),
-          extractDuration: extractDuration)
+          extractDuration: extractDuration, window: config.sourceTrim.isActive ? window : nil)
         guard let extractFolder else {
           throw PreviewError.invalidConfiguration("The ffmpeg fallback is not enabled")
         }
@@ -678,12 +679,14 @@ struct PreviewGenerationLogic {
     options: SceneOptions,
     duration: Double,
     count: Int,
+    window: Range<Double>?,
     slotDuration: Double,
     factory: PreviewSceneProviderFactory,
     progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
     cancellationCheck: @escaping @Sendable () -> Bool
   ) async throws -> PreviewSceneResolution? {
-    guard duration >= SceneAnalyzer.minimumDetectableDuration else { return nil }
+    let retainedDuration = window.map { $0.upperBound - $0.lowerBound } ?? duration
+    guard retainedDuration >= SceneAnalyzer.minimumDetectableDuration else { return nil }
     progressHandler(0, .detectingScenes, nil, "Detecting scenes...")
     guard let url = (asset as? AVURLAsset)?.url, url.isFileURL else {
       throw PreviewError.sceneDetectionFailed(.unsupportedSource)
@@ -704,7 +707,7 @@ struct PreviewGenerationLogic {
       let resolved = try await polling(cancellationCheck) {
         try await PreviewScenePlan.resolve(
           provider: provider, source: source, options: options, count: count,
-          slotDuration: slotDuration
+          slotDuration: slotDuration, window: window
         )
         .map { [$0] } ?? []
       }
@@ -746,13 +749,17 @@ struct PreviewGenerationLogic {
     }
   }
 
-  /// The source must be long enough for the extracts asked of it.
-  private static func validateDuration(_ durationSeconds: Double, config: PreviewConfiguration)
-    throws
+  /// The retained part of the source must be long enough for the extracts asked of it.
+  private static func retainedWindow(_ duration: Double, config: PreviewConfiguration) throws
+    -> Range<Double>
   {
-    guard durationSeconds.isFinite, durationSeconds > 0 else {
+    guard duration.isFinite, duration > 0 else {
       throw PreviewError.invalidConfiguration("Source duration must be finite and positive")
     }
+    guard let window = config.sourceTrim.window(in: duration) else {
+      throw PreviewError.invalidConfiguration("Ignoring the requested seconds leaves no video")
+    }
+    let durationSeconds = window.upperBound - window.lowerBound
     let (extractDuration, _) = config.calculateExtractParameters(forVideoDuration: durationSeconds)
     let minimumRequired =
       extractDuration * Double(config.extractCount(forVideoDuration: durationSeconds))
@@ -760,10 +767,10 @@ struct PreviewGenerationLogic {
       throw PreviewError.insufficientVideoDuration(
         required: minimumRequired, actual: durationSeconds)
     }
+    return window
   }
 
-  private static func validateVideo(asset: AVAsset, video: VideoInput, config: PreviewConfiguration)
-    async throws
+  private static func validateVideo(asset: AVAsset, video: VideoInput) async throws -> Double
   {
     logger.info("🔍 Validating video: \(video.title)")
 
@@ -789,27 +796,27 @@ struct PreviewGenerationLogic {
     let durationSeconds = CMTimeGetSeconds(duration)
     logger.info("⏱️  Video duration: \(durationSeconds)s")
 
-    try validateDuration(durationSeconds, config: config)
-
-    logger.info("✅ Video validation passed")
+    return durationSeconds
   }
 
-  private static func calculateExtractTimestamps(
-    asset: AVAsset,
-    video: VideoInput,
-    extractCount: Int,
-    extractDuration: TimeInterval
-  ) async throws -> [(start: CMTime, duration: CMTime)] {
-    let duration = try await asset.load(.duration)
-    return extractTimestamps(
-      totalDuration: CMTimeGetSeconds(duration), extractCount: extractCount,
-      extractDuration: extractDuration)
+  /// Quantizes a source extract and bounds its end after quantization when trimming is active.
+  private static func extractTime(start: Double, duration: Double, upperBound: Double?)
+    -> (start: CMTime, duration: CMTime)
+  {
+    let time = CMTime(seconds: start, preferredTimescale: 600)
+    let length = CMTime(seconds: duration, preferredTimescale: 600)
+    guard let upperBound else { return (time, length) }
+    let end = CMTime(seconds: upperBound, preferredTimescale: 600)
+    let boundedEnd =
+      end.seconds > upperBound ? CMTimeSubtract(end, CMTime(value: 1, timescale: 600)) : end
+    return (time, CMTimeMinimum(length, CMTimeSubtract(boundedEnd, time)))
   }
 
-  private static func extractTimestamps(
+  internal static func extractTimestamps(
     totalDuration: TimeInterval,
     extractCount: Int,
-    extractDuration: TimeInterval
+    extractDuration: TimeInterval,
+    window: Range<Double>? = nil
   ) -> [(start: CMTime, duration: CMTime)] {
     // Use biased distribution (skip first/last 5%, concentrate in middle)
     let skipStart = totalDuration * 0.05
@@ -839,11 +846,10 @@ struct PreviewGenerationLogic {
         let maxStartTime = totalDuration - extractDuration
         let clampedStartTime = min(startTime, maxStartTime)
 
-        timestamps.append(
-          (
-            start: CMTime(seconds: clampedStartTime, preferredTimescale: 600),
-            duration: CMTime(seconds: extractDuration, preferredTimescale: 600)
-          ))
+        let timestamp = extractTime(
+          start: clampedStartTime + (window?.lowerBound ?? 0),
+          duration: extractDuration, upperBound: window?.upperBound)
+        if window == nil || timestamp.duration > .zero { timestamps.append(timestamp) }
       }
     }
 

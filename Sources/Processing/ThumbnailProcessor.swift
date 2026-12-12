@@ -62,7 +62,8 @@ public final class ThumbnailProcessor: Sendable {
     gifSize: GifSize,
     accurate: Bool,
     snapToKeyframes: Bool = false,
-    policy: FrameSamplingPolicy
+    policy: FrameSamplingPolicy,
+    window: Range<Double>? = nil
   ) async throws -> [CGImage] {
     signposter.emitEvent("extractFramesForGif")
     let intervalState = signposter.beginInterval("extractFramesForGif")
@@ -75,7 +76,7 @@ public final class ThumbnailProcessor: Sendable {
       }
     let frames = try await extractFrames(
       from: asset, count: count, maximumSize: maximumSize,
-      accurate: accurate, snapToKeyframes: snapToKeyframes, policy: policy)
+      accurate: accurate, snapToKeyframes: snapToKeyframes, policy: policy, window: window)
     return frames.map(\.image)
   }
 
@@ -87,13 +88,14 @@ public final class ThumbnailProcessor: Sendable {
     gifSize: GifSize,
     accurate: Bool,
     snapToKeyframes: Bool = false,
-    policy: FrameSamplingPolicy
+    policy: FrameSamplingPolicy,
+    window: Range<Double>? = nil
   ) async throws -> [CGImage] {
     switch source {
     case .asset(let asset):
       return try await extractAnimationFrames(
         from: file, asset: asset, count: count, gifSize: gifSize,
-        accurate: accurate, snapToKeyframes: snapToKeyframes, policy: policy)
+        accurate: accurate, snapToKeyframes: snapToKeyframes, policy: policy, window: window)
     case .ffmpeg(let source):
       let maximumSize: CGSize? =
         switch gifSize {
@@ -103,15 +105,16 @@ public final class ThumbnailProcessor: Sendable {
         }
       var frames: [CGImage] = []
       frames.reserveCapacity(count)
-      try await forEachFrame(from: source, count: count, maximumSize: maximumSize, policy: policy) {
-        _, image, _ in
+      try await forEachFrame(
+        from: source, count: count, maximumSize: maximumSize, policy: policy, window: window
+      ) { _, image, _ in
         frames.append(image)
       }
       return frames
     }
   }
 
-  /// ``forEachFrame(from:count:maximumSize:accurate:snapToKeyframes:policy:duration:_:)`` for a
+  /// ``forEachFrame(from:count:maximumSize:accurate:snapToKeyframes:policy:duration:window:_:)`` for a
   /// source only ffmpeg decodes. Seeks are exact, so each frame shows its requested time.
   func forEachFrame(
     from source: FFmpegSource,
@@ -119,11 +122,12 @@ public final class ThumbnailProcessor: Sendable {
     maximumSize: CGSize?,
     policy: FrameSamplingPolicy,
     duration knownDuration: Double? = nil,
+    window: Range<Double>? = nil,
     _ body: (Int, CGImage, CMTime) async throws -> Void
   ) async throws {
     #if os(macOS)
       let times = calculateExtractionTimes(
-        duration: knownDuration ?? source.info.duration, count: count, policy: policy)
+        duration: knownDuration ?? source.info.duration, count: count, policy: policy, window: window)
       guard !times.isEmpty else {
         throw MosaicError.invalidVideo("Invalid duration or frame count")
       }
@@ -136,12 +140,13 @@ public final class ThumbnailProcessor: Sendable {
     #endif
   }
 
-  /// ``processedFramesStream(from:layout:asset:accurate:snapToKeyframes:labelConfig:sampling:crop:collectColor:)``
+  /// ``processedFramesStream(from:layout:asset:accurate:snapToKeyframes:labelConfig:sampling:window:crop:collectColor:)``
   /// for a source only ffmpeg decodes.
   func processedFramesStream(
     from source: FFmpegSource, layout: MosaicLayout, duration knownDuration: Double?,
     labelConfig: FrameLabelConfig,
     sampling: FrameSamplingPolicy,
+    window: Range<Double>? = nil,
     crop: FrameCrop?,
     subsecondLabels: Bool = false,
     collectColor: (@Sendable (Int, CGImage) async -> Void)?
@@ -154,7 +159,7 @@ public final class ThumbnailProcessor: Sendable {
         do {
           let times = processor.calculateExtractionTimes(
             duration: knownDuration ?? source.info.duration, count: layout.positions.count,
-            policy: sampling)
+            policy: sampling, window: window)
           guard !times.isEmpty else {
             throw MosaicError.invalidVideo("Invalid duration or frame count")
           }
@@ -212,14 +217,15 @@ public final class ThumbnailProcessor: Sendable {
     accurate: Bool,
     snapToKeyframes: Bool = false,
     policy: FrameSamplingPolicy,
-    duration knownDuration: Double? = nil
+    duration knownDuration: Double? = nil,
+    window: Range<Double>? = nil
   ) async throws -> [(image: CGImage, time: CMTime)] {
     var frames: [(image: CGImage, time: CMTime)] = []
     frames.reserveCapacity(count)
     try await forEachFrame(
       from: asset, count: count, maximumSize: maximumSize, accurate: accurate,
       snapToKeyframes: snapToKeyframes, policy: policy,
-      duration: knownDuration
+      duration: knownDuration, window: window
     ) { _, image, time in
       frames.append((image, time))
     }
@@ -236,6 +242,7 @@ public final class ThumbnailProcessor: Sendable {
     snapToKeyframes: Bool = false,
     policy: FrameSamplingPolicy,
     duration knownDuration: Double? = nil,
+    window: Range<Double>? = nil,
     _ body: (Int, CGImage, CMTime) async throws -> Void
   ) async throws {
     signposter.emitEvent("forEachFrame")
@@ -244,7 +251,9 @@ public final class ThumbnailProcessor: Sendable {
     try Task.checkCancellation()
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
-    Self.applyTimeTolerance(to: generator, accurate: accurate, snapToKeyframes: snapToKeyframes)
+    Self.applyTimeTolerance(
+      to: generator, accurate: accurate || window != nil,
+      snapToKeyframes: snapToKeyframes && window == nil)
     if let maximumSize {
       generator.maximumSize = maximumSize
     }
@@ -256,7 +265,8 @@ public final class ThumbnailProcessor: Sendable {
     } else {
       duration = try await asset.load(.duration).seconds
     }
-    let times = calculateExtractionTimes(duration: duration, count: count, policy: policy)
+    let times = calculateExtractionTimes(
+      duration: duration, count: count, policy: policy, window: window)
     guard !times.isEmpty else { throw MosaicError.invalidVideo("Invalid duration or frame count") }
     var delivered = 0
     try await withTaskCancellationHandler {
@@ -264,6 +274,7 @@ public final class ThumbnailProcessor: Sendable {
         try Task.checkCancellation()
         switch result {
         case .success(_, let image, let actualTime):
+          try Self.validateFrameTime(actualTime, in: window)
           try await body(delivered, image, actualTime)
           delivered += 1
         case .failure(let requestedTime, let error):
@@ -284,6 +295,7 @@ public final class ThumbnailProcessor: Sendable {
     snapToKeyframes: Bool = false,
     labelConfig: FrameLabelConfig,
     sampling: FrameSamplingPolicy = .weighted,
+    window: Range<Double>? = nil,
     crop: FrameCrop? = nil,
     subsecondLabels: Bool = false,
     collectColor: (@Sendable (Int, CGImage) async -> Void)? = nil
@@ -300,7 +312,7 @@ public final class ThumbnailProcessor: Sendable {
     let groups = Self.extractionGroups(for: sizes)
     let generators = groups.map { group in
       configureGenerator(
-        for: asset, accurate: accurate, snapToKeyframes: snapToKeyframes,
+        for: asset, accurate: accurate, snapToKeyframes: snapToKeyframes, window: window,
         preview: false, layout: layout, crop: crop,
         cellIndices: groups.count > 1 ? group : nil)
     }
@@ -311,7 +323,10 @@ public final class ThumbnailProcessor: Sendable {
       do {
         let duration = try await assetRef.load(.duration).seconds
         let times = calculateExtractionTimes(
-          duration: duration, count: layout.positions.count, policy: sampling)
+          duration: duration, count: layout.positions.count, policy: sampling, window: window)
+        guard times.count == layout.positions.count else {
+          throw MosaicError.invalidVideo("Invalid duration or frame count")
+        }
         // Decodes one group's frames with its generator and labels them, at most 8 at a time.
         @Sendable func feed(_ indices: [Int], _ generator: AVAssetImageGenerator) async throws {
           try await withThrowingTaskGroup(of: (Int, CGImage).self) { group in
@@ -322,6 +337,7 @@ public final class ThumbnailProcessor: Sendable {
               guard case .success(_, let image, let actualTime) = result else {
                 throw MosaicError.processingFailed("Frame extraction failed")
               }
+              try Self.validateFrameTime(actualTime, in: window)
               let frameIndex = indices[position]
               position += 1
               group.addTask {
@@ -396,7 +412,7 @@ public final class ThumbnailProcessor: Sendable {
   /// read is skipped, and an empty result simply leaves the swatch row out.
   func paletteSwatchColors(
     url: URL, duration knownDuration: Double?, count: Int,
-    reduceReads: Bool = false
+    reduceReads: Bool = false, trim: SourceTrim = SourceTrim(first: 0, last: 0)
   ) async throws -> [CGColor] {
     signposter.emitEvent("paletteSwatchColors")
     let intervalState = signposter.beginInterval("paletteSwatchColors")
@@ -419,8 +435,12 @@ public final class ThumbnailProcessor: Sendable {
       duration = knownDuration ?? source.info.duration
     }
     guard duration.isFinite, duration > 0 else { return [] }
-    let start = duration * 0.05
-    let span = duration * 0.90
+    let window = trim.isActive ? trim.window(in: duration) : nil
+    guard !trim.isActive || window != nil else { return [] }
+    let offset = window?.lowerBound ?? 0
+    let length = window.map { $0.upperBound - $0.lowerBound } ?? duration
+    let start = offset + length * 0.05
+    let span = length * 0.90
     let times = (0..<swatches).map { index in
       CMTime(
         seconds: start + span * (Double(index) + 0.5) / Double(swatches), preferredTimescale: 600)
@@ -441,11 +461,14 @@ public final class ThumbnailProcessor: Sendable {
     }
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
-    Self.applyTimeTolerance(to: generator, accurate: false, snapToKeyframes: reduceReads)
+    Self.applyTimeTolerance(
+      to: generator, accurate: window != nil, snapToKeyframes: reduceReads && window == nil)
     generator.maximumSize = CGSize(width: 64, height: 64)
     for try await result in generator.images(for: times) {
       try Task.checkCancellation()
-      guard case .success(_, let image, _) = result else { continue }
+      guard case .success(_, let image, let actualTime) = result,
+        window?.contains(actualTime.seconds) ?? true
+      else { continue }
       colors.append(OverlayProcessor.averageColor(of: image))
     }
     return colors
@@ -477,6 +500,7 @@ public final class ThumbnailProcessor: Sendable {
     for asset: AVAsset,
     accurate: Bool,
     snapToKeyframes: Bool = false,
+    window: Range<Double>? = nil,
     preview: Bool,
     layout: MosaicLayout,
     crop: FrameCrop? = nil,
@@ -487,7 +511,9 @@ public final class ThumbnailProcessor: Sendable {
     defer { signposter.endInterval("configureGenerator", intervalState) }
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
-    Self.applyTimeTolerance(to: generator, accurate: accurate, snapToKeyframes: snapToKeyframes)
+    Self.applyTimeTolerance(
+      to: generator, accurate: accurate || window != nil,
+      snapToKeyframes: snapToKeyframes && window == nil)
 
     if !preview {
       // The largest cell this generator decodes for: all cells, or only `cellIndices`.
@@ -572,7 +598,8 @@ public final class ThumbnailProcessor: Sendable {
   }
 
   func calculateExtractionTimes(
-    duration: Double, count: Int, policy: FrameSamplingPolicy = .weighted
+    duration: Double, count: Int, policy: FrameSamplingPolicy = .weighted,
+    window: Range<Double>? = nil
   ) -> [CMTime] {
     signposter.emitEvent("calculateExtractionTimes")
     let intervalState = signposter.beginInterval("calculateExtractionTimes")
@@ -580,6 +607,12 @@ public final class ThumbnailProcessor: Sendable {
     guard duration.isFinite, duration > 0, count > 0, count <= 100_000 else { return [] }
     if case .explicit(let seconds) = policy, seconds.count == count {
       return seconds.map { CMTime(seconds: min(max($0, 0), duration), preferredTimescale: 600) }
+    }
+    if let window {
+      let start = CMTime(seconds: window.lowerBound, preferredTimescale: 600)
+      return calculateExtractionTimes(
+        duration: window.upperBound - window.lowerBound, count: count, policy: policy
+      ).map { CMTimeAdd(start, $0) }
     }
     if policy == .uniform {
       return (0..<count).map { index in
@@ -616,6 +649,12 @@ public final class ThumbnailProcessor: Sendable {
     }
 
     return firstThirdTimes + middleTimes + lastThirdTimes
+  }
+
+  private static func validateFrameTime(_ time: CMTime, in window: Range<Double>?) throws {
+    guard window?.contains(time.seconds) ?? true else {
+      throw MosaicError.processingFailed("Decoded frame is outside the retained video interval")
+    }
   }
 
   private func formatTimestamp(seconds: Double, tenths: Bool = false) -> String {
