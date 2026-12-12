@@ -36,8 +36,9 @@ struct SourceTrimTests {
     #expect(preview.ignoreFirstSeconds == 10)
     #expect(preview.ignoreLastSeconds == 20)
 
-    let oldData = try encoder.encode(PreviewConfiguration())
-    let old = try decoder.decode(PreviewConfiguration.self, from: oldData)
+    let legacyURL = try #require(
+      Bundle.module.url(forResource: "preview-config-legacy-minimal", withExtension: "json"))
+    let old = try decoder.decode(PreviewConfiguration.self, from: Data(contentsOf: legacyURL))
     #expect(old.ignoreFirstSeconds == 0 && old.ignoreLastSeconds == 0)
   }
 
