@@ -129,6 +129,23 @@ public struct SceneAnalysis: Sendable, Codable, Equatable {
     self.createdAt = createdAt
     self.detectionSeconds = detectionSeconds
   }
+
+  /// Clips a copy for planning; the cached analysis continues to describe the full source.
+  internal func restricted(to window: Range<Double>) -> SceneAnalysis {
+    var analysis = self
+    analysis.duration = window.upperBound - window.lowerBound
+    analysis.segments = segments.compactMap { segment in
+      let start = max(segment.start, window.lowerBound)
+      let end = min(segment.start + segment.duration, window.upperBound)
+      guard start < end else { return nil }
+      var clipped = segment
+      clipped.start = start - window.lowerBound
+      clipped.duration = end - start
+      if start == window.lowerBound { clipped.boundaryBefore = .start }
+      return clipped
+    }
+    return analysis
+  }
 }
 
 /// Scene settings for one request. Off by default; off never changes any output.

@@ -53,14 +53,17 @@ enum MosaicScenePlan {
     provider: any SceneAnalysisProviding,
     source: SceneSource,
     options: SceneOptions,
-    cellCount: Int
+    cellCount: Int,
+    window: Range<Double>? = nil
   ) async throws -> Resolution {
     guard source.duration >= SceneAnalyzer.minimumDetectableDuration else { return .legacy }
     let result = try await provider.analysisResult(for: source)
+    let analysis = window.map { result.analysis.restricted(to: $0) } ?? result.analysis
     let plan = ShotPlanner.plan(
-      analysis: result.analysis, slotCount: cellCount,
+      analysis: analysis, slotCount: cellCount,
       minimumShot: minimumShot(options: options, fps: source.fps), inset: inset)
-    let times = times(plan: plan, cellCount: cellCount)
+    let offset = window?.lowerBound ?? 0
+    let times = times(plan: plan, cellCount: cellCount).map { $0 + offset }
     let applied = !times.isEmpty
     let report = SceneReport(
       outcome: applied ? .applied : .noCuts, detector: result.analysis.detector,
