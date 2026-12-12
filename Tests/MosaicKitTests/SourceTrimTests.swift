@@ -47,7 +47,8 @@ struct SourceTrimTests {
     var preview = PreviewConfiguration(ignoreFirstSeconds: 10, ignoreLastSeconds: 20)
     mosaic.filenameTemplate = "{name}.png"
     preview.filenameTemplate = "{name}_{trim}.mp4"
-    #expect(mosaic.generateFilename(originalFilename: "test", videoInput: source) == "test_trim-10-20.png")
+    let mosaicName = mosaic.generateFilename(originalFilename: "test", videoInput: source)
+    #expect(mosaicName == "test_trim-10-20.png")
     #expect(preview.generateFilename(for: source) == "test_trim-10-20.mp4")
   }
 
@@ -77,6 +78,22 @@ struct SourceTrimTests {
       #expect(trimmed == baseline.map { CMTimeAdd(offset, $0) })
       #expect(trimmed.allSatisfy { window.contains($0.seconds) })
     }
+  }
+
+  @Test func composedPreviewOnlyReferencesTheRetainedSource() async throws {
+    let url = try #require(Bundle.module.url(forResource: "test_video", withExtension: "mp4"))
+    let video = try await VideoInput(from: url)
+    let duration = try #require(video.duration)
+    let config = PreviewConfiguration(
+      targetDuration: 10, ignoreFirstSeconds: 30, ignoreLastSeconds: 30)
+    let item = try await PreviewVideoGenerator().generateComposition(for: video, config: config)
+    let tracks = try await item.asset.loadTracks(withMediaType: .video)
+    let track = try #require(tracks.first)
+    let ranges = try await track.load(.segments).filter { !$0.isEmpty }.map(\.timeMapping.source)
+    #expect(!ranges.isEmpty)
+    #expect(ranges.allSatisfy {
+      $0.start.seconds >= 30 && $0.end.seconds <= duration - 30 + 0.002
+    })
   }
 
   @Test func everyPreviewExtractFitsInTheRetainedWindow() {

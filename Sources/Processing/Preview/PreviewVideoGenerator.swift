@@ -590,6 +590,7 @@ struct PreviewGenerationLogic {
       let duration = try await validateVideo(asset: asset, video: video)
       if cancellationCheck() { throw PreviewError.cancelled }
       let window = try retainedWindow(duration, config: config)
+      let trimWindow = config.sourceTrim.isActive ? window : nil
       let videoDuration = window.upperBound - window.lowerBound
       let (extractDuration, playbackSpeed) = config.calculateExtractParameters(
         forVideoDuration: videoDuration)
@@ -599,7 +600,7 @@ struct PreviewGenerationLogic {
       if scenesOn, let sceneProviderFactory {
         resolution = try await resolveScenes(
           asset: asset, options: config.scenes, duration: duration, count: extractCount,
-          window: config.sourceTrim.isActive ? window : nil,
+          window: trimWindow,
           slotDuration: extractDuration, factory: sceneProviderFactory,
           progressHandler: progressHandler, cancellationCheck: cancellationCheck)
       }
@@ -609,8 +610,8 @@ struct PreviewGenerationLogic {
         let timedExtracts = resolution.extracts.map { extract in
           (extract, extractTime(
             start: extract.start, duration: extract.duration,
-            upperBound: config.sourceTrim.isActive ? window.upperBound : nil))
-        }.filter { !config.sourceTrim.isActive || $0.1.duration > .zero }
+            upperBound: trimWindow?.upperBound))
+        }.filter { trimWindow == nil || $0.1.duration > .zero }
         let extracts = timedExtracts.map { $0.0 }
         let timestamps = timedExtracts.map { $0.1 }
         let total = resolution.report.shotsTotal
@@ -626,7 +627,7 @@ struct PreviewGenerationLogic {
 
       let timestamps = extractTimestamps(
         totalDuration: videoDuration, extractCount: extractCount, extractDuration: extractDuration,
-        window: config.sourceTrim.isActive ? window : nil)
+        window: trimWindow)
       return PreviewSource(
         asset: asset, timestamps: timestamps,
         extractDuration: extractDuration, playbackSpeed: playbackSpeed,

@@ -114,8 +114,8 @@ public final class ThumbnailProcessor: Sendable {
     }
   }
 
-  /// ``forEachFrame(from:count:maximumSize:accurate:snapToKeyframes:policy:duration:window:_:)`` for a
-  /// source only ffmpeg decodes. Seeks are exact, so each frame shows its requested time.
+  /// Iterates raw frames for a source only ffmpeg decodes. Seeks are exact, so each frame shows
+  /// its requested time.
   func forEachFrame(
     from source: FFmpegSource,
     count: Int,
@@ -127,7 +127,8 @@ public final class ThumbnailProcessor: Sendable {
   ) async throws {
     #if os(macOS)
       let times = calculateExtractionTimes(
-        duration: knownDuration ?? source.info.duration, count: count, policy: policy, window: window)
+        duration: knownDuration ?? source.info.duration, count: count, policy: policy,
+        window: window)
       guard !times.isEmpty else {
         throw MosaicError.invalidVideo("Invalid duration or frame count")
       }
@@ -140,8 +141,7 @@ public final class ThumbnailProcessor: Sendable {
     #endif
   }
 
-  /// ``processedFramesStream(from:layout:asset:accurate:snapToKeyframes:labelConfig:sampling:window:crop:collectColor:)``
-  /// for a source only ffmpeg decodes.
+  /// Streams processed frames for a source only ffmpeg decodes.
   func processedFramesStream(
     from source: FFmpegSource, layout: MosaicLayout, duration knownDuration: Double?,
     labelConfig: FrameLabelConfig,

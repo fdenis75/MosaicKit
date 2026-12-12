@@ -166,8 +166,8 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// When `nil` (default), the legacy filename layout is used. When set, the
   /// template is resolved against the following tokens: `{name}`, `{ext}`,
   /// `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`,
-  /// `{scenes}` (`scenes` or `noscenes`), `{service}`, `{creator}`, `{date}`. The template must end
-  /// with `{ext}` or a literal extension; if no extension is present,
+  /// `{trim}`, `{scenes}` (`scenes` or `noscenes`), `{service}`, `{creator}`, `{date}`.
+  /// The template must end with `{ext}` or a literal extension; if no extension is present,
   /// `.{ext}` is appended automatically.
   public var filenameTemplate: String? = nil
 
@@ -259,8 +259,12 @@ public struct MosaicConfiguration: Codable, Sendable {
     reduceSourceReads =
       try container.decodeIfPresent(Bool.self, forKey: .reduceSourceReads)
       ?? MissingKeyDefault.reduceSourceReads
-    ignoreFirstSeconds = try container.decodeIfPresent(Int.self, forKey: .ignoreFirstSeconds) ?? MissingKeyDefault.ignoredSeconds
-    ignoreLastSeconds = try container.decodeIfPresent(Int.self, forKey: .ignoreLastSeconds) ?? MissingKeyDefault.ignoredSeconds
+    ignoreFirstSeconds =
+      try container.decodeIfPresent(Int.self, forKey: .ignoreFirstSeconds)
+      ?? MissingKeyDefault.ignoredSeconds
+    ignoreLastSeconds =
+      try container.decodeIfPresent(Int.self, forKey: .ignoreLastSeconds)
+      ?? MissingKeyDefault.ignoredSeconds
     scenes =
       try container.decodeIfPresent(SceneOptions.self, forKey: .scenes) ?? MissingKeyDefault.scenes
     sceneMarking =
@@ -291,8 +295,12 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encodeIfPresent(outputDirectoryTemplate, forKey: .outputDirectoryTemplate)
     try container.encodeIfPresent(filenameTemplate, forKey: .filenameTemplate)
     try container.encode(reduceSourceReads, forKey: .reduceSourceReads)
-    if ignoreFirstSeconds != 0 { try container.encode(ignoreFirstSeconds, forKey: .ignoreFirstSeconds) }
-    if ignoreLastSeconds != 0 { try container.encode(ignoreLastSeconds, forKey: .ignoreLastSeconds) }
+    if ignoreFirstSeconds != 0 {
+      try container.encode(ignoreFirstSeconds, forKey: .ignoreFirstSeconds)
+    }
+    if ignoreLastSeconds != 0 {
+      try container.encode(ignoreLastSeconds, forKey: .ignoreLastSeconds)
+    }
     try container.encode(scenes, forKey: .scenes)
     try container.encode(sceneMarking, forKey: .sceneMarking)
   }
@@ -435,9 +443,10 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// `.auto` ignores width and aspect ratio, so its hash leaves them out and ends with the
   /// screen resolution: `"M_auto-5120x2880@2x"`.
   public var configurationHash: String {
-    if layout.layoutType == .auto { return "\(density.name)_\(layoutToken)\(sourceTrim.nameSuffix)" }
+    let suffix = layoutToken + sourceTrim.nameSuffix
+    if layout.layoutType == .auto { return "\(density.name)_\(suffix)" }
     let aspectRatioString = layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-")
-    return "\(width)_\(density.name)_\(aspectRatioString)_\(layoutToken)\(sourceTrim.nameSuffix)"
+    return "\(width)_\(density.name)_\(aspectRatioString)_\(suffix)"
   }
 
   /// The layout part of ``configurationHash`` and the `{layout}` template token.
@@ -665,14 +674,15 @@ public struct MosaicConfiguration: Codable, Sendable {
     }
 
     // Truncate if too long (reserve space for suffix)
-    let maxBaseLength = 200
+    let maxBaseLength = 200 - sourceTrim.nameSuffix.count
     if filename.count > maxBaseLength {
       filename = String(filename.prefix(maxBaseLength))
     }
 
     // Default name: the run's timestamp, not the hash (the folder already carries the hash).
-    return
-      "\(filename)\(sourceTrim.nameSuffix)_mosaic_\(Self.timestampString(referenceDate ?? runDate ?? Date())).\(format.fileExtension)"
+    let timestamp = Self.timestampString(referenceDate ?? runDate ?? Date())
+    let suffix = "\(sourceTrim.nameSuffix)_mosaic_\(timestamp)"
+    return "\(filename)\(suffix).\(format.fileExtension)"
   }
 
   /// Resolve `filenameTemplate` against the available token set.
@@ -714,10 +724,7 @@ public struct MosaicConfiguration: Codable, Sendable {
 
     var resolved = Self.applyTokens(to: template, values: values)
     if sourceTrim.isActive, !template.contains("{trim}"), !template.contains("{hash}") {
-      let filename = resolved as NSString
-      let ext = filename.pathExtension
-      resolved = filename.deletingPathExtension + sourceTrim.nameSuffix
-      if !ext.isEmpty { resolved += "." + ext }
+      resolved = sourceTrim.distinguishingFilename(resolved)
     }
 
     // Ensure the filename ends with an extension. The template can end

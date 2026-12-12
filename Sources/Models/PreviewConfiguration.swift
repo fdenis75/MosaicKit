@@ -157,8 +157,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   ///
   /// When `nil` (default), the legacy filename layout is used. When set, the
   /// template is resolved against the following tokens: `{name}`, `{ext}`,
-  /// `{duration}`, `{density}`, `{format}`, `{audio}`, `{scenes}` (`scenes` or `noscenes`), `{date}`, `{time}` (`HH-mm-ss`,
-  /// opt-in run timestamp; the default name has none). The template
+  /// `{duration}`, `{density}`, `{format}`, `{audio}`, `{trim}`, `{scenes}` (`scenes` or `noscenes`),
+  /// `{date}` and `{time}` (`HH-mm-ss`). The template
   /// must end with `{ext}` or a literal extension; if no extension is
   /// present, `.{ext}` is appended automatically.
   public var filenameTemplate: String? = nil
@@ -456,8 +456,12 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encode(showTimestampOverlay, forKey: .showTimestampOverlay)
     try container.encode(enableResumableExport, forKey: .enableResumableExport)
     try container.encodeIfPresent(resumableExportDirectory, forKey: .resumableExportDirectory)
-    if ignoreFirstSeconds != 0 { try container.encode(ignoreFirstSeconds, forKey: .ignoreFirstSeconds) }
-    if ignoreLastSeconds != 0 { try container.encode(ignoreLastSeconds, forKey: .ignoreLastSeconds) }
+    if ignoreFirstSeconds != 0 {
+      try container.encode(ignoreFirstSeconds, forKey: .ignoreFirstSeconds)
+    }
+    if ignoreLastSeconds != 0 {
+      try container.encode(ignoreLastSeconds, forKey: .ignoreLastSeconds)
+    }
     try container.encode(scenes, forKey: .scenes)
   }
 
@@ -593,13 +597,14 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     }
 
     let timestamp = Self.timestampString(referenceDate)
+    let suffix = "\(sourceTrim.nameSuffix)_preview_\(timestamp).\(format.fileExtension)"
     if fullPathInName {
       // Use full path in filename
       let sanitizedPath = videoInput.url.deletingLastPathComponent().path.replacingNonAlphanumerics(
         with: "_")
-      return "\(sanitizedPath)_\(originalFilename)\(sourceTrim.nameSuffix)_preview_\(timestamp).\(format.fileExtension)"
+      return "\(sanitizedPath)_\(originalFilename)\(suffix)"
     } else {
-      return "\(originalFilename)\(sourceTrim.nameSuffix)_preview_\(timestamp).\(format.fileExtension)"
+      return "\(originalFilename)\(suffix)"
     }
   }
 
@@ -692,10 +697,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
 
     var resolved = Self.applyTokens(to: template, values: values)
     if sourceTrim.isActive, !template.contains("{trim}") {
-      let filename = resolved as NSString
-      let ext = filename.pathExtension
-      resolved = filename.deletingPathExtension + sourceTrim.nameSuffix
-      if !ext.isEmpty { resolved += "." + ext }
+      resolved = sourceTrim.distinguishingFilename(resolved)
     }
 
     let lastPathExt = (resolved as NSString).pathExtension
