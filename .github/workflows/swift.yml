@@ -95,21 +95,29 @@ jobs:
           PYTHON
           exit 1
 
-      - name: Test source-window regressions
+      - name: Compare individual source-window tests with an existing test
         run: |
           set -o pipefail
-          if swift test --skip-build --filter SourceTrimTests 2>&1 | tee "$RUNNER_TEMP/window-tests.log"; then
-            exit 0
-          fi
-          python3 - "$RUNNER_TEMP/window-tests.log" <<'PYTHON'
+          result=0
+          for filter in PreviewVideoGeneratorTests             retainedWindowRejectsEmptyOrInvalidRanges             configurationsPersistExclusionsAndDecodeLegacyDefaults             filenameTemplatesDistinguishTrimmedArtifacts             scenePlanningKeepsOnlyTheOverlappingPartsOfShots             mosaicAndAnimationSamplingStayOnTheSourceTimeline             everyPreviewExtractFitsInTheRetainedWindow
+          do
+            log="$RUNNER_TEMP/window-${filter}.log"
+            if swift test --skip-build --filter "$filter" > "$log" 2>&1; then
+              outcome=pass
+            else
+              outcome=fail
+              result=1
+            fi
+            python3 - "$filter" "$outcome" "$log" <<'PYTHON'
           import sys
           from pathlib import Path
-          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
-          for line in lines[-15:]:
-              if "Test " in line or "error:" in line:
-                  print("::error::" + line[:1200].replace("%", "%25"))
+          name, outcome, log = sys.argv[1:]
+          for line in Path(log).read_text(errors="replace").splitlines():
+              if "error:" in line or "recorded an issue" in line or "Test run with " in line:
+                  print(f"::notice title={name} {outcome}::{line[:1200].replace('%', '%25')}")
           PYTHON
-          exit 1
+          done
+          exit "$result"
       - name: Test (including bundled media fixtures)
         if: always() && !cancelled()
         run: |
