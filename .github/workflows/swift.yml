@@ -47,7 +47,7 @@ permissions:
 jobs:
   macos:
     name: macOS
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
       MOSAICKIT_SUITE_MODE: none
@@ -60,7 +60,7 @@ jobs:
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: '27.2'
 
       - name: Swift version
         run: swift --version
@@ -99,7 +99,7 @@ jobs:
         run: |
           set -o pipefail
           result=0
-          for filter in PreviewVideoGeneratorTests             retainedWindowRejectsEmptyOrInvalidRanges             configurationsPersistExclusionsAndDecodeLegacyDefaults             filenameTemplatesDistinguishTrimmedArtifacts             scenePlanningKeepsOnlyTheOverlappingPartsOfShots             mosaicAndAnimationSamplingStayOnTheSourceTimeline             everyPreviewExtractFitsInTheRetainedWindow
+          for filter in PreviewVideoGeneratorTests             retainedWindowRejectsEmptyOrInvalidRanges             defaultOverlayInMosaicConfigCodable previewConfigurationDecodesLegacyJSON mosaicConfigurationPersistsExclusionsAndDecodesLegacyDefaults previewConfigurationPersistsExclusionsAndDecodesLegacyDefaults configurationValidationRejectsNegativeExclusions             filenameTemplatesDistinguishTrimmedArtifacts             scenePlanningKeepsOnlyTheOverlappingPartsOfShots             mosaicAndAnimationSamplingStayOnTheSourceTimeline             everyPreviewExtractFitsInTheRetainedWindow
           do
             log="$RUNNER_TEMP/window-${filter}.log"
             if swift test --skip-build --filter "$filter" > "$log" 2>&1; then
@@ -119,7 +119,7 @@ jobs:
           done
           exit "$result"
       - name: Test (including bundled media fixtures)
-        if: always() && !cancelled()
+        if: failure() && !cancelled()
         run: |
           set -o pipefail
           if swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/swift-test.log"; then
@@ -143,7 +143,7 @@ jobs:
   # ── iOS Simulator ───────────────────────────────────────────────────────────
   ios:
     name: iOS Simulator
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 40
     env:
       MOSAICKIT_SUITE_MODE: none
@@ -162,7 +162,7 @@ jobs:
       - name: Select Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: latest-stable
+          xcode-version: '27.2'
 
       - name: Xcode version
         run: xcodebuild -version
