@@ -77,9 +77,28 @@ jobs:
       # Split build and test for cleaner CI timings.
       # --build-tests compiles test targets; --skip-build reuses them.
       - name: Build (incl. test targets)
-        run: swift build --build-tests -v
+        run: |
+          set -o pipefail
+          if swift build --build-tests 2>&1 | tee "$RUNNER_TEMP/swift-build.log"; then
+            exit 0
+          fi
+          python3 - "$RUNNER_TEMP/swift-build.log" <<'PYTHON'
+          import re
+          import sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
+          for line in dict.fromkeys(lines):
+              match = re.search(r"([^/]+\.swift):(\d+):\d+: error: (.+)", line)
+              if match:
+                  path, number, message = match.groups()
+                  print(f"::error file={path},line={number}::{message[:1000]}")
+          PYTHON
+          exit 1
 
+      - name: Test source-window regressions
+        run: swift test --skip-build --filter SourceTrimTests
       - name: Test (including bundled media fixtures)
+        if: always() && !cancelled()
         run: |
           set -o pipefail
           if swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/swift-test.log"; then
