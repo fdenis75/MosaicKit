@@ -13,31 +13,50 @@ struct SourceTrimTests {
     #expect(SourceTrim(first: 0, last: 0).window(in: .infinity) == nil)
   }
 
-  @Test func configurationsPersistExclusionsAndDecodeLegacyDefaults() throws {
+  @Test func mosaicConfigurationPersistsExclusionsAndDecodesLegacyDefaults() throws {
     let encoder = JSONEncoder()
     let decoder = JSONDecoder()
-    func roundTrip<T: Codable>(_ config: T) throws -> T {
-      try decoder.decode(T.self, from: encoder.encode(config))
-    }
-
-    let mosaic = try roundTrip(MosaicConfiguration(ignoreFirstSeconds: 10, ignoreLastSeconds: 20))
-    let preview = try roundTrip(PreviewConfiguration(ignoreFirstSeconds: 10, ignoreLastSeconds: 20))
+    let config = MosaicConfiguration(ignoreFirstSeconds: 10, ignoreLastSeconds: 20)
+    let mosaic = try decoder.decode(MosaicConfiguration.self, from: encoder.encode(config))
     #expect(mosaic.ignoreFirstSeconds == 10)
     #expect(mosaic.ignoreLastSeconds == 20)
+
+    let old = try decoder.decode(
+      MosaicConfiguration.self, from: encoder.encode(MosaicConfiguration()))
+    #expect(old.ignoreFirstSeconds == 0 && old.ignoreLastSeconds == 0)
+    #expect(mosaic.configurationHash == old.configurationHash + "_trim-10-20")
+  }
+
+  @Test func previewConfigurationPersistsExclusionsAndDecodesLegacyDefaults() throws {
+    let encoder = JSONEncoder()
+    let decoder = JSONDecoder()
+    let config = PreviewConfiguration(ignoreFirstSeconds: 10, ignoreLastSeconds: 20)
+    let data = try encoder.encode(config)
+    let preview = try decoder.decode(PreviewConfiguration.self, from: data)
     #expect(preview.ignoreFirstSeconds == 10)
     #expect(preview.ignoreLastSeconds == 20)
 
-    let oldMosaic = try roundTrip(MosaicConfiguration())
-    let oldPreview = try roundTrip(PreviewConfiguration())
-    #expect(oldMosaic.ignoreFirstSeconds == 0 && oldMosaic.ignoreLastSeconds == 0)
-    #expect(oldPreview.ignoreFirstSeconds == 0 && oldPreview.ignoreLastSeconds == 0)
-    #expect(mosaic.configurationHash == oldMosaic.configurationHash + "_trim-10-20")
+    let oldData = try encoder.encode(PreviewConfiguration())
+    let old = try decoder.decode(PreviewConfiguration.self, from: oldData)
+    #expect(old.ignoreFirstSeconds == 0 && old.ignoreLastSeconds == 0)
+  }
 
-    #expect(throws: MosaicError.self) {
+  @Test func configurationValidationRejectsNegativeExclusions() {
+    do {
       try MosaicConfiguration(ignoreFirstSeconds: -1).validate()
+      Issue.record("Mosaic accepted a negative exclusion")
+    } catch MosaicError.invalidConfiguration {
+      // Expected.
+    } catch {
+      Issue.record(error)
     }
-    #expect(throws: PreviewError.self) {
+    do {
       try PreviewConfiguration(ignoreLastSeconds: -1).validate()
+      Issue.record("Preview accepted a negative exclusion")
+    } catch PreviewError.invalidConfiguration {
+      // Expected.
+    } catch {
+      Issue.record(error)
     }
   }
 
