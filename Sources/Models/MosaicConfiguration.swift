@@ -166,7 +166,7 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// When `nil` (default), the legacy filename layout is used. When set, the
   /// template is resolved against the following tokens: `{name}`, `{ext}`,
   /// `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`,
-  /// `{scenes}` (`scenes` or `noscenes`), `{service}`, `{creator}`, `{date}`. The template must end
+  /// `{trim}`, `{scenes}` (`scenes` or `noscenes`), `{service}`, `{creator}`, `{date}`. The template must end
   /// with `{ext}` or a literal extension; if no extension is present,
   /// `.{ext}` is appended automatically.
   public var filenameTemplate: String? = nil
@@ -665,14 +665,15 @@ public struct MosaicConfiguration: Codable, Sendable {
     }
 
     // Truncate if too long (reserve space for suffix)
-    let maxBaseLength = 200
+    let maxBaseLength = 200 - sourceTrim.nameSuffix.count
     if filename.count > maxBaseLength {
       filename = String(filename.prefix(maxBaseLength))
     }
 
     // Default name: the run's timestamp, not the hash (the folder already carries the hash).
-    return
-      "\(filename)\(sourceTrim.nameSuffix)_mosaic_\(Self.timestampString(referenceDate ?? runDate ?? Date())).\(format.fileExtension)"
+    let timestamp = Self.timestampString(referenceDate ?? runDate ?? Date())
+    let suffix = "\(sourceTrim.nameSuffix)_mosaic_\(timestamp)"
+    return "\(filename)\(suffix).\(format.fileExtension)"
   }
 
   /// Resolve `filenameTemplate` against the available token set.
@@ -714,10 +715,7 @@ public struct MosaicConfiguration: Codable, Sendable {
 
     var resolved = Self.applyTokens(to: template, values: values)
     if sourceTrim.isActive, !template.contains("{trim}"), !template.contains("{hash}") {
-      let filename = resolved as NSString
-      let ext = filename.pathExtension
-      resolved = filename.deletingPathExtension + sourceTrim.nameSuffix
-      if !ext.isEmpty { resolved += "." + ext }
+      resolved = sourceTrim.distinguishingFilename(resolved)
     }
 
     // Ensure the filename ends with an extension. The template can end
