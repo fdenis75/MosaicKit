@@ -95,11 +95,10 @@ jobs:
           PYTHON
           exit 1
 
-      - name: Compare individual source-window tests with an existing test
+      - name: Compare preview coding with existing tests
         run: |
-          set -o pipefail
           result=0
-          for filter in PreviewVideoGeneratorTests             retainedWindowRejectsEmptyOrInvalidRanges             defaultOverlayInMosaicConfigCodable previewConfigurationDecodesLegacyJSON mosaicConfigurationPersistsExclusionsAndDecodesLegacyDefaults previewConfigurationPersistsExclusionsAndDecodesLegacyDefaults configurationValidationRejectsNegativeExclusions             filenameTemplatesDistinguishTrimmedArtifacts             scenePlanningKeepsOnlyTheOverlappingPartsOfShots             mosaicAndAnimationSamplingStayOnTheSourceTimeline             everyPreviewExtractFitsInTheRetainedWindow
+          for filter in showTimestampOverlayDefaultsAndRoundTrips previewConfigurationLegacyMinimalDecodes previewConfigurationPersistsExclusionsAndDecodesLegacyDefaults
           do
             log="$RUNNER_TEMP/window-${filter}.log"
             if swift test --skip-build --filter "$filter" > "$log" 2>&1; then
@@ -113,35 +112,15 @@ jobs:
           from pathlib import Path
           name, outcome, log = sys.argv[1:]
           for line in Path(log).read_text(errors="replace").splitlines():
-              if "error:" in line or "recorded an issue" in line or "Test run with " in line:
+              if "error:" in line or "TRIM STEP" in line or "Test run with " in line:
                   print(f"::notice title={name} {outcome}::{line[:1200].replace('%', '%25')}")
           PYTHON
           done
           exit "$result"
-      - name: Test (including bundled media fixtures)
-        if: failure() && !cancelled()
-        run: |
-          set -o pipefail
-          if swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/swift-test.log"; then
-            exit 0
-          fi
-          python3 - "$RUNNER_TEMP/swift-test.log" <<'PYTHON'
-          import sys
-          from pathlib import Path
-
-          lines = Path(sys.argv[1]).read_text(errors="replace").splitlines()
-          for index, line in enumerate(lines):
-              if ("recorded an issue" not in line and " failed after " not in line
-                  and "error: " not in line and "unexpected error" not in line):
-                  continue
-              summary = "\n".join(lines[index:index + 3])
-              summary = summary.replace("%", "%25").replace("\n", "%0A").replace("\r", "%0D")
-              print(f"::error::{summary[:2500]}")
-          PYTHON
-          exit 1
 
   # ── iOS Simulator ───────────────────────────────────────────────────────────
   ios:
+    if: github.ref != 'refs/heads/validation/video-trim-diagnostics'
     name: iOS Simulator
     runs-on: xcode-27
     timeout-minutes: 40

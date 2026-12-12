@@ -30,13 +30,23 @@ struct SourceTrimTests {
   @Test func previewConfigurationPersistsExclusionsAndDecodesLegacyDefaults() throws {
     let encoder = JSONEncoder()
     let decoder = JSONDecoder()
+    func step(_ message: String) {
+      FileHandle.standardError.write(Data("TRIM STEP: \(message)\n".utf8))
+    }
     let config = PreviewConfiguration(ignoreFirstSeconds: 10, ignoreLastSeconds: 20)
-    let preview = try decoder.decode(PreviewConfiguration.self, from: encoder.encode(config))
+    step("encode trimmed")
+    let data = try encoder.encode(config)
+    step("decode trimmed")
+    let preview = try decoder.decode(PreviewConfiguration.self, from: data)
+    step("assert trimmed")
     #expect(preview.ignoreFirstSeconds == 10)
     #expect(preview.ignoreLastSeconds == 20)
 
-    let old = try decoder.decode(
-      PreviewConfiguration.self, from: encoder.encode(PreviewConfiguration()))
+    step("encode untrimmed")
+    let oldData = try encoder.encode(PreviewConfiguration())
+    step("decode untrimmed")
+    let old = try decoder.decode(PreviewConfiguration.self, from: oldData)
+    step("assert untrimmed")
     #expect(old.ignoreFirstSeconds == 0 && old.ignoreLastSeconds == 0)
   }
 
