@@ -150,13 +150,87 @@ Plus the embedded preview JPEG (~0.5–1.5 MB). A 512-frame document is about th
 - **Chroma 4:2:0, 8-bit.** This is already the default.
 - **Crop letterbox bars** before encoding (detect black borders once, store the crop rect). This
   saves 10–25 % on scope films.
-- **Deduplicate** identical frames (black, static titles, keyframe snapping): hash at 16×16 and
-  keep one.
-- **No inter-frame video codec.** An HEVC stream of the frames would compress better only when
-  frames look alike. Mosaic frames are seconds apart, so the gain is small, and random access
-  gets worse. Not worth it.
+- **Deduplicate** identical frames (black, static titles, keyframe snapping). A hash alone is not
+  enough; see §4.5.
+- **Inter-frame coding of similar frames**: measured in §4.5. It gains little on the fixture and
+  stays an experiment.
 - **Atlas per tier** (all T4 frames tiled in one HEIC grid image) would save the ~0.4 KB of
   container overhead per item, which is ~8 % at 256 px. Optional, for v2.
+
+### 4.5 Scenario: store similar image data once (Apple APIs)
+
+Goal: use the similarity between frames, with Apple frameworks (Accelerate, Vision,
+VideoToolbox, ImageIO, Core Image), so that image data shared by several frames is stored once.
+There are three levels, from exact duplicates to shared content.
+
+#### Level 1: duplicate frames stored once (recommended, P1)
+
+Two frames that look the same are stored as one blob. The manifest points both frame entries to
+it (`"blob": "frames/t2/0131.heic"`).
+
+Detection must have two stages. A perceptual hash alone is not reliable. On 64 frames of the
+fixture (512 px), a difference-hash (dHash) distance ≤ 4 flagged 10 pairs, but only 4–5 of them
+were real duplicates (PSNR 42–52 dB). The others were different shots (PSNR 14–32 dB).
+
+1. **Candidates (cheap):** a 64-bit pHash per frame. Downscale to 32×32 grayscale with
+   **vImage** (`vImageScale_Planar8` after `vImageConvert_ARGB8888toPlanar8`), take a 2-D DCT
+   with **vDSP** (`vDSP.DCT`), and keep the signs of the 8×8 low frequencies. Compare by
+   Hamming distance (popcount). Compare only with frames in a window and with frames of the
+   same cluster (below), not all n² pairs.
+2. **Verification (exact):** on 64×64 RGB copies, compute MSE/PSNR with **vDSP**
+   (`vDSP.distanceSquared`), or SSIM built from vDSP means and variances. Keep as a duplicate
+   only above a threshold (proposal: PSNR ≥ 40 dB or SSIM ≥ 0.98 at 64×64, then a check at the
+   tier size). The GPU alternative: `CIColorAbsoluteDifference` + `CIAreaAverage` (Core Image),
+   or a Metal kernel next to the existing ones.
+
+Policy choice (PRD Q-10). A mosaic that shows the same image twice looks like a bug, so a
+duplicate can be handled two ways:
+- **Alias**: store once, keep both times. The selector avoids putting both in one mosaic.
+- **Re-sample** (preferred): replace the duplicate with a frame from elsewhere in its time slot
+  (±½ step), so every stored frame is distinct. File size is the same, and mosaics get better.
+  Alias only when the whole slot is static (slides, still camera, black).
+
+Expected gain depends on the content. On the fixture it is ~7 % (4–5 of 64 frames). For
+static-camera footage, screen recordings, slides, surveillance and talks it can reach 30–70 %;
+for films with frames ~10 s apart it is small. Cost: about 1 ms per frame on the CPU, far below
+the decode cost, and it runs after extraction, so the extraction hot path is not touched.
+
+#### Level 2: shared content between similar frames (experiment, behind S-0)
+
+Similar but different frames (shot / reverse shot in a dialogue, the same set or the same
+presenter) share most of their pixels. An inter-frame codec stores the difference only:
+
+1. **Cluster** frames by appearance: **Vision** `GenerateImageFeaturePrintRequest` (feature
+   prints and their `distance(to:)`), or the pHash above for a cheaper version.
+2. **Order** each cluster as a chain of nearest neighbours.
+3. **Encode** each chain (≤ 8 frames) as a short HEVC sequence with **VideoToolbox**
+   (`VTCompressionSession`: P-frames only, `AllowFrameReordering = false`, a key frame per
+   chain), stored as one ZIP entry. An ImageIO HEICS image sequence is the other candidate; check
+   in S-0 whether ImageIO uses inter-frame prediction for it.
+4. **Decode** with `VTDecompressionSession`. Random access to the k-th frame of a chain costs up
+   to k decodes, so decoded chains are cached.
+
+Measured with x265 on the fixture (64 frames, 512 px, equal CRF):
+
+| Encoding | CRF 26 | CRF 30 |
+|---|---|---|
+| Each frame on its own (as HEIC) | 1148 KB, 46.2 dB | 831 KB, 43.0 dB |
+| Time order, chains of 8 | 1112 KB, 46.5 dB | 789 KB, 43.6 dB |
+| Similarity order, chains of 8 | 1115 KB, 46.5 dB | 792 KB, 43.6 dB |
+| Similarity order, chains of 16 | 1093 KB, 46.3 dB | 774 KB, 43.4 dB |
+
+That is **only 3–7 % smaller**. Frames 1.4 s apart already share little, because of camera
+motion, lighting changes and new shots; frames ~10 s apart in a film share even less. The cost is
+high: a second codec path, slower random access, no use from the QuickLook extensions, and a
+format variant to support forever. **Not worth it unless S-0 measures ≥ 20 % on a representative
+corpus** (talk shows, lectures, screen recordings). Keep the manifest ready for it anyway
+(`"encoding": "heic"` per blob) so it can be added without a major version.
+
+#### Level 3: block-level dedupe (rejected)
+
+Cut frames into 64×64 blocks and store identical blocks once. Lossy-decoded blocks are almost
+never bit-identical, and near-identical blocks would need re-encoding with visible seams. The one
+real case (letterbox bars) is better handled by the crop rect (§4.4).
 
 ---
 
@@ -202,8 +276,9 @@ The preview's offset and length are also in the manifest, so the reader never pa
   "sampling": { "policy": "uniform", "range": [0.05, 0.95], "accurate": true },
   "crop": null,
   "tiers": [ { "index": 0, "longSide": 1024, "quality": 0.6 }, … ],
-  "frames": [ { "id": 0, "time": 271.17, "tier": 0, "entry": "frames/t0/0000.heic",
-                "width": 1024, "height": 576 }, … ],
+  "frames": [ { "id": 0, "time": 271.17, "tier": 0, "blob": "frames/t0/0000.heic",
+                "width": 1024, "height": 576, "phash": "c3a1…" }, … ],
+  "blobs": [ { "entry": "frames/t0/0000.heic", "encoding": "heic" }, … ],
   "palette": { "dominant": ["#1a2b3c", …] },
   "preview": { "offset": 0, "length": 812345, "configuration": { … MosaicConfiguration … } },
   "presentation": null

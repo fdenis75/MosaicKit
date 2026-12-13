@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft v0.1** (2026-12-13), for refinement |
+| Status | **Draft v0.2** (2026-12-13), for refinement. v0.2: similarity dedupe scenario (F-10…F-10c, Q-10, Q-11) |
 | Owner | MosaicKit maintainer |
 | Repos | MosaicKit (format, engine, API); Tessera / MPGen2 (creation UI, viewer, UTType, QuickLook) |
 | Background | [`ANALYSIS_MOSAIC_DOCUMENT_FORMAT.md`](ANALYSIS_MOSAIC_DOCUMENT_FORMAT.md) |
@@ -80,7 +80,9 @@ shown on, and exported as ordinary images.
 | F-7 | Per-tier HEIC quality defaults: 0.6, 0.6, 0.55, 0.5, 0.5. Configurable. |
 | F-8 | The manifest stores raw source metadata (title, file name, duration, display size, frame rate, codec, bitrate, file size) and never pre-formatted strings. |
 | F-9 | The source path or bookmark is stored **only on opt-in** (`includeSourceReference`, default `false`). |
-| F-10 | Duplicate frames (keyframe snapping, black frames) are detected with a small perceptual hash and stored once; the manifest records the real count. |
+| F-10 | **Similarity dedupe (Level 1).** Duplicate frames (keyframe snapping, black frames, static shots) are found in two stages with Apple APIs: a pHash candidate (vImage downscale + vDSP DCT, Hamming distance), then a pixel check (vDSP PSNR/SSIM at 64×64, threshold PSNR ≥ 40 dB or SSIM ≥ 0.98, tunable). A hash alone is not enough (analysis §4.5). Policy per Q-10: re-sample within the time slot, else alias. Runs after decoding; the extraction hot path is unchanged. |
+| F-10b | Frames point to **blobs** (`frames[].blob` → `blobs[]`), so several frames can share one stored image. Each blob declares its `encoding` (`heic` in v1), so a later inter-frame encoding needs no major version. |
+| F-10c | **Experiment, off by default (Level 2):** cluster similar frames (Vision feature prints), encode each cluster as a short HEVC chain (VideoToolbox, P-frames, ≤ 8 frames), decode with `VTDecompressionSession`. Ships only if S-0 measures ≥ 20 % saving on a representative corpus; the fixture measured 3–7 %. |
 | F-11 | Optional: letterbox crop rect, dominant palette colors, scene cuts (from `ShotPlanner` when scenes are on). |
 | F-12 | `presentation` (last viewer state) can be rewritten without rewriting frames (rewrite manifest + central directory only, via `OutputTransaction`). |
 | F-13 | Embedded preview: sRGB JPEG, quality 0.8, long side 2560 px, an `.auto`-style mosaic at M density on a 16:9 canvas, with header. |
@@ -128,12 +130,12 @@ shown on, and exported as ordinary images.
 
 | Milestone | Content | Exit criteria |
 |---|---|---|
-| **S-0 Spike** (1–2 days) | (a) Encode real films with Apple's HEIC encoder at the tier sizes; measure bytes and decode time. (b) Build a JPEG+ZIP file with a test UTType conforming to `public.jpeg`; check Finder icons, QuickLook, Preview, Mail, Messages, AirDrop, iCloud Drive, a web upload. (c) Time decoding and composing 300 tiles. | Numbers recorded in the analysis doc; decisions D-1, D-2 made |
+| **S-0 Spike** (1–2 days) | (a) Encode real films with Apple's HEIC encoder at the tier sizes; measure bytes and decode time. (b) Build a JPEG+ZIP file with a test UTType conforming to `public.jpeg`; check Finder icons, QuickLook, Preview, Mail, Messages, AirDrop, iCloud Drive, a web upload. (c) Time decoding and composing 300 tiles. (d) On a corpus (film, TV series, talk/lecture, screen recording, sports), measure the Level 1 dedupe rate and the Level 2 inter-frame saving with VideoToolbox, and check whether ImageIO HEICS sequences use inter prediction. | Numbers recorded in the analysis doc; Q-1, Q-5, Q-10, Q-11 decided |
 | **M1 Format + writer** | Store-only ZIP reader/writer, manifest schema, tiered extraction, `createMosaicDocument`, golden tests (manifest decoding back-compat, round trip) | Document of the test fixture created on macOS and iOS CI |
 | **M2 Compose from document** | `MosaicCanvas`, `MosaicDocument`, frame selector, `generateMosaicImage(from:)` | Same layouts as the video path; selection tests; video path golden tests unchanged; benchmark gate if needed |
 | **M3 Viewer + QuickLook** (Tessera) | Viewer scene, export, UTType, thumbnail and preview extensions | Stories S1–S6 pass on macOS and iOS |
-| **M4 Polish** | Presentation state, batch creation, overlays toggles, dedupe, letterbox crop | S7–S9 |
-| **Later** | Re-extraction, live QuickLook, Spotlight, atlas tiers, HDR | S10–S12 |
+| **M4 Polish** | Presentation state, batch creation, overlays toggles, similarity dedupe (F-10), letterbox crop | S7–S9; dedupe tests: synthetic duplicates found, different shots never merged |
+| **Later** | Re-extraction, live QuickLook, Spotlight, atlas tiers, HDR, inter-frame chains (F-10c, if S-0 justifies it) | S10–S12 |
 
 Release: MosaicKit minor version (new public API, no behavior change), with a
 `MIGRATING-TO-<version>.md` note for Tessera.
@@ -151,6 +153,8 @@ Release: MosaicKit minor version (new public API, no behavior change), with a
 | Q-7 | Store the source reference by default in Tessera (library use) even though the API default is off? | Yes in Tessera, behind a setting |
 | Q-8 | Fix I-43 (bitrate units) before M2 so exported headers are right? | Yes |
 | Q-9 | Scenes: when scenes are on, store shot-based frames instead of the uniform grid? | v1 stores uniform frames + cut times; scene-aware selection later |
+| Q-10 | A duplicate frame: alias it (store once, keep both times) or re-sample a distinct frame in its time slot? | Re-sample; alias only when the whole slot is static |
+| Q-11 | Inter-frame chains (F-10c): worth a second codec path? | Only if S-0 shows ≥ 20 % saving on the corpus |
 
 ## 11. Risks
 
