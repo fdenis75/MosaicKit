@@ -39,3 +39,10 @@ is a hit; an edited one is a miss. ``DiskSceneCache`` stores one JSON file per a
 
 With ``SceneOptions/writeSidecar`` on, each output gets a `<name>.scenes.json` file with the report and the markers.
 It is for reading without the video; it is never used to plan a run.
+
+
+## Excluding the start and end
+
+Set `ignoreFirstSeconds` and `ignoreLastSeconds` on the mosaic or preview configuration to
+restrict sampling to the retained portion. Scene detection can still use the cached analysis of
+the original video. Planning clips shots to the retained interval and reports source timestamps.

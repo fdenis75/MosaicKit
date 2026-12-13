@@ -101,20 +101,27 @@ enum PreviewScenePlan {
     source: SceneSource,
     options: SceneOptions,
     count: Int,
-    slotDuration: Double
+    slotDuration: Double,
+    window: Range<Double>? = nil
   ) async throws -> PreviewSceneResolution? {
-    guard options.mode == .on, source.duration >= SceneAnalyzer.minimumDetectableDuration else {
+    let duration = window.map { $0.upperBound - $0.lowerBound } ?? source.duration
+    guard options.mode == .on, duration >= SceneAnalyzer.minimumDetectableDuration else {
       return nil
     }
     let result = try await provider.analysisResult(for: source)
+    let analysis = window.map { result.analysis.restricted(to: $0) } ?? result.analysis
     let plan = ShotPlanner.plan(
-      analysis: result.analysis, slotCount: count,
+      analysis: analysis, slotCount: count,
       minimumShot: options.minimumShotDuration ?? minimumShot, inset: inset)
     let report = SceneReport(
       outcome: plan.outcome, detector: result.analysis.detector,
       shotsTotal: plan.shotsTotal, shotsShown: plan.shotsShown, cacheHit: result.cacheHit)
+    let offset = window?.lowerBound ?? 0
+    let sourceExtracts = extracts(plan: plan, slotDuration: slotDuration, count: count).map {
+      PreviewExtract(shotIndex: $0.shotIndex, start: $0.start + offset, duration: $0.duration)
+    }
     return PreviewSceneResolution(
-      extracts: extracts(plan: plan, slotDuration: slotDuration, count: count), report: report,
+      extracts: sourceExtracts, report: report,
       fingerprint: result.analysis.fingerprint)
   }
 
