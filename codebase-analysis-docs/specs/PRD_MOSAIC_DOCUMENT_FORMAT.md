@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | **Draft v0.3** (2026-12-13), for refinement. v0.2: similarity dedupe scenario (F-10…F-10c). v0.3: decisions on Q-1, Q-2, Q-3, Q-5, Q-10, Q-11 |
+| Status | **Draft v0.3** (2026-12-13), for refinement. v0.2: similarity dedupe scenario (F-10…F-10c). v0.3: decisions on Q-1, Q-2, Q-3, Q-5, Q-10, Q-11, Q-12 |
 | Owner | MosaicKit maintainer |
-| Repos | MosaicKit (format, engine, API); a **separate viewer app** (viewing, export, UTType owner, QuickLook); Tessera / MPGen2 (creation UI) |
+| Repos | MosaicKit (format, engine, API); **`mosaickit-viewer`**, an independent companion app to MosaicKit in its own repository (viewing, export, UTType owner, QuickLook); Tessera / MPGen2 (creation UI) |
 | Background | [`ANALYSIS_MOSAIC_DOCUMENT_FORMAT.md`](ANALYSIS_MOSAIC_DOCUMENT_FORMAT.md) |
 | Extension | **`.mosaic`** (decided, Q-1; `.mos` was rejected: it is the Leaf raw photo extension) |
 
@@ -102,7 +102,7 @@ shown on, and exported as ordinary images.
 | A-9 | Batch: `MosaicGeneratorCoordinator` gains a document mode (same concurrency and `batchEpoch` cancellation). P1. |
 | A-10 | iOS: everything compiles and runs on iOS 26 (no `Process`, no AppKit outside guards). |
 
-## 7. Requirements: viewer app (a separate app, Q-2)
+## 7. Requirements: viewer app (`mosaickit-viewer`, Q-2, Q-12)
 
 | ID | Requirement |
 |---|---|
@@ -113,6 +113,7 @@ shown on, and exported as ordinary images.
 | V-5 | Export: HEIC/JPEG/PNG, shown size or ×2, `fileExporter`; share sheet on iOS. The export is exactly what is displayed. |
 | V-6 | Info panel: source metadata, capacity, creation date, MosaicKit version. |
 | V-7 | Creation: in Tessera, "Create mosaic document" next to "Create mosaic", for one video or a batch. Tessera declares the type in `UTImportedTypeDeclarations` (the viewer exports it) and offers "Open in viewer". The viewer can open documents without Tessera installed. |
+| V-10 | `mosaickit-viewer` lives in its own repository and is independent of Tessera: no shared code or project with MPGen2. It depends only on MosaicKit, pulled by URL at a tagged version (like Tessera), so a MosaicKit change ships as: merge, tag, bump the viewer. Proposed bundle identifier `com.mosaickit.viewer`; display name "MosaicKit Viewer" (proposal). |
 | V-9 | The viewer is a standalone app: it links MosaicKit, needs no source video, and has no library, batch or extraction UI in v1 (creation stays in Tessera; re-extraction S11 may add it later). |
 | V-8 | Accessibility: VoiceOver labels on controls; keyboard shortcuts for density (⌘+ / ⌘−). |
 
@@ -134,7 +135,7 @@ shown on, and exported as ordinary images.
 | **S-0 Spike** (1–2 days) | (a) Encode real films with Apple's HEIC encoder at the tier sizes; measure bytes and decode time. (b) Build a `.mosaic` JPEG+ZIP file with a test UTType conforming to `public.jpeg` (decided, Q-5); check that Finder icons and QuickLook render it with no extension, and which of Preview, Photos, Mail, Messages, AirDrop, iCloud Drive and a web upload keep or strip the payload. Record the results as known limitations. (c) Time decoding and composing 300 tiles. (d) On a corpus (film, TV series, talk/lecture, screen recording, sports), measure the Level 1 dedupe rate and the Level 2 inter-frame saving with VideoToolbox, and check whether ImageIO HEICS sequences use inter prediction. | Numbers recorded in the analysis doc; Q-11 go/no-go measured; QuickLook extension scope (I-3/I-4) confirmed |
 | **M1 Format + writer** | Store-only ZIP reader/writer, manifest schema, tiered extraction, `createMosaicDocument`, golden tests (manifest decoding back-compat, round trip) | Document of the test fixture created on macOS and iOS CI |
 | **M2 Compose from document** | `MosaicCanvas`, `MosaicDocument`, frame selector, `generateMosaicImage(from:)` | Same layouts as the video path; selection tests; video path golden tests unchanged; benchmark gate if needed |
-| **M3 Viewer + QuickLook** (separate app) + creation in Tessera | Viewer app, export, exported UTType, thumbnail (and if needed preview) extensions; "Create mosaic document" in Tessera | Stories S1–S6 pass on macOS and iOS |
+| **M3 Viewer + QuickLook** (`mosaickit-viewer` repository) + creation in Tessera | Viewer app, export, exported UTType, thumbnail (and if needed preview) extensions; "Create mosaic document" in Tessera | Stories S1–S6 pass on macOS and iOS |
 | **M4 Polish** | Presentation state, batch creation, overlays toggles, similarity dedupe (F-10), letterbox crop | S7–S9; dedupe tests: synthetic duplicates found, different shots never merged |
 | **Later** | Re-extraction, live QuickLook, Spotlight, atlas tiers, HDR, inter-frame chains (F-10c, if S-0 justifies it) | S10–S12 |
 
@@ -156,7 +157,7 @@ Release: MosaicKit minor version (new public API, no behavior change), with a
 | Q-9 | Scenes: when scenes are on, store shot-based frames instead of the uniform grid? | v1 stores uniform frames + cut times; scene-aware selection later |
 | Q-10 | A duplicate frame: alias it (store once, keep both times) or re-sample a distinct frame in its time slot? | **Decided: re-sample; alias only when the whole slot is static** |
 | Q-11 | Inter-frame chains (F-10c): worth a second codec path? | **Decided: only if S-0 shows ≥ 20 % saving on the corpus** |
-| Q-12 | Where does the viewer app's code live: a new repository, or a separate target in MPGen2 sharing code with Tessera? What is its name? | Open |
+| Q-12 | Where does the viewer app's code live: a new repository, or a separate target in MPGen2 sharing code with Tessera? What is its name? | **Decided: `mosaickit-viewer`, an independent companion app to MosaicKit in its own repository** (V-10) |
 
 ## 11. Risks
 
