@@ -2,6 +2,8 @@
 
 Status: exploration, 2026-12-13. The companion PRD is
 [`PRD_MOSAIC_DOCUMENT_FORMAT.md`](PRD_MOSAIC_DOCUMENT_FORMAT.md).
+Decisions taken since (PRD §10): extension `.mosaic`, a separate viewer app, capacity 512,
+conformance to `public.jpeg`. This analysis is kept as written; the PRD is authoritative.
 
 **Idea.** Decode a video once. Store enough frames, at enough resolutions, in one file, so that a
 viewer can compose any mosaic (density, layout, aspect, canvas size) without the source video.
