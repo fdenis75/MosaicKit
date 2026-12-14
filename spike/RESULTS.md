@@ -115,10 +115,11 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 | 5 | Photos | **Refuses the `.mosaic` file** at import ("Impossible d'importer l'élément… format de fichier inconnu", reason "Erreur inconnue"). The `.jpg` copy imports, and **Export Unmodified Original** gives a byte-identical file (`cmp`), payload kept. |
 | 6 | Mail (macOS, self-sent, image size "Actual Size") | Sender: the `.mosaic` shows as a generic "MOSAIC" document icon, the `.jpg` inline. Receiver: **both inline**. Both saved attachments are **byte-identical** (`cmp`), payload kept. |
 | 7 | Messages (macOS → iPhone, self-sent) | Before sending: file bubbles "Image · 2 Mo". After sending: "Image · 274 ko". Saved on the iPhone and AirDropped back, the files arrive as **`.jpeg`** (extension lost) and **without the payload**: one is 1280×720, 274 KB (the recompressed copy Messages sends), the other 2560×1440, 934 KB, re-encoded. **Messages strips the payload and the extension.** (Files saved on the sending Mac are the local originals and prove nothing.) |
+| 8 | AirDrop (Mac → iPhone → Mac) | Both `.mosaic` and `.jpg` come back **byte-identical**, extension kept, payload kept. |
 
   Reading: QuickLook (thumbnail in gallery view, preview panel) renders the JPEG prefix with no extension, so I-4 (preview extension) is not needed. Icon view did not show the thumbnail, so **keep I-3 (thumbnail extension) at P0**, unless icon view only showed a stale cached icon.
 
-- **Still to check by hand:** 8 (AirDrop on its own), 9 (iCloud Drive), 10 (web upload) (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
+- **Still to check by hand:** 9 (iCloud Drive), 10 (web upload) (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
 
   Reading for #4: conforming to `public.jpeg` does not make Preview open the custom extension. Preview's document types list concrete image types and appear not to accept a third-party subtype. The viewer app must handle open and export itself; recipients without it need the file renamed `.jpg`.
 
