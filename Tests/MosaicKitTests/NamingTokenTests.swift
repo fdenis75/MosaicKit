@@ -48,7 +48,8 @@ struct NamingTokenTests {
     }
 
     var mosaic = MosaicConfiguration()
-    mosaic.outputDirectoryTemplate = "{root}/" + template(MosaicConfiguration.directoryTemplateTokens)
+    mosaic.outputDirectoryTemplate =
+      "{root}/" + template(MosaicConfiguration.directoryTemplateTokens)
     mosaic.filenameTemplate = template(MosaicConfiguration.filenameTemplateTokens)
     let mosaicDirectory = mosaic.generateOutputDirectory(
       rootDirectory: root, videoInput: video, referenceDate: date)
@@ -59,7 +60,8 @@ struct NamingTokenTests {
 
     var preview = PreviewConfiguration()
     preview.outputDirectory = root
-    preview.outputDirectoryTemplate = "{root}/" + template(PreviewConfiguration.directoryTemplateTokens)
+    preview.outputDirectoryTemplate =
+      "{root}/" + template(PreviewConfiguration.directoryTemplateTokens)
     preview.filenameTemplate = template(PreviewConfiguration.filenameTemplateTokens)
     #expect(!preview.generateOutputDirectory(for: video).path.contains("{"))
     #expect(!preview.generateFilename(for: video, referenceDate: date).contains("{"))
