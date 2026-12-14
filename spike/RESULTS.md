@@ -112,10 +112,11 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 | 2 | QuickLook panel | Mosaic shown at full resolution. |
 | 3 | Double-click | The stub app (a command-line binary with no UI, run once) crashed Finder on first launch, then would not start; a double-click looks like a launch, then nothing happens. This is a defect of the stub, not of the format. A real app needs a proper bundle (`NSApplication`, signing). |
 | 4 | Preview | **Does not open the `.mosaic` file, silently** (Open With → Preview: no window, no error message). The same bytes renamed `.jpg` open, and File → Export… as JPEG with no edits writes a byte-identical copy (`cmp`), so the payload is kept. After a rotation, Preview re-encodes the image (1440×2560, ~1.1 MB) and **strips the payload** (no ZIP found), both on save and on export. |
+| 5 | Photos | **Refuses the `.mosaic` file** at import ("Impossible d'importer l'élément… format de fichier inconnu", reason "Erreur inconnue"). The `.jpg` copy imports, and **Export Unmodified Original** gives a byte-identical file (`cmp`), payload kept. |
 
   Reading: QuickLook (thumbnail in gallery view, preview panel) renders the JPEG prefix with no extension, so I-4 (preview extension) is not needed. Icon view did not show the thumbnail, so **keep I-3 (thumbnail extension) at P0**, unless icon view only showed a stale cached icon.
 
-- **Still to check by hand:** 5–10 (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
+- **Still to check by hand:** 6–10 (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
 
   Reading for #4: conforming to `public.jpeg` does not make Preview open the custom extension. Preview's document types list concrete image types and appear not to accept a third-party subtype. The viewer app must handle open and export itself; recipients without it need the file renamed `.jpg`.
 
