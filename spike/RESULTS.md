@@ -114,11 +114,11 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 | 4 | Preview | **Does not open the `.mosaic` file, silently** (Open With → Preview: no window, no error message). The same bytes renamed `.jpg` open, and File → Export… as JPEG with no edits writes a byte-identical copy (`cmp`), so the payload is kept. After a rotation, Preview re-encodes the image (1440×2560, ~1.1 MB) and **strips the payload** (no ZIP found), both on save and on export. |
 | 5 | Photos | **Refuses the `.mosaic` file** at import ("Impossible d'importer l'élément… format de fichier inconnu", reason "Erreur inconnue"). The `.jpg` copy imports, and **Export Unmodified Original** gives a byte-identical file (`cmp`), payload kept. |
 | 6 | Mail (macOS, self-sent, image size "Actual Size") | Sender: the `.mosaic` shows as a generic "MOSAIC" document icon, the `.jpg` inline. Receiver: **both inline**. Both saved attachments are **byte-identical** (`cmp`), payload kept. |
-| 7 | Messages (macOS, self-sent) | Both sent as files with an image preview bubble ("Image · 2 Mo" before sending). After sending, both bubbles show **"Image · 274 ko"**, which suggests a recompressed copy is what travels. Files saved on the sending Mac are byte-identical with the originals' timestamps, so they are probably the local outgoing copies: **inconclusive**, needs checking on a receiving device. |
+| 7 | Messages (macOS → iPhone, self-sent) | Before sending: file bubbles "Image · 2 Mo". After sending: "Image · 274 ko". Saved on the iPhone and AirDropped back, the files arrive as **`.jpeg`** (extension lost) and **without the payload**: one is 1280×720, 274 KB (the recompressed copy Messages sends), the other 2560×1440, 934 KB, re-encoded. **Messages strips the payload and the extension.** (Files saved on the sending Mac are the local originals and prove nothing.) |
 
   Reading: QuickLook (thumbnail in gallery view, preview panel) renders the JPEG prefix with no extension, so I-4 (preview extension) is not needed. Icon view did not show the thumbnail, so **keep I-3 (thumbnail extension) at P0**, unless icon view only showed a stale cached icon.
 
-- **Still to check by hand:** 7–10 (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
+- **Still to check by hand:** 8 (AirDrop on its own), 9 (iCloud Drive), 10 (web upload) (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
 
   Reading for #4: conforming to `public.jpeg` does not make Preview open the custom extension. Preview's document types list concrete image types and appear not to accept a third-party subtype. The viewer app must handle open and export itself; recipients without it need the file renamed `.jpg`.
 
