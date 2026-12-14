@@ -104,7 +104,17 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 - `file` identifies it as a JPEG, `sips` reads 2560×1440, and `unzip -t` passes with no "extra bytes" warning.
 - **Test UTType:** `com.mosaickit.spike-mosaic-document`, conforming to `public.jpeg`, exported by `spike/MosaicSpike.app` (ad-hoc signed, registered with `lsregister`). It resolves for `.mosaic`, and LaunchServices flags it "untrusted" because the app is outside /Applications.
 - **QuickLook thumbnail** (`qlmanage -t`): rendered from the JPEG prefix by the system image generator, with no extension.
-- **Still to check by hand:** Finder icon, QuickLook panel, Preview, Photos, Mail, Messages, AirDrop, iCloud Drive, web upload.
+- **Hand checks (2026-12-14, by the maintainer):**
+
+| # | Test | Result |
+|---|---|---|
+| 1 | Finder | Icon view: **generic icon**. Gallery view: mosaic thumbnail. Kind: "Mosaic document (spike)". |
+| 2 | QuickLook panel | Mosaic shown at full resolution. |
+| 3 | Double-click | The stub app (a command-line binary with no UI, run once) crashed Finder on first launch, then would not start; a double-click looks like a launch, then nothing happens. This is a defect of the stub, not of the format. A real app needs a proper bundle (`NSApplication`, signing). |
+
+  Reading: QuickLook (thumbnail in gallery view, preview panel) renders the JPEG prefix with no extension, so I-4 (preview extension) is not needed. Icon view did not show the thumbnail, so **keep I-3 (thumbnail extension) at P0**, unless icon view only showed a stale cached icon.
+
+- **Still to check by hand:** 4–10 (Preview, Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
 
 ## Grid note (F-5)
 
