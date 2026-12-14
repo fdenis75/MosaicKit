@@ -110,11 +110,14 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 |---|---|---|
 | 1 | Finder | Icon view: **generic icon**. Gallery view: mosaic thumbnail. Kind: "Mosaic document (spike)". |
 | 2 | QuickLook panel | Mosaic shown at full resolution. |
+| 4 | Preview | **Refuses to open the `.mosaic` file** (message not yet recorded). The same bytes renamed `.jpg` open, and File → Export… as JPEG with no edits writes a byte-identical copy (`cmp`), so the payload is kept. Re-encoding after an edit (rotation) not yet tested. |
 | 3 | Double-click | The stub app (a command-line binary with no UI, run once) crashed Finder on first launch, then would not start; a double-click looks like a launch, then nothing happens. This is a defect of the stub, not of the format. A real app needs a proper bundle (`NSApplication`, signing). |
 
   Reading: QuickLook (thumbnail in gallery view, preview panel) renders the JPEG prefix with no extension, so I-4 (preview extension) is not needed. Icon view did not show the thumbnail, so **keep I-3 (thumbnail extension) at P0**, unless icon view only showed a stale cached icon.
 
-- **Still to check by hand:** 4–10 (Preview, Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
+- **Still to check by hand:** Preview after an edit, the Preview error text, and 5–10 (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
+
+  Reading for #4: conforming to `public.jpeg` does not make Preview open the custom extension. Preview's document types list concrete image types and appear not to accept a third-party subtype. The viewer app must handle open and export itself; recipients without it need the file renamed `.jpg`.
 
 ## Grid note (F-5)
 
