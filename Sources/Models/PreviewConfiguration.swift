@@ -148,16 +148,17 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// Optional token-based template controlling the output directory layout.
   ///
   /// When `nil` (default), the legacy `{root}` layout is used.
-  /// When set, the template is resolved against the following tokens:
-  /// `{root}`, `{duration}`, `{density}`, `{format}`, `{date}`. Empty tokens
-  /// are skipped; unknown tokens are left as-is.
+  /// When set, the template is resolved against the tokens listed in
+  /// ``directoryTemplateTokens``: `{root}`, `{duration}`, `{density}`, `{format}`,
+  /// `{exportMode}`, `{date}`. Empty tokens are skipped; unknown tokens are left as-is.
   public var outputDirectoryTemplate: String? = nil
 
   /// Optional token-based template controlling the output filename.
   ///
   /// When `nil` (default), the legacy filename layout is used. When set, the
-  /// template is resolved against the following tokens: `{name}`, `{ext}`,
-  /// `{duration}`, `{density}`, `{format}`, `{audio}`, `{scenes}` (`scenes` or `noscenes`), `{date}`, `{time}` (`HH-mm-ss`,
+  /// template is resolved against the tokens listed in ``filenameTemplateTokens``:
+  /// `{name}`, `{ext}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{audio}`,
+  /// `{scenes}` (`scenes` or `noscenes`), `{date}`, `{time}` (`HH-mm-ss`,
   /// opt-in run timestamp; the default name has none). The template
   /// must end with `{ext}` or a literal extension; if no extension is
   /// present, `.{ext}` is appended automatically.
@@ -600,15 +601,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     rootURL: URL,
     videoInput: VideoInput
   ) -> URL {
-    let today = Self.todayString()
-    let values: [String: String?] = [
-      "root": rootURL.path,
-      "exportMode": exportMode.displayString,
-      "duration": formatDuration(targetDuration),
-      "density": density.name,
-      "format": format.rawValue,
-      "date": today,
-    ]
+    let values = directoryTemplateValues(rootURL: rootURL)
 
     let components = template.split(separator: "/", omittingEmptySubsequences: false).map(
       String.init)
@@ -656,19 +649,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     videoInput: VideoInput,
     referenceDate: Date
   ) -> String {
-    let today = Self.todayString(referenceDate)
-    let values: [String: String?] = [
-      "name": Self.sanitizeForFilePath(originalFilename),
-      "ext": format.fileExtension,
-      "duration": formatDuration(targetDuration),
-      "density": density.name,
-      "format": format.rawValue,
-      "exportMode": exportMode.displayString,
-      "audio": includeAudio ? "audio" : "noaudio",
-      "scenes": scenes.mode == .on ? "scenes" : "noscenes",
-      "date": today,
-      "time": Self.timeString(referenceDate),
-    ]
+    let values = filenameTemplateValues(
+      name: Self.sanitizeForFilePath(originalFilename), referenceDate: referenceDate)
 
     var resolved = Self.applyTokens(to: template, values: values)
 
@@ -678,6 +660,34 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     }
 
     return resolved
+  }
+
+  /// The value of each ``directoryTemplateTokens`` entry, keyed by token name.
+  internal func directoryTemplateValues(rootURL: URL) -> [String: String?] {
+    [
+      "root": rootURL.path,
+      "exportMode": exportMode.displayString,
+      "duration": formatDuration(targetDuration),
+      "density": density.name,
+      "format": format.rawValue,
+      "date": Self.todayString(),
+    ]
+  }
+
+  /// The value of each ``filenameTemplateTokens`` entry, keyed by token name.
+  internal func filenameTemplateValues(name: String, referenceDate: Date) -> [String: String?] {
+    [
+      "name": name,
+      "ext": format.fileExtension,
+      "duration": formatDuration(targetDuration),
+      "density": density.name,
+      "format": format.rawValue,
+      "exportMode": exportMode.displayString,
+      "audio": includeAudio ? "audio" : "noaudio",
+      "scenes": scenes.mode == .on ? "scenes" : "noscenes",
+      "date": Self.todayString(referenceDate),
+      "time": Self.timeString(referenceDate),
+    ]
   }
 
   /// Substitute `{token}` placeholders in `input` using the provided value

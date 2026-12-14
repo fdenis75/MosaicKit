@@ -21,6 +21,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+## New in 2.2.1
+
+- **Naming tokens are published** — `MosaicConfiguration.directoryTemplateTokens` / `.filenameTemplateTokens` and the same two lists on `PreviewConfiguration` give apps the tokens each template accepts, as `NamingToken` values (`name`, `placeholder`, `summary`). A test keeps each list equal to what the template resolves.
+- **Token docs corrected** — the doc comments and guides no longer list the removed `{service}`/`{creator}` tokens, and now list `{exportMode}` (previews), `{scenes}` and the preview `{time}`. Resolution is unchanged, so no output name moves.
+
+Clients upgrading from 2.2.0 can update their package dependency. See [MIGRATING-TO-2.2.1.md](MIGRATING-TO-2.2.1.md).
+
 ## New in 2.2.0
 
 - **Documentation** — both MosaicKit and MosaicKitWebP have DocC catalogs. The Quick Start is checked with the Swift compiler, and the guides clarify WebP registration and how to cancel active generations.
@@ -521,7 +528,7 @@ Add MosaicKit to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.2.0")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.2.1")
 ]
 ```
 
@@ -847,6 +854,15 @@ config.createOutputSubdirectory = false
 
 Set `outputDirectoryTemplate` to a token string. Tokens are resolved at generation time; unknown tokens are left as-is. Ignored when `createOutputSubdirectory` is `false`.
 
+Apps can read the supported tokens at run time, for example to fill a token picker. Each list holds `NamingToken` values with a `name`, a `placeholder` (`{density}`) and a one-line `summary`:
+
+```swift
+MosaicConfiguration.directoryTemplateTokens   // outputDirectoryTemplate
+MosaicConfiguration.filenameTemplateTokens    // filenameTemplate
+PreviewConfiguration.directoryTemplateTokens
+PreviewConfiguration.filenameTemplateTokens
+```
+
 ```swift
 // Group output by density under the root
 config.outputDirectoryTemplate = "{root}/{density}"
@@ -863,8 +879,8 @@ config.outputDirectoryTemplate = "{root}/{date}/{time}"
 | `{hash}` | Full configuration hash (`{width}_{density}_{aspectRatio}_{layout}`) |
 | `{width}` | Output width in pixels |
 | `{density}` | Density name (e.g. `XL`, `M`) |
-| `{aspectRatio}` | Aspect ratio raw value (e.g. `16:9`) |
-| `{layout}` | Layout type raw value (e.g. `custom`) |
+| `{aspectRatio}` | Aspect ratio with `-` for `:` (e.g. `16-9`) |
+| `{layout}` | Layout token (e.g. `custom`, `fixedGrid-4x6`, `auto-3024x1964@2x`; `+sc` for scene mosaics) |
 | `{date}` | Today's date in `yyyy-MM-dd` format |
 | `{time}` | Current time in `HH-mm-ss` format |
 
@@ -876,6 +892,7 @@ config.outputDirectoryTemplate = "{root}/{date}/{time}"
 | `{duration}` | Formatted target duration (e.g. `60s`, `2m`, `1m30s`) |
 | `{density}` | Density name |
 | `{format}` | Format raw value (e.g. `mp4`) |
+| `{exportMode}` | Export mode display name (`Apple Native`, `Custom AvFoundation Export`, `FFmpeg`) |
 | `{date}` | Today's date in `yyyy-MM-dd` format |
 
 ### Custom filename template
@@ -898,9 +915,10 @@ previewConfig.filenameTemplate = "{name}_prev_{duration}_{audio}.{ext}"
 | `{ext}` | Output format extension (`heic`, `jpg`, `png`, `webp`) |
 | `{width}` | Output width |
 | `{density}` | Density name |
-| `{aspectRatio}` | Aspect ratio raw value |
-| `{layout}` | Layout type raw value |
+| `{aspectRatio}` | Aspect ratio with `-` for `:` |
+| `{layout}` | Layout token |
 | `{hash}` | Full configuration hash |
+| `{scenes}` | `"scenes"` or `"noscenes"` |
 | `{date}` | `yyyy-MM-dd` |
 
 **Available tokens — `PreviewConfiguration`**
@@ -912,8 +930,11 @@ previewConfig.filenameTemplate = "{name}_prev_{duration}_{audio}.{ext}"
 | `{duration}` | Formatted target duration |
 | `{density}` | Density name |
 | `{format}` | Format raw value |
+| `{exportMode}` | Export mode display name |
 | `{audio}` | `"audio"` or `"noaudio"` |
+| `{scenes}` | `"scenes"` or `"noscenes"` |
 | `{date}` | `yyyy-MM-dd` |
+| `{time}` | `HH-mm-ss` (the run timestamp) |
 
 ## Advanced Usage
 

@@ -21,7 +21,7 @@ Alternatively, add it to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.2.0")
+    .package(url: "https://github.com/fdenis75/MosaicKit.git", from: "2.2.1")
 ]
 ```
 
@@ -350,9 +350,11 @@ config.outputDirectoryTemplate = "{root}/{density}/{date}_{time}"
 config.filenameTemplate = "{name}_{density}_{date}.{ext}"
 ```
 
-Available tokens for `MosaicConfiguration`: `{root}`, `{service}`, `{creator}`, `{hash}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{date}`, `{time}` (directory); `{name}`, `{ext}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`, `{service}`, `{creator}`, `{date}` (filename).
+Available tokens for `MosaicConfiguration`: `{root}`, `{hash}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{date}`, `{time}` (directory); `{name}`, `{ext}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`, `{scenes}`, `{date}` (filename).
 
-Available tokens for `PreviewConfiguration`: `{root}`, `{duration}`, `{density}`, `{format}`, `{date}` (directory); `{name}`, `{ext}`, `{duration}`, `{density}`, `{format}`, `{audio}`, `{date}` (filename).
+Available tokens for `PreviewConfiguration`: `{root}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{date}` (directory); `{name}`, `{ext}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{audio}`, `{scenes}`, `{date}`, `{time}` (filename).
+
+Apps can read these lists at run time instead of hard-coding them: ``MosaicConfiguration/directoryTemplateTokens``, ``MosaicConfiguration/filenameTemplateTokens``, ``PreviewConfiguration/directoryTemplateTokens`` and ``PreviewConfiguration/filenameTemplateTokens`` each return ``NamingToken`` values with a name, a placeholder and a one-line summary.
 
 When either template is `nil` (the default), the existing naming logic is used unchanged.
 
