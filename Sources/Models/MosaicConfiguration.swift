@@ -145,8 +145,8 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// Optional token-based template controlling the output directory layout.
   ///
   /// When `nil` (default), the legacy `{root}/{configHash}/` layout is used.
-  /// When set, the template is resolved against the following tokens
-  /// (unknown tokens are left as-is, empty tokens are skipped):
+  /// When set, the template is resolved against the tokens listed in
+  /// ``directoryTemplateTokens`` (unknown tokens are left as-is, empty tokens are skipped):
   /// `{root}`, `{hash}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`,
   /// `{date}`, `{time}`. Ignored when `createOutputSubdirectory` is `false`.
   public var outputDirectoryTemplate: String? = nil
@@ -154,9 +154,9 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// Optional token-based template controlling the output filename.
   ///
   /// When `nil` (default), the legacy filename layout is used. When set, the
-  /// template is resolved against the following tokens: `{name}`, `{ext}`,
-  /// `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`,
-  /// `{scenes}` (`scenes` or `noscenes`), `{service}`, `{creator}`, `{date}`. The template must end
+  /// template is resolved against the tokens listed in ``filenameTemplateTokens``:
+  /// `{name}`, `{ext}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`,
+  /// `{scenes}` (`scenes` or `noscenes`), `{date}`. The template must end
   /// with `{ext}` or a literal extension; if no extension is present,
   /// `.{ext}` is appended automatically.
   public var filenameTemplate: String? = nil
@@ -548,18 +548,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     videoInput: VideoInput,
     referenceDate: Date
   ) -> URL {
-    let today = Self.todayString(referenceDate)
-    let now = Self.timeString(referenceDate)
-    let values: [String: String?] = [
-      "root": rootURL.path,
-      "hash": configurationHash,
-      "width": String(width),
-      "density": density.name,
-      "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
-      "layout": layoutToken,
-      "date": today,
-      "time": now,
-    ]
+    let values = directoryTemplateValues(rootURL: rootURL, referenceDate: referenceDate)
 
     // Split template by "/" so that empty components (from nil tokens) can
     // be filtered out cleanly. The `{root}` token, when present, is always
@@ -608,6 +597,20 @@ public struct MosaicConfiguration: Codable, Sendable {
       result = result.appendingPathComponent(part)
     }
     return result
+  }
+
+  /// The value of each ``directoryTemplateTokens`` entry, keyed by token name.
+  internal func directoryTemplateValues(rootURL: URL, referenceDate: Date) -> [String: String?] {
+    [
+      "root": rootURL.path,
+      "hash": configurationHash,
+      "width": String(width),
+      "density": density.name,
+      "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
+      "layout": layoutToken,
+      "date": Self.todayString(referenceDate),
+      "time": Self.timeString(referenceDate),
+    ]
   }
 
   /// Generate the output filename.
@@ -664,7 +667,6 @@ public struct MosaicConfiguration: Codable, Sendable {
     originalFilename: String,
     videoInput: VideoInput
   ) -> String {
-    let today = Self.todayString(Date())
     var filename: String
     let sanitizedName: String = Self.sanitizeForFilePath(originalFilename)
     if fullPathInName {
@@ -680,17 +682,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       filename = sanitizedName
     }
 
-    let values: [String: String?] = [
-      "name": filename,
-      "ext": format.fileExtension,
-      "width": String(width),
-      "density": density.name,
-      "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
-      "layout": layoutToken,
-      "hash": configurationHash,
-      "scenes": scenes.mode == .on ? "scenes" : "noscenes",
-      "date": today,
-    ]
+    let values = filenameTemplateValues(name: filename, referenceDate: Date())
 
     var resolved = Self.applyTokens(to: template, values: values)
 
@@ -703,6 +695,21 @@ public struct MosaicConfiguration: Codable, Sendable {
     }
 
     return resolved
+  }
+
+  /// The value of each ``filenameTemplateTokens`` entry, keyed by token name.
+  internal func filenameTemplateValues(name: String, referenceDate: Date) -> [String: String?] {
+    [
+      "name": name,
+      "ext": format.fileExtension,
+      "width": String(width),
+      "density": density.name,
+      "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
+      "layout": layoutToken,
+      "hash": configurationHash,
+      "scenes": scenes.mode == .on ? "scenes" : "noscenes",
+      "date": Self.todayString(referenceDate),
+    ]
   }
 
   /// Substitute `{token}` placeholders in `input` using the provided value

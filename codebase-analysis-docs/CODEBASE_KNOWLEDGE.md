@@ -179,8 +179,9 @@ The package is a library. Nothing in this repo is an end-user app. Its consumers
 The field `VideoMetadata.custom`, plus the removed `serviceName`/`creatorName`
 (README "New in 1.3.0") and `postID` (removed in 2.0.3) fields, show that the library was first built for an app that organized
 downloaded videos by **service/creator/post**. That coupling has mostly been removed, but a few
-traces remain. For example, `{service}` and `{creator}` are still listed as filename tokens in
-the `MosaicConfiguration.filenameTemplate` doc comment.
+traces remained. For example, `{service}` and `{creator}` were still listed as filename tokens in
+the `MosaicConfiguration.filenameTemplate` doc comment until 2.2.1 (corrected; the supported
+tokens are now published as `NamingToken` lists, see §5.2).
 
 ### 1.3 Tech stack & dependencies
 
@@ -481,7 +482,7 @@ register:
    run-time timestamp (`yyyy-MM-dd_HH-mm-ss`). As a result, `overwrite == false` never finds an
    existing file, and each run writes a new preview. *(Fixed in F-3, I-12: the default name no
    longer has the timestamp; it is an opt-in `{time}` token. Reversed on purpose in 2.0.6: the default name is `<name>_preview_<timestamp>` like mosaics.)*
-   [[F:Sources/Models/PreviewConfiguration.swift#563-593#6d326815]]
+   [[F:Sources/Models/PreviewConfiguration.swift#564-594#fa31ae78]]
 4. **Preview max-resolution default mismatch.** `_exportMaxResolutionRaw` defaults to `"1080p"`
    (the declaration, the decoder fallback, and the `init(…maxResolution:)` fallback all agree).
    Comments in two initializers say "defaults to 4K", and the README says 4K. *(Fixed in S-5:
@@ -1758,7 +1759,7 @@ kept so references stay valid.
     - Unknown tokens are left verbatim.
   - Filename:
     - template: `{name}` `{ext}` `{width}` `{density}` `{aspectRatio}` `{layout}` `{hash}`
-      `{date}`, with `.ext` appended if missing; with `fullPathInName`, `{name}` includes the path, trimmed from the front to 200 bytes;
+      `{scenes}` `{date}` (published as `MosaicConfiguration.filenameTemplateTokens`, 2.2.1), with `.ext` appended if missing; with `fullPathInName`, `{name}` includes the path, trimmed from the front to 200 bytes;
     - `<name>` is `VideoInput.outputBaseName`: the file name without extension, except for a
       remote URL with no video extension, which uses a supplied `title`, else
       `<last path component>-<8 hex of SHA-256(url)>` (I-30);
@@ -1769,7 +1770,8 @@ kept so references stay valid.
   - Sanitizing replaces `/:@#$%^&*(){}[]|\<>?"'+,=!`~;` and spaces with `_`.
 - **Preview path resolution** (`PreviewConfiguration`, @L502–700):
   - Directory = `outputDirectory` ?? the video's folder (optionally templated with `{root}`
-    `{duration}` `{density}` `{format}` `{exportMode}` `{date}`).
+    `{duration}` `{density}` `{format}` `{exportMode}` `{date}`; published as
+    `PreviewConfiguration.directoryTemplateTokens` and `.filenameTemplateTokens`, 2.2.1).
   - Default filename (2.0.6: `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>`; the rest of this bullet describes the earlier name): `_preview_<name>_<dur>_<density>_<fmt>_<audio|noaudio>_<exportLabel>_<res>[_<timing>]_<yyyy-MM-dd_HH-mm-ss>_.<ext>`.
     With `fullPathInName` there is no run timestamp. Since F-3 (I-11) the `{aspectRatio}` token
     renders with a dash (`16-9`), like `configurationHash`.
@@ -2452,7 +2454,7 @@ def dynamic(n,W,ar):
 | `createOutputSubdirectory` | `Bool` | `true` | |
 | `outputDirectoryTemplate` / `filenameTemplate` | `String?` | `nil` | token lists in F12 |
 
-Computed and methods: `configurationHash` (uses the internal `layoutToken`), `validate()`, `generateOutputDirectory(rootDirectory:videoInput:referenceDate:)`, `generateFilename(originalFilename:videoInput:)`, `animatedOutputURL(for:referenceDate:)`, `updateAspectRatio(new:)`, `static default`.
+Computed and methods: `configurationHash` (uses the internal `layoutToken`), `validate()`, `generateOutputDirectory(rootDirectory:videoInput:referenceDate:)`, `generateFilename(originalFilename:videoInput:)`, `animatedOutputURL(for:referenceDate:)`, `updateAspectRatio(new:)`, `static default`. Statics `directoryTemplateTokens` / `filenameTemplateTokens` (`[NamingToken]`, 2.2.1): the tokens each template resolves; a test keeps them equal to the resolver dictionaries (`NamingTokenTests`).
 
 Other initializers and their deviations from the main init:
 - the overlay init without `gifMode`: `gifSize .small`;
@@ -2482,7 +2484,7 @@ Other initializers and their deviations from the main init:
 | `enableResumableExport` / `resumableExportDirectory` | `Bool` / `URL?` | `false` / `nil` | OS 27, `.native`, normal speed, not passthrough. `ResumablePreviewExports.removeAll(in:)` discards checkpoints |
 | `outputDirectoryTemplate` / `filenameTemplate` | `String?` | `nil` | |
 
-Computed and methods: `effectiveExportPreset`, `exportDescription`, `baseExtractCount`, `extractCount(forVideoDuration:)`, `calculateExtractParameters(forVideoDuration:)`, `generateOutputDirectory(for:)`, `generateFilename(for:)`, `validate()`, statics `exterEtractCount(density:)`, `extractCountExt(…)`, `durationLabel(for:)`.
+Computed and methods: `effectiveExportPreset`, `exportDescription`, `baseExtractCount`, `extractCount(forVideoDuration:)`, `calculateExtractParameters(forVideoDuration:)`, `generateOutputDirectory(for:)`, `generateFilename(for:)`, `validate()`, statics `exterEtractCount(density:)`, `extractCountExt(…)`, `durationLabel(for:)`. Statics `directoryTemplateTokens` / `filenameTemplateTokens` (`[NamingToken]`, 2.2.1). `NamingToken` (`Sendable`, `Hashable`, `Identifiable`): `name`, `placeholder` (`{name}`), `summary`.
 
 **`FFmpegEncodingOptions`**:
 
