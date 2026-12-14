@@ -117,10 +117,24 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 | 7 | Messages (macOS → iPhone, self-sent) | Before sending: file bubbles "Image · 2 Mo". After sending: "Image · 274 ko". Saved on the iPhone and AirDropped back, the files arrive as **`.jpeg`** (extension lost) and **without the payload**: one is 1280×720, 274 KB (the recompressed copy Messages sends), the other 2560×1440, 934 KB, re-encoded. **Messages strips the payload and the extension.** (Files saved on the sending Mac are the local originals and prove nothing.) |
 | 8 | AirDrop (Mac → iPhone → Mac) | Both `.mosaic` and `.jpg` come back **byte-identical**, extension kept, payload kept. |
 | 9 | iCloud Drive (Mac → iPhone Files → Mac) | Round trip **byte-identical**, payload kept. On the iPhone (no app declaring the type there), Files shows the `.mosaic` as generic **"données" (data), 2 Mo**, with no thumbnail or preview; the `.jpg` opens normally. The conformance to `public.jpeg` only exists on devices with the owning app installed. |
+| 10 | Web upload | **Skipped** (not done during the spike; to test before relying on S7 for web sharing). |
 
   Reading: QuickLook (thumbnail in gallery view, preview panel) renders the JPEG prefix with no extension, so I-4 (preview extension) is not needed. Icon view did not show the thumbnail, so **keep I-3 (thumbnail extension) at P0**, unless icon view only showed a stale cached icon.
 
-- **Still to check by hand:** 10 (web upload) (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
+- **Open:** whether Finder icon view shows the thumbnail after a QuickLook cache reset with "Show icon preview" on (#1); web upload (#10).
+
+### Conclusion for (b)
+
+- **QuickLook works with no extension** where the owning app is installed (gallery thumbnail, preview panel at full resolution). I-4 (preview extension) is not needed. Keep I-3 (thumbnail extension) until icon view is confirmed.
+- **Conformance to `public.jpeg` does not make other apps accept `.mosaic`.** Preview fails silently and Photos refuses the import. On a device without the owning app (the iPhone here), the file is plain "data".
+- **Under a `.jpg` name the file is an ordinary image everywhere**, and it keeps its payload until something re-encodes it.
+- **Transport:**
+  - **Keep the payload:** Mail (Actual Size), AirDrop, iCloud Drive, Preview export without edits, and Photos "Export Unmodified Original".
+  - **Strip it:** Messages, which also drops the extension and sends 1280×720 at 274 KB, and Preview after an edit.
+- **Consequence for the PRD:**
+  - Keep F-1 (JPEG + ZIP) and the `public.jpeg` conformance; both cost nothing and give QuickLook.
+  - **S7 is false as written.** A recipient without the app does *not* see the mosaic in a `.mosaic` file.
+  - The viewer's share and export UI should offer two choices: **"Share image"**, a plain `.jpg` with no payload (smaller, and no frames leave, which also helps privacy); and **"Share document"** (`.mosaic`, for people with the app). (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
 
   Reading for #4: conforming to `public.jpeg` does not make Preview open the custom extension. Preview's document types list concrete image types and appear not to accept a third-party subtype. The viewer app must handle open and export itself; recipients without it need the file renamed `.jpg`.
 
