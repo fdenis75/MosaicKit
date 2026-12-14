@@ -25,12 +25,20 @@ Mean KB per frame, PSNR against the uncompressed decode:
 | T4 | 256 | 4–8 KB (31–37 dB) | 5–13 KB | about 1.4× |
 
 - **HEIC is 1.4–2× smaller than JPEG at equal quality.** The gap is smaller for the small tiers. Choosing HEIC is confirmed.
-- **Standard document (512 frames), PRD qualities (0.6/0.6/0.55/0.5):** 5.3–14.1 MB, median 10.2 MB.
-- **Same documents at q0.5 for every tier:** 4.6–10.4 MB, median 8.5 MB.
-- **Full document (1024 frames):** 7.4–18.2 MB.
-- **The embedded preview adds about 1 MB.**
-- **q0.6 overspends on clean sources:** the 10-bit review reaches 47 dB at T0. q0.5 still gives 36–44 dB at T0.
-- **Recommendation:** use q0.5 for all tiers. That gives about 9.5 MB median including the preview, which meets ≤ 10 MB median and ≤ 15 MB p95.
+- **The 10-bit source was measured wrongly in the first run.** `AVAssetImageGenerator` returns 16-bit frames for it (64 bits per pixel), and ImageIO then writes **10-bit HEIC**. The other four sources give 8-bit frames and 8-bit HEIC. F-4 requires 8-bit, so the extractor must convert to 8-bit sRGB or P3 before encoding. Re-measured with 8-bit frames and multi-image HEIF, its standard document is **6.6 MB at q0.5** (8.6 MB at q0.6), against 14.1 MB in the first run. Its "47 dB at q0.6" was a 10-bit artefact.
+- **Standard document (512 frames), 8-bit:**
+
+| Quality | 35m | 6m-vertical | Fujifilm | vid1 | vid2 | Median |
+|---|---|---|---|---|---|---|
+| q0.5 every tier | 8.5 MB | 4.6 MB | 6.6 MB | 10.0 MB | 6.4 MB | **6.6 MB** |
+| q0.6 every tier | 11.1 MB | 5.9 MB | 8.6 MB | 12.6 MB | 8.1 MB | **8.6 MB** |
+
+  These are single-file HEICs, except the Fujifilm row (multi-image HEIF). Multi-image HEIF takes off another 5–8 %, and the embedded preview adds about 1 MB.
+- **Full document (1024 frames):** about +25–40 % on the above.
+- **Quality choice (for the maintainer):**
+  - **q0.5** gives 36–40 dB at T0 on 8-bit sources and a median of about 7 MB with the preview.
+  - **q0.6** gives about +1.2 dB and a median of about 9 MB.
+  - Both meet ≤ 10 MB median. Five files and no film are too few to state a p95.
 
 **Multi-image HEIF (one file per tier) instead of one HEIC per frame.** 64 frames at 512 px, q0.5, measured on the fixture and on vid1:
 
@@ -43,21 +51,21 @@ Each single-file encode costs about 30 ms whatever the image size (362–1024 px
 
 ## Creation time
 
-T0–T3 extraction only, compared with an S-density Classic mosaic at 5120 px of the same file (same build, back to back):
+T0–T3 extraction only, compared with an S-density Classic mosaic at 5120 px of the same file (same build):
 
-| File | Extraction T0–T3 | S mosaic | Ratio |
-|---|---|---|---|
-| 35m | 5.5 s | 3.3 s | 1.7× |
-| vid1 | 3.4 s | 2.5 s | 1.4× |
-| vid2 | 2.9 s | 2.0 s | 1.5× |
-| Fujifilm (accurate) | 9.5 s | 3.2 s | 3.0× |
-| 6m-vertical (accurate) | 4.6 s | 0.8 s | 5.8× |
+| File | Tiers one after another | Tiers concurrently (`spike/probe.swift`) | S mosaic | Ratio, concurrent |
+|---|---|---|---|---|
+| 35m | 5.5 s | 2.9 s | 3.3 s | 0.9× |
+| vid1 | 3.4 s | 2.1 s | 2.5 s | 0.84× |
+| vid2 | 2.9 s | 1.7 s | 2.0 s | 0.85× |
+| Fujifilm (accurate) | 9.5 s | 8.1 s | 3.2 s | 2.5× |
+| 6m-vertical (accurate) | 4.6 s | 3.1 s | 0.8 s | 3.9× |
 
 Encoding comes on top:
 - 512 single HEICs: 16.5 s serial, 4.8 s in parallel.
-- Multi-image HEIF: about 1.5 s.
+- Multi-image HEIF: 1.5–2.8 s, which can overlap extraction tier by tier.
 
-**The ≤ 1.3× target is not reachable.** A realistic target is about 2× in fast mode with multi-image HEIF. In accurate mode it is 3–6×, which is the price of distinct frames on short videos.
+**In fast mode the ≤ 1.3× target looks reachable:** concurrent extraction plus overlapped multi-image encoding comes to roughly 1.0–1.6×. PR 5 must measure it. Accurate mode costs 2.5–4×, the price of distinct frames on short videos; report it rather than gate on it.
 
 ## Keyframe collisions (validates A-2's 2 s rule)
 
@@ -78,9 +86,9 @@ Collisions start below about 2 s spacing, so the automatic `accurate` threshold 
 | `generateMosaicStream`, default style (shadow + mesh background) | **2.5–7.1 s** | re-layout < 250 ms |
 | Same, no shadow and no mesh | 1.1–3.6 s | |
 
-The current Metal renderer is a batch renderer. It copies each `CGImage` into a texture, commits in 20-frame buffers and reads the full canvas back into a `CGImage`. It is 5–30× too slow for interactive re-layout. The 10-bit source is the slowest, probably because its frames are 16-bit (not verified).
+The current Metal renderer is a batch renderer. It copies each `CGImage` into a texture, commits in 20-frame buffers and reads the full canvas back into a `CGImage`. It is 5–30× too slow for interactive re-layout. The 10-bit source is the slowest. Its stored frames were 10-bit HEIC that decode to 16-bit images (verified, see (a)), so part of its time is a format error that 8-bit frames will remove.
 
-**Consequence for A-4 / V-4:** the viewer needs a texture-resident path. Frames stay as `MTLTexture` at their stored size, one GPU pass draws the screen-sized drawable, and nothing is read back. A `CGImage` is made only for export. This is the largest risk found; PR 6 must profile and design it. Make sure stored frames are 8-bit (F-4) before encoding, too.
+**Hypothesis for A-4 / V-4 (not profiled):** the time goes into per-frame `CGImage`-to-texture copies and the full-canvas readback. If the existing `createTextureCGImage` / `generateMosaicStream` signposts confirm it, the viewer needs a texture-resident path: frames kept as `MTLTexture` at their stored size, one GPU pass to a screen-sized drawable, no readback, and a `CGImage` only for export. This is the largest risk found, and PR 6 starts by profiling it.
 
 ## (d) Duplicates (Level 1)
 
@@ -96,7 +104,7 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 
 - **A Hamming distance ≤ 10 is far too loose as a candidate filter.** The pixel check is what decides. Tune the threshold to about 4–6 in PR 10.
 - **Level 1 rates:** 0–18 %, highest on the static phone clip.
-- **Level 2** (VideoToolbox chains) was not measured. Level 1 already finds few near-identical frames, and multi-image HEIF items are not inter-predicted: their size gain matches container overhead only. So the ≥ 20 % bar for Q-11 looks out of reach. **Recommendation:** drop F-10c from v1.
+- **Level 2 (VideoToolbox chains) was not measured.** Level 2 targets frames that are similar but different, so Level 1's low rates say little about it. Its best case in this corpus is `35m` (about 10 shots looping), and that is where it should be tested. Multi-image HEIF items are not inter-predicted: their size gain matches container overhead only, so HEIF alone gives no Level 2 for free. **Proposal for the maintainer:** no-go for v1 (F-10c stays an experiment), or one VTCompressionSession test on `35m` before deciding.
 
 ## (b) File and system integration (partial)
 
@@ -119,20 +127,23 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 | 9 | iCloud Drive (Mac → iPhone Files → Mac) | Round trip **byte-identical**, payload kept. On the iPhone (no app declaring the type there), Files shows the `.mosaic` as generic **"données" (data), 2 Mo**, with no thumbnail or preview; the `.jpg` opens normally. The conformance to `public.jpeg` only exists on devices with the owning app installed. |
 | 10 | Web upload | **Skipped** (not done during the spike; to test before relying on S7 for web sharing). |
 
-  Reading: QuickLook (thumbnail in gallery view, preview panel) renders the JPEG prefix with no extension, so I-4 (preview extension) is not needed. Icon view did not show the thumbnail, so **keep I-3 (thumbnail extension) at P0**, unless icon view only showed a stale cached icon.
+  Reading: QuickLook (thumbnail in gallery view, preview panel) renders the JPEG prefix with no extension, so on macOS I-4 (preview extension) is not needed (iOS not tested with the type installed). Icon view did not show the thumbnail, so **keep I-3 (thumbnail extension) at P0**, unless icon view only showed a stale cached icon.
 
 - **Open:** whether Finder icon view shows the thumbnail after a QuickLook cache reset with "Show icon preview" on (#1); web upload (#10).
 
 ### Conclusion for (b)
 
-- **QuickLook works with no extension** where the owning app is installed (gallery thumbnail, preview panel at full resolution). I-4 (preview extension) is not needed. Keep I-3 (thumbnail extension) until icon view is confirmed.
+- **QuickLook works with no extension** where the owning app is installed (gallery thumbnail, preview panel at full resolution). On macOS, I-4 (preview extension) is not needed; QuickLook on iOS with the type installed was not tested. Keep I-3 (thumbnail extension) until icon view is confirmed.
 - **Conformance to `public.jpeg` does not make other apps accept `.mosaic`.** Preview fails silently and Photos refuses the import. On a device without the owning app (the iPhone here), the file is plain "data".
 - **Under a `.jpg` name the file is an ordinary image everywhere**, and it keeps its payload until something re-encodes it.
 - **Transport:**
   - **Keep the payload:** Mail (Actual Size), AirDrop, iCloud Drive, Preview export without edits, and Photos "Export Unmodified Original".
   - **Strip it:** Messages, which also drops the extension and sends 1280×720 at 274 KB, and Preview after an edit.
 - **Consequence for the PRD:**
-  - Keep F-1 (JPEG + ZIP) and the `public.jpeg` conformance; both cost nothing and give QuickLook.
+  - Keep F-1 (JPEG + ZIP).
+  - **The `public.jpeg` conformance is not free.** It is what gives QuickLook, but it is also probably why Messages treats the file as an image ("Image · 2 Mo") and recompresses it; a plain data attachment usually travels intact.
+  - The Preview and Photos refusals may also come from the stub being "untrusted" (outside /Applications).
+  - **Q-5 needs a re-test:** move the stub to /Applications, then try conformance to `public.data` only, and resend through Messages.
   - **S7 is false as written.** A recipient without the app does *not* see the mosaic in a `.mosaic` file.
   - The viewer's share and export UI should offer two choices: **"Share image"**, a plain `.jpg` with no payload (smaller, and no frames leave, which also helps privacy); and **"Share document"** (`.mosaic`, for people with the app). (Photos, Mail, Messages, AirDrop, iCloud Drive, web upload).
 
@@ -140,17 +151,23 @@ Standard capacity, pHash Hamming ≤ 10 in a ±4 window, confirmed by PSNR ≥ 4
 
 ## Grid note (F-5)
 
-A grid that is both nested and cell-centered can't be built exactly: a coarse cell center falls between two fine cell centers. The spike used tier k = indices with `i % stride == 0`, which shifts coarse frames by up to (stride − 1)/2 fine steps. F-5 should say which rule applies.
+A grid that is both nested and cell-centered can't be built exactly: a coarse cell center falls between two fine cell centers. Two options:
+- **Stride rule (used by the spike):** tier k holds the indices with `i % stride == 0`, which shifts coarse frames by up to (stride − 1)/2 fine steps.
+- **Dyadic rule, exact:** cumulative set k holds 2^k − 1 frames at positions i / 2^k of the range (63, 127, 255, 511, 1023 frames). The sets nest exactly and stay evenly spaced, at the cost of one frame less per tier.
 
-## Changes proposed for the PRD
+F-5 should name the rule.
+
+## Changes proposed for the PRD (decisions for the maintainer)
 
 | Item | Proposal |
 |---|---|
+| F-4 | Convert frames to 8-bit before encoding (10-bit sources otherwise produce 10-bit HEIC) |
 | F-4, F-10b | One multi-image HEIF per tier (or per ~64 frames); blob = (entry, index) |
-| F-7 | q0.5 for every tier |
-| Size metric (Q-16) | Keep ≤ 10 MB median / ≤ 15 MB p95 (measured 8.5 MB median at q0.5, plus ~1 MB preview) |
-| Creation metric | ≤ 2× an S mosaic in fast mode; accurate mode reported, not gated |
-| Re-layout metric, A-4, V-4 | Texture-resident render path for the viewer; the batch renderer stays for export |
-| A-1 | Decide what happens to undecodable frames in accurate mode (10-bit HEVC) |
-| F-10c, Q-11 | No-go for v1 |
-| F-5 | Define the nested-grid rule |
+| F-7 | q0.5 (median ~7 MB with preview) or q0.6 (~9 MB): choose |
+| Size metric (Q-16) | Keep ≤ 10 MB median; drop the p95 until a larger corpus (with films) is measured |
+| Creation metric | Keep ≤ 1.3× in fast mode, verified in PR 5 (concurrent tiers + overlapped encoding); accurate mode reported, not gated |
+| Re-layout metric, A-4, V-4 | PR 6 starts by profiling; texture-resident viewer path if the copy/readback hypothesis holds |
+| A-1 | Decide what happens to undecodable frames in accurate mode (10-bit HEVC: 13 of 1024 failed) |
+| F-10c, Q-11 | No-go for v1, or one VideoToolbox test on `35m` first |
+| F-5 | Name the nested-grid rule (stride or dyadic) |
+| S7, Q-5 | S7 is false for `.mosaic` files; add "Share image (.jpg)" vs "Share document (.mosaic)"; re-test Q-5 (trusted app, `public.data` conformance, Messages) |
