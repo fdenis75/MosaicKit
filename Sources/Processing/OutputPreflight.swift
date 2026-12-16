@@ -47,7 +47,9 @@ internal enum OutputPreflight {
   /// - Parameter minimumFreeSpace: Free bytes the volume must have; `nil` or `0` checks only
   ///   that the folder is writable. A destination that stages locally (a network share, an iCloud
   ///   folder) is also checked on the local temporary volume.
-  static func inspect(directory: URL, minimumFreeSpace: Int64?) -> [Finding] {
+  static func inspect(
+    directory: URL, minimumFreeSpace: Int64?, allowCoordinated: Bool = false
+  ) -> [Finding] {
     SecurityScopedAccess.withAccess(to: directory) {
       var findings: [Finding] = []
       let ancestor = existingAncestor(of: directory)
@@ -63,7 +65,9 @@ internal enum OutputPreflight {
       }
       // A destination that stages locally encodes in the temporary folder first.
       let capabilities = OutputStrategy.capabilities(of: ancestor)
-      if (OutputStrategy.forced ?? OutputStrategy.choose(capabilities)).stagesLocally {
+      if (OutputStrategy.forced
+        ?? OutputStrategy.choose(capabilities, allowCoordinated: allowCoordinated)).stagesLocally
+      {
         let local = FileManager.default.temporaryDirectory
         if let available = availableSpace(at: local), available < required {
           findings.append(.lowFreeSpace(local, available: available, required: required))
@@ -104,7 +108,8 @@ extension MosaicConfiguration {
     var seen = Set<String>()
     for directory in directories where seen.insert(directory.standardizedFileURL.path).inserted {
       let findings = OutputPreflight.inspect(
-        directory: directory, minimumFreeSpace: effectiveMinimumFreeSpace)
+        directory: directory, minimumFreeSpace: effectiveMinimumFreeSpace,
+        allowCoordinated: coordinatedPublication)
       for finding in findings {
         switch finding {
         case .notWritable(let folder): throw MosaicError.outputNotWritable(folder)
@@ -134,7 +139,8 @@ extension PreviewConfiguration {
     var seen = Set<String>()
     for directory in directories where seen.insert(directory.standardizedFileURL.path).inserted {
       let findings = OutputPreflight.inspect(
-        directory: directory, minimumFreeSpace: effectiveMinimumFreeSpace)
+        directory: directory, minimumFreeSpace: effectiveMinimumFreeSpace,
+        allowCoordinated: coordinatedPublication)
       for finding in findings {
         switch finding {
         case .notWritable(let folder): throw PreviewError.outputNotWritable(folder)

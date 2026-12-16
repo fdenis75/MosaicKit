@@ -1023,7 +1023,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       frames: frames, to: url, format: config.animatedFormat,
       frameDelay: 1.0 / config.gifFps, policy: config.existingOutputPolicy,
       loopCount: config.animationLoopCount,
-      stamp: config.sourceStamp(for: video, target: .animation(config.animatedFormat)))
+      stamp: config.sourceStamp(for: video, target: .animation(config.animatedFormat)),
+      allowCoordinated: config.coordinatedPublication)
     // After the file is in place; a failure is logged only (2.5.0, I-81).
     return await config.finishOutput(published, role: .animation, video: video)
   }
@@ -1149,7 +1150,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
     // Creates the folder (the grant comes from its nearest existing ancestor) and stages the file.
     let transaction = try OutputTransaction(
-      finalURL: target, policy: config.existingOutputPolicy)
+      finalURL: target, policy: config.existingOutputPolicy,
+      allowCoordinated: config.coordinatedPublication)
     defer { transaction.discard() }
     try Task.checkCancellation()
 
@@ -1161,7 +1163,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     let mosaicURL = try await transaction.commitAsync()
     // After the output is in place, inside the folder's access grant; a failure is logged only.
     await SceneSidecarStore.record(
-      options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
+      options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar,
+      allowCoordinated: config.coordinatedPublication)
     return await config.finishOutput(mosaicURL, role: .mosaic, video: video)
   }
 

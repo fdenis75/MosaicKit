@@ -248,6 +248,12 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// the file, Finder tags (2.5.0, I-81). Everything is off by default. See ``OutputFileMetadata``.
   public var fileMetadata: OutputFileMetadata = .none
 
+  /// Publish into an iCloud Drive or File Provider (`~/Library/CloudStorage`) folder through
+  /// `NSFileCoordinator` (2.5.0, I-4; opt-in since 2.5.1, I-83). **Off by default**: this path was not measured on a real
+  /// iCloud volume (open question Q14), so such folders are published as in 2.4 (staged in the
+  /// folder, then renamed) until it is. Turn it on to try it; ignored for every other volume.
+  public var coordinatedPublication: Bool = false
+
   /// The output folder with a security-scoped bookmark (2.5.0, I-82). When set it replaces
   /// `outputdirectory`; each generation resolves the bookmark and holds the grant for the run.
   /// `nil` (the default): `outputdirectory` is used as before.
@@ -328,7 +334,8 @@ public struct MosaicConfiguration: Codable, Sendable {
       reduceSourceReads, scenes, sceneMarking, existingOutputPolicy,
       sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization,
       animationFilenameTemplate, animationOutputDirectoryTemplate, animationLoopCount,
-      writeManifest, staleStagingMaxAge, minimumFreeSpace, fileMetadata, outputLocation
+      writeManifest, staleStagingMaxAge, minimumFreeSpace, fileMetadata, outputLocation,
+      coordinatedPublication
   }
 
   public init(from decoder: Decoder) throws {
@@ -405,6 +412,8 @@ public struct MosaicConfiguration: Codable, Sendable {
     fileMetadata =
       try container.decodeIfPresent(OutputFileMetadata.self, forKey: .fileMetadata) ?? .none
     outputLocation = try container.decodeIfPresent(OutputLocation.self, forKey: .outputLocation)
+    coordinatedPublication =
+      try container.decodeIfPresent(Bool.self, forKey: .coordinatedPublication) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -446,6 +455,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
     try container.encode(fileMetadata, forKey: .fileMetadata)
     try container.encodeIfPresent(outputLocation, forKey: .outputLocation)
+    try container.encode(coordinatedPublication, forKey: .coordinatedPublication)
   }
 
   // MARK: - Initialization

@@ -1,5 +1,8 @@
 # Migrating to MosaicKit 2.5.0
 
+> **2.5.1 update:** the `.coordinated` (iCloud) strategy described below is **off by default since 2.5.1**; see
+> [MIGRATING-TO-2.5.1.md](MIGRATING-TO-2.5.1.md). 2.5.0 itself had it on.
+
 Publication and metadata, phase 3 of the reliable-outputs plan. Five things matter when you upgrade from 2.4.0:
 
 1. **Preflight checks run before any work** (I-80): a folder that can't be written to, or a volume with

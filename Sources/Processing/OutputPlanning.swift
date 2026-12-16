@@ -107,16 +107,17 @@ private func merged(_ lists: [OutputWarning]...) -> [OutputWarning] {
 
 /// What the folders of the outputs that will be written say about writing there (2.5.0, I-80):
 /// not writable, or less free space than `minimumFreeSpace`. Outputs that are skipped need neither.
-private func preflightWarnings(for outputs: [PlannedOutput], minimumFreeSpace: Int64?)
-  -> [OutputWarning]
-{
+private func preflightWarnings(
+  for outputs: [PlannedOutput], minimumFreeSpace: Int64?, allowCoordinated: Bool
+) -> [OutputWarning] {
   var warnings: [OutputWarning] = []
   var seen = Set<String>()
   for output in outputs where output.state != .willSkip {
     let folder = output.url.deletingLastPathComponent()
     guard seen.insert(folder.standardizedFileURL.path).inserted else { continue }
     warnings += OutputPreflight.warnings(
-      for: OutputPreflight.inspect(directory: folder, minimumFreeSpace: minimumFreeSpace))
+      for: OutputPreflight.inspect(
+        directory: folder, minimumFreeSpace: minimumFreeSpace, allowCoordinated: allowCoordinated))
   }
   return warnings
 }
@@ -253,7 +254,10 @@ extension MosaicConfiguration {
     }
     if inspectDisk {
       warnings = merged(
-        warnings, preflightWarnings(for: outputs, minimumFreeSpace: effectiveMinimumFreeSpace))
+        warnings,
+        preflightWarnings(
+          for: outputs, minimumFreeSpace: effectiveMinimumFreeSpace,
+          allowCoordinated: coordinatedPublication))
     }
     return OutputPlanEntry(
       video: video, directory: directory.url, outputs: outputs, warnings: warnings)
@@ -324,7 +328,10 @@ extension PreviewConfiguration {
     var warnings = merged(directory.warnings, name.warnings, planned.warnings)
     if inspectDisk {
       warnings = merged(
-        warnings, preflightWarnings(for: outputs, minimumFreeSpace: effectiveMinimumFreeSpace))
+        warnings,
+        preflightWarnings(
+          for: outputs, minimumFreeSpace: effectiveMinimumFreeSpace,
+          allowCoordinated: coordinatedPublication))
     }
     return OutputPlanEntry(
       video: video, directory: directory.url, outputs: outputs, warnings: warnings)

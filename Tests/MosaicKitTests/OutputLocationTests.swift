@@ -33,13 +33,16 @@ struct OutputLocationTests {
     #expect(preview.outputLocation == nil && preview.ffmpegTempLocation == nil)
 
     var config = MosaicConfiguration()
+    config.coordinatedPublication = true
     config.outputLocation = OutputLocation(
       url: URL(fileURLWithPath: "/tmp/out"), bookmarkData: Data([1, 2, 3]))
     let back = try JSONDecoder().decode(
       MosaicConfiguration.self, from: JSONEncoder().encode(config))
     #expect(back.outputLocation == config.outputLocation)
+    #expect(back.coordinatedPublication)
 
     var previewConfig = PreviewConfiguration()
+    previewConfig.coordinatedPublication = true
     previewConfig.outputLocation = OutputLocation(url: URL(fileURLWithPath: "/tmp/p"))
     previewConfig.ffmpegTempLocation = OutputLocation(url: URL(fileURLWithPath: "/tmp/t"))
     let previewBack = try JSONDecoder().decode(

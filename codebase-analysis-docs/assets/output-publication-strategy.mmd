@@ -1,7 +1,7 @@
-%% MosaicKit – destination-aware publication strategy (implemented in 2.5.0, I-4; SMB and iCloud paths not measured, Q14; see CODEBASE_KNOWLEDGE.md F12)
+%% MosaicKit – destination-aware publication strategy (implemented in 2.5.0, I-4; SMB and iCloud paths not measured, Q14; the iCloud branch is opt-in through coordinatedPublication since 2.5.1, I-83; see CODEBASE_KNOWLEDGE.md F12)
 graph TD
   A[Resolve final URL] --> B{URLResourceValues}
-  B -->|isUbiquitousItem| C[Stage in local temp dir]
+  B -->|isUbiquitousItem AND coordinatedPublication - default off, then as local volume| C[Stage in local temp dir]
   C --> C2[NSFileCoordinator write .forReplacing → replaceItemAt / moveItem]
   B -->|volumeIsLocal == false| D[Encode into local temp dir]
   D --> D2[Sequential copy → hidden staging in destination dir]

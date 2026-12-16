@@ -62,13 +62,16 @@ public enum SceneSidecarStore {
   }
 
   /// Writes atomically, replacing an earlier sidecar.
-  public static func write(_ sidecar: SceneSidecar, forOutput output: URL) throws {
+  public static func write(
+    _ sidecar: SceneSidecar, forOutput output: URL, allowCoordinated: Bool = false
+  ) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     let data = try encoder.encode(sidecar)
     // Through the transaction, so a network share or an iCloud folder gets the same publication
     // as the output (a staged copy, a coordinated write), never a half-written file (2.5.0).
-    let transaction = try OutputTransaction(finalURL: url(forOutput: output), overwrite: true)
+    let transaction = try OutputTransaction(
+      finalURL: url(forOutput: output), overwrite: true, allowCoordinated: allowCoordinated)
     defer { transaction.discard() }
     try data.write(to: transaction.stagingURL)
     try transaction.commit()
@@ -86,10 +89,13 @@ public enum SceneSidecarStore {
   /// Runs off the caller's actor: on a network share or an iCloud folder the publication waits for
   /// the volume.
   @concurrent
-  static func record(options: SceneOptions, forOutput output: URL, sidecar: SceneSidecar?) async {
+  static func record(
+    options: SceneOptions, forOutput output: URL, sidecar: SceneSidecar?,
+    allowCoordinated: Bool = false
+  ) async {
     guard options.mode == .on, options.writeSidecar, let sidecar else { return }
     do {
-      try write(sidecar, forOutput: output)
+      try write(sidecar, forOutput: output, allowCoordinated: allowCoordinated)
     } catch {
       logger.error(
         "Could not write the scene sidecar: \(error.localizedDescription, privacy: .public)")

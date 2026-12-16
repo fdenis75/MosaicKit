@@ -68,9 +68,15 @@ internal enum OutputStrategy: Sendable, Hashable, CaseIterable {
   /// Whether the staging file lives outside the destination folder.
   var stagesLocally: Bool { self != .localAtomic }
 
-  /// The decision table.
-  static func choose(_ capabilities: VolumeCapabilities) -> OutputStrategy {
-    if capabilities.isUbiquitous || capabilities.isInCloudStorage { return .coordinated }
+  /// The decision table. `.coordinated` is opt-in (``MosaicConfiguration/coordinatedPublication``):
+  /// it was not measured on a real iCloud volume (Q14), so without `allowCoordinated` an iCloud
+  /// or CloudStorage folder is published as in 2.4 (`.localAtomic`).
+  static func choose(_ capabilities: VolumeCapabilities, allowCoordinated: Bool = false)
+    -> OutputStrategy
+  {
+    if capabilities.isUbiquitous || capabilities.isInCloudStorage {
+      return allowCoordinated ? .coordinated : .localAtomic
+    }
     if capabilities.isLocal == false { return .remoteStaged }
     return .localAtomic
   }

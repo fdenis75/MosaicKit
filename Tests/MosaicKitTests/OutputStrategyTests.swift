@@ -29,14 +29,39 @@ struct OutputStrategyTests {
     #expect(
       OutputStrategy.choose(VolumeCapabilities(isLocal: false, supportsHardLinks: false))
         == .remoteStaged)
-    #expect(OutputStrategy.choose(VolumeCapabilities(isUbiquitous: true)) == .coordinated)
-    #expect(OutputStrategy.choose(VolumeCapabilities(isInCloudStorage: true)) == .coordinated)
-    // An iCloud folder on a local volume is still coordinated, and iCloud wins over "remote".
-    #expect(
-      OutputStrategy.choose(VolumeCapabilities(isLocal: false, isUbiquitous: true)) == .coordinated)
+    // iCloud and File Provider folders are coordinated only on request (Q14: not measured);
+    // otherwise they are published as in 2.4.
+    let iCloud = VolumeCapabilities(isUbiquitous: true)
+    let provider = VolumeCapabilities(isInCloudStorage: true)
+    let remoteICloud = VolumeCapabilities(isLocal: false, isUbiquitous: true)
+    #expect(OutputStrategy.choose(iCloud) == .localAtomic)
+    #expect(OutputStrategy.choose(provider) == .localAtomic)
+    #expect(OutputStrategy.choose(remoteICloud) == .localAtomic)
+    #expect(OutputStrategy.choose(iCloud, allowCoordinated: true) == .coordinated)
+    #expect(OutputStrategy.choose(provider, allowCoordinated: true) == .coordinated)
+    // With the option, iCloud wins over "remote"; the option changes nothing elsewhere.
+    #expect(OutputStrategy.choose(remoteICloud, allowCoordinated: true) == .coordinated)
+    #expect(OutputStrategy.choose(VolumeCapabilities(), allowCoordinated: true) == .localAtomic)
     #expect(OutputStrategy.localAtomic.stagesLocally == false)
     #expect(OutputStrategy.remoteStaged.stagesLocally)
     #expect(OutputStrategy.coordinated.stagesLocally)
+  }
+
+  @Test("An iCloud folder is published locally unless coordinatedPublication is on")
+  func coordinatedIsOptIn() throws {
+    let directory = try scratch()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    OutputStrategy.$forcedCapabilities.withValue(VolumeCapabilities(isUbiquitous: true)) {
+      #expect(
+        (try? OutputTransaction(finalURL: directory.appendingPathComponent("a.txt")))?.strategy
+          == .localAtomic)
+      let transaction = try? OutputTransaction(
+        finalURL: directory.appendingPathComponent("b.txt"), allowCoordinated: true)
+      #expect(transaction?.strategy == .coordinated)
+      transaction?.discard()
+    }
+    #expect(MosaicConfiguration().coordinatedPublication == false)
+    #expect(PreviewConfiguration().coordinatedPublication == false)
   }
 
   @Test("The no-clobber method falls back from exclusive rename to hard link to a claim")
