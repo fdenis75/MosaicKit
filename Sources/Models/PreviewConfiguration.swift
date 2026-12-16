@@ -107,10 +107,33 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// The SJSAssetExportSession preset to use when ``exportMode`` is `.sjs`.
   public var sJSExportPresetName: SjSExportPreset?
 
-  /// Whether to overwrite existing output files. When `false` (default),
-  /// generation short-circuits and returns the existing URL if the output
-  /// file already exists at the resolved path.
-  public var overwrite: Bool = false
+  /// What to do when the output file already exists (2.3.0). The default, ``ExistingOutputPolicy/skip``,
+  /// returns the existing file without decoding anything; ``ExistingOutputPolicy/overwrite``
+  /// replaces it, ``ExistingOutputPolicy/uniqueSuffix`` writes beside it and
+  /// ``ExistingOutputPolicy/fail`` throws ``MosaicError/fileExists(_:)``.
+  ///
+  /// With the default file name (which holds the run's timestamp), `skip` and `fail` look for an
+  /// earlier run's `<name>_preview_<timestamp>.<ext>` in the folder, not for the exact name. A
+  /// preview's folder and name carry nothing of its settings, so an earlier preview of the same
+  /// video counts as done whatever its duration or format; a `filenameTemplate` with
+  /// `{duration}`, `{density}` and the like tells them apart.
+  public var existingOutputPolicy: ExistingOutputPolicy = .skip
+
+  /// Whether to overwrite existing output files: `existingOutputPolicy == .overwrite`.
+  ///
+  /// Kept for existing callers and for the saved key. Setting it `true` selects
+  /// ``ExistingOutputPolicy/overwrite``; setting it `false` selects ``ExistingOutputPolicy/skip``
+  /// unless the policy is `uniqueSuffix` or `fail`, which it leaves alone.
+  public var overwrite: Bool {
+    get { existingOutputPolicy == .overwrite }
+    set {
+      if newValue {
+        existingOutputPolicy = .overwrite
+      } else if existingOutputPolicy == .overwrite {
+        existingOutputPolicy = .skip
+      }
+    }
+  }
 
   /// When `false`, all `AppLifecycleMonitor.shared.waitUntilForeground()` calls
   /// are skipped. Set to `false` for daemons, XPC services, or CLI tools where
@@ -150,7 +173,9 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// When `nil` (default), the legacy `{root}` layout is used.
   /// When set, the template is resolved against the tokens listed in
   /// ``directoryTemplateTokens``: `{root}`, `{duration}`, `{density}`, `{format}`,
-  /// `{exportMode}`, `{date}`. Empty tokens are skipped; unknown tokens are left as-is.
+  /// `{exportMode}`, `{date}`, `{time}` (the batch's run date and time, as in the file name).
+  /// Empty tokens are skipped; unknown tokens are left as-is. A template that starts with `/`
+  /// and has no `{root}` is absolute: it replaces `outputDirectory` (2.3.0, I-63).
   public var outputDirectoryTemplate: String? = nil
 
   /// Optional token-based template controlling the output filename.
@@ -222,6 +247,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     /// even though the backing stored property is `_exportMaxResolutionRaw`.
     case exportMaxResolution
     case overwrite, outputDirectoryTemplate, filenameTemplate
+    case existingOutputPolicy
     case ffmpegBinaryPath, ffmpegTempFolder, ffmpegEncodingOptions
     case enableAppLifecycleMonitor, enableExportRetry
     case showTimestampOverlay
@@ -394,7 +420,12 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     _exportMaxResolutionRaw =
       try container.decodeIfPresent(String.self, forKey: .exportMaxResolution)
       ?? Self.defaultExportMaxResolutionRaw
-    overwrite = try container.decodeIfPresent(Bool.self, forKey: .overwrite) ?? false
+    // `existingOutputPolicy` (2.3.0) wins when present. A payload from before it has only the
+    // `overwrite` flag: `true` is `.overwrite`, anything else `.skip`.
+    let savedOverwrite = try container.decodeIfPresent(Bool.self, forKey: .overwrite) ?? false
+    existingOutputPolicy =
+      try container.decodeIfPresent(ExistingOutputPolicy.self, forKey: .existingOutputPolicy)
+      ?? (savedOverwrite ? .overwrite : .skip)
     outputDirectoryTemplate = try container.decodeIfPresent(
       String.self, forKey: .outputDirectoryTemplate)
     filenameTemplate = try container.decodeIfPresent(String.self, forKey: .filenameTemplate)
@@ -430,6 +461,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encodeIfPresent(sJSExportPresetName, forKey: .sJSExportPresetName)
     try container.encodeIfPresent(_exportMaxResolutionRaw, forKey: .exportMaxResolution)
     try container.encode(overwrite, forKey: .overwrite)
+    try container.encode(existingOutputPolicy, forKey: .existingOutputPolicy)
     try container.encodeIfPresent(outputDirectoryTemplate, forKey: .outputDirectoryTemplate)
     try container.encodeIfPresent(filenameTemplate, forKey: .filenameTemplate)
     try container.encodeIfPresent(ffmpegBinaryPath, forKey: .ffmpegBinaryPath)
@@ -539,138 +571,87 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// Generate output directory for preview video
   /// - Parameters:
   ///   - videoInput: The source video
+  ///   - referenceDate: The date/time used to resolve `{date}`/`{time}` in
+  ///     `outputDirectoryTemplate`. `nil` uses the batch's run date, else now, so the folder and
+  ///     the file name of one run agree.
   /// - Returns: URL for output directory
-  public func generateOutputDirectory(for videoInput: VideoInput) -> URL {
+  public func generateOutputDirectory(for videoInput: VideoInput, referenceDate: Date? = nil)
+    -> URL
+  {
+    resolvedOutputDirectory(for: videoInput, referenceDate: referenceDate).url
+  }
+
+  /// ``generateOutputDirectory(for:referenceDate:)`` and what it noticed.
+  internal func resolvedOutputDirectory(
+    for videoInput: VideoInput, referenceDate: Date?
+  ) -> (url: URL, warnings: [OutputWarning]) {
     let baseDirectory = outputDirectory ?? videoInput.url.deletingLastPathComponent()
-
-    if let template = outputDirectoryTemplate {
-      return resolveDirectoryTemplate(template, rootURL: baseDirectory, videoInput: videoInput)
-    }
-
-    return baseDirectory
-    //  .appendingPathComponent("movieprev", isDirectory: true)
+    guard let template = outputDirectoryTemplate else { return (baseDirectory, []) }
+    let date = referenceDate ?? runDate ?? Date()
+    return OutputPathResolver.directory(
+      template: template, root: baseDirectory,
+      values: directoryTemplateValues(rootURL: baseDirectory, referenceDate: date))
   }
 
   /// Generate filename for the preview video
   ///
   /// The default name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>` (2.0.6, as for mosaics):
-  /// all files of one batch share the timestamp. Because the name holds the time, `overwrite == false`
-  /// no longer finds an earlier preview unless `filenameTemplate` gives a stable name.
+  /// all files of one batch share the timestamp. Because the name holds the time, a later run
+  /// finds an earlier preview with ``ExistingOutputPolicy/skip`` by pattern (2.3.0), not by name.
   /// - Parameters:
   ///   - videoInput: The source video
   ///   - referenceDate: The date/time used to resolve `{date}`/`{time}` in `filenameTemplate`.
   ///     `nil` uses `runDate`, else now.
   /// - Returns: Filename string
   public func generateFilename(for videoInput: VideoInput, referenceDate: Date? = nil) -> String {
-    let referenceDate = referenceDate ?? runDate ?? Date()
-    let originalFilename = videoInput.outputBaseName.replacingNonAlphanumerics(with: "_")
-
-    if let template = filenameTemplate {
-      return resolveFilenameTemplate(
-        template,
-        originalFilename: originalFilename,
-        videoInput: videoInput,
-        referenceDate: referenceDate
-      )
-    }
-
-    let timestamp = Self.timestampString(referenceDate)
-    if fullPathInName {
-      // Use full path in filename
-      let sanitizedPath = videoInput.url.deletingLastPathComponent().path.replacingNonAlphanumerics(
-        with: "_")
-      return "\(sanitizedPath)_\(originalFilename)_preview_\(timestamp).\(format.fileExtension)"
-    } else {
-      return "\(originalFilename)_preview_\(timestamp).\(format.fileExtension)"
-    }
+    resolvedFilename(for: videoInput, referenceDate: referenceDate).name
   }
 
-  /// `date` formatted as `yyyy-MM-dd_HH-mm-ss`, the same suffix as the default mosaic name.
-  private static func timestampString(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-    return formatter.string(from: date)
+  /// ``generateFilename(for:referenceDate:)`` and what it noticed.
+  internal func resolvedFilename(
+    for videoInput: VideoInput, referenceDate: Date?
+  ) -> (name: String, warnings: [OutputWarning]) {
+    let referenceDate = referenceDate ?? runDate ?? Date()
+    let originalFilename = videoInput.outputBaseName.replacingNonAlphanumerics(with: "_")
+    let sanitizedPath = videoInput.url.deletingLastPathComponent().path.replacingNonAlphanumerics(
+      with: "_")
+
+    if let template = filenameTemplate {
+      // `{name}` is the video's name, with its folder path in front under `fullPathInName` (the
+      // same rule as for mosaics, I-65): the front of the path goes first, so the video's own
+      // name stays within the 255-byte file name limit.
+      let name =
+        fullPathInName
+        ? OutputPathResolver.trimmedFromFront(
+          "\(sanitizedPath)_\(originalFilename)", toBytes: 200)
+        : originalFilename
+      return OutputPathResolver.filename(
+        template: template,
+        values: filenameTemplateValues(
+          name: Self.sanitizeForFilePath(name), referenceDate: referenceDate),
+        fileExtension: format.fileExtension)
+    }
+
+    let timestamp = OutputPathResolver.timestampString(referenceDate)
+    let name =
+      fullPathInName
+      ? "\(sanitizedPath)_\(originalFilename)_preview_\(timestamp).\(format.fileExtension)"
+      : "\(originalFilename)_preview_\(timestamp).\(format.fileExtension)"
+    return (name, OutputPathResolver.segmentWarnings(in: [name]))
   }
 
   // MARK: - Template Resolution
 
-  /// Resolve `outputDirectoryTemplate` against the available token set.
-  private func resolveDirectoryTemplate(
-    _ template: String,
-    rootURL: URL,
-    videoInput: VideoInput
-  ) -> URL {
-    let values = directoryTemplateValues(rootURL: rootURL)
-
-    let components = template.split(separator: "/", omittingEmptySubsequences: false).map(
-      String.init)
-
-    var resolvedRoot: URL = rootURL
-    var trailing: [String] = []
-    var sawRoot = false
-
-    for (idx, component) in components.enumerated() {
-      let resolved = Self.applyTokens(to: component, values: values)
-
-      if !sawRoot && component.contains("{root}") {
-        resolvedRoot = rootURL
-        let extra = resolved.replacingOccurrences(of: rootURL.path, with: "")
-        let trimmed = extra.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if !trimmed.isEmpty {
-          trailing.append(trimmed)
-        }
-        sawRoot = true
-        continue
-      }
-
-      if resolved.isEmpty { continue }
-
-      if idx == 0 && !sawRoot && resolved.hasPrefix("/") {
-        resolvedRoot = URL(fileURLWithPath: resolved)
-        sawRoot = true
-        continue
-      }
-
-      trailing.append(resolved)
-    }
-
-    var result = resolvedRoot
-    for part in trailing {
-      result = result.appendingPathComponent(part)
-    }
-    return result
-  }
-
-  /// Resolve `filenameTemplate` against the available token set.
-  private func resolveFilenameTemplate(
-    _ template: String,
-    originalFilename: String,
-    videoInput: VideoInput,
-    referenceDate: Date
-  ) -> String {
-    let values = filenameTemplateValues(
-      name: Self.sanitizeForFilePath(originalFilename), referenceDate: referenceDate)
-
-    var resolved = Self.applyTokens(to: template, values: values)
-
-    let lastPathExt = (resolved as NSString).pathExtension
-    if lastPathExt.isEmpty {
-      resolved = "\(resolved).\(format.fileExtension)"
-    }
-
-    return resolved
-  }
-
   /// The value of each ``directoryTemplateTokens`` entry, keyed by token name.
-  internal func directoryTemplateValues(rootURL: URL) -> [String: String?] {
+  internal func directoryTemplateValues(rootURL: URL, referenceDate: Date) -> [String: String?] {
     [
       "root": rootURL.path,
       "exportMode": exportMode.displayString,
       "duration": formatDuration(targetDuration),
       "density": density.name,
       "format": format.rawValue,
-      "date": Self.todayString(),
+      "date": OutputPathResolver.dateString(referenceDate),
+      "time": OutputPathResolver.timeString(referenceDate),
     ]
   }
 
@@ -685,44 +666,14 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
       "exportMode": exportMode.displayString,
       "audio": includeAudio ? "audio" : "noaudio",
       "scenes": scenes.mode == .on ? "scenes" : "noscenes",
-      "date": Self.todayString(referenceDate),
-      "time": Self.timeString(referenceDate),
+      "date": OutputPathResolver.dateString(referenceDate),
+      "time": OutputPathResolver.timeString(referenceDate),
     ]
-  }
-
-  /// Substitute `{token}` placeholders in `input` using the provided value
-  /// map. Tokens whose value is `nil` resolve to an empty string. Unknown
-  /// tokens are left untouched.
-  fileprivate static func applyTokens(to input: String, values: [String: String?]) -> String {
-    var output = input
-    for (key, value) in values {
-      let placeholder = "{\(key)}"
-      guard output.contains(placeholder) else { continue }
-      let replacement = value ?? ""
-      output = output.replacingOccurrences(of: placeholder, with: replacement)
-    }
-    return output
   }
 
   /// Sanitize a string for use in file paths.
   fileprivate static func sanitizeForFilePath(_ string: String) -> String {
     return string.replacingNonAlphanumerics(with: "_")
-  }
-
-  /// `date` formatted as `yyyy-MM-dd`.
-  fileprivate static func todayString(_ date: Date = Date()) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy-MM-dd"
-    return formatter.string(from: date)
-  }
-
-  /// `date` formatted as `HH-mm-ss` (filesystem-safe, no colons).
-  fileprivate static func timeString(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "HH-mm-ss"
-    return formatter.string(from: date)
   }
 
   /// Format duration for filename (e.g., "30s", "1m", "2m30s")

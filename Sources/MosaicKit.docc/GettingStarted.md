@@ -318,15 +318,39 @@ config.overlay = OverlayConfiguration(
 
 ## Output Path Control
 
-### Skip existing files
+### Existing files
 
-Both `MosaicConfiguration` and `PreviewConfiguration` expose an `overwrite` flag (default `false`). When `false`, the generator checks for the output file before doing any work and returns the existing URL immediately if it is already present — ideal for incremental batch runs.
+Both `MosaicConfiguration` and `PreviewConfiguration` have an ``MosaicConfiguration/existingOutputPolicy`` (default ``ExistingOutputPolicy/skip``) that says what to do when the output file already exists. The generator decides before doing any work, so a finished video costs one file check — ideal for incremental batch runs.
 
 ```swift
 var config = MosaicConfiguration()
-config.overwrite = false   // skip if already generated (default)
-config.overwrite = true    // always regenerate
+config.existingOutputPolicy = .skip           // leave it, return its URL (default)
+config.existingOutputPolicy = .overwrite      // replace the file at the exact name (same as config.overwrite = true)
+config.existingOutputPolicy = .uniqueSuffix   // write a free name_N.heic beside it
+config.existingOutputPolicy = .fail           // throw MosaicError.fileExists before decoding
 ```
+
+The older `overwrite` flag still works: `true` selects `.overwrite`, `false` selects `.skip`.
+
+With the default names, `.overwrite` and `.uniqueSuffix` act on the exact name only. It holds the run's timestamp, so they do not find an earlier run's file: `.overwrite` writes a new file beside it, and ``PlannedOutputState/willGenerate`` (not ``PlannedOutputState/willOverwrite``) is planned. Use a `filenameTemplate` without `{date}` or `{time}` to replace the same file on every run. A preview's `.fail` and collisions throw ``MosaicError`` cases (``MosaicError/fileExists(_:)``, ``MosaicError/outputCollision(_:firstSource:)``), not ``PreviewError`` ones.
+
+The default file names hold the run's timestamp, so `.skip` and `.fail` look in the output folder for an earlier `<name>_mosaic_<timestamp>` (previews: `_preview_`) of the same video and use the newest one. A `filenameTemplate` is looked up by its exact name. A preview's name carries no setting, so any earlier preview of the same video in that folder counts as done. Mosaics of different settings that share a folder (`createOutputSubdirectory = false`) count too.
+
+``MosaicGenerationOutcome``, ``MosaicGenerationResult`` and ``PreviewGenerationResult`` carry an ``OutputDisposition`` that says whether the file was generated, skipped, overwritten or renamed.
+
+### Plan the outputs first
+
+``MosaicConfiguration/planOutputs(for:runDate:)`` and ``PreviewConfiguration/planOutputs(for:runDate:)`` return an ``OutputPlan`` without decoding anything: the folder and files of each video, the ``PlannedOutputState`` of each file (`willGenerate`, `willSkip`, `willOverwrite`, `willRename`, `willFail`), the videos whose files collide, and ``OutputWarning`` values for paths that are probably not what was meant.
+
+```swift
+let plan = config.planOutputs(for: videos)
+for entry in plan.entries {
+    print(entry.primary.url, entry.primary.state)
+}
+if !plan.collisions.isEmpty { /* two videos would write one file */ }
+```
+
+Pass the same `runDate` to every call that belongs to one run. The batch coordinators fail the second and later videos of a collision with ``MosaicError/outputCollision(_:firstSource:)``. To keep MosaicKit's own outputs out of a library scan, filter with ``OutputNaming/isGeneratedOutput(_:)``.
 
 ### Disabling the output subdirectory
 
@@ -352,11 +376,15 @@ config.filenameTemplate = "{name}_{density}_{date}.{ext}"
 
 Available tokens for `MosaicConfiguration`: `{root}`, `{hash}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{date}`, `{time}` (directory); `{name}`, `{ext}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`, `{scenes}`, `{date}` (filename).
 
-Available tokens for `PreviewConfiguration`: `{root}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{date}` (directory); `{name}`, `{ext}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{audio}`, `{scenes}`, `{date}`, `{time}` (filename).
+Available tokens for `PreviewConfiguration`: `{root}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{date}`, `{time}` (directory); `{name}`, `{ext}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{audio}`, `{scenes}`, `{date}`, `{time}` (filename).
 
 Apps can read these lists at run time instead of hard-coding them: ``MosaicConfiguration/directoryTemplateTokens``, ``MosaicConfiguration/filenameTemplateTokens``, ``PreviewConfiguration/directoryTemplateTokens`` and ``PreviewConfiguration/filenameTemplateTokens`` each return ``NamingToken`` values with a name, a placeholder and a one-line summary.
 
-When either template is `nil` (the default), the existing naming logic is used unchanged.
+`{date}` and `{time}` are the date and time the batch started, so the folder and the file name of one run agree.
+
+A directory template that starts with `/` and has no `{root}` is absolute: it replaces the output folder instead of going under it. A file name template always ends in the format's extension: `{name}.2020` becomes `<name>.2020.heic` for a HEIC mosaic. A segment `..` or a name over 255 bytes is reported by ``OutputWarning``; a name over 255 bytes also fails validation before any decoding.
+
+When either template is `nil` (the default), the default naming is used.
 
 ## Other formats through ffmpeg (macOS)
 

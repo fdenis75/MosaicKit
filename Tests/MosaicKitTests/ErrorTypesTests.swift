@@ -26,6 +26,7 @@ struct ErrorTypesTests {
       .invalidConfiguration("bad config"),
       .generationFailed(underlying),
       .fileExists(sampleURL),
+      .outputCollision(sampleURL, firstSource: sampleURL),
       .contextCreationFailed,
       .imageCreationFailed,
       .invalidVideo("no video track"),
@@ -48,6 +49,9 @@ struct ErrorTypesTests {
     #expect(
       MosaicError.saveFailed(sampleURL, underlying).errorDescription!.contains(sampleURL.path))
     #expect(MosaicError.fileExists(sampleURL).errorDescription!.contains(sampleURL.path))
+    #expect(
+      MosaicError.outputCollision(sampleURL, firstSource: sampleURL).errorDescription!
+        .contains(sampleURL.path))
     #expect(
       MosaicError.invalidDimensions(CGSize(width: 0, height: 0)).errorDescription!.contains("0"))
   }

@@ -49,8 +49,12 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
 2. The heavy CPU steps of mosaic generation run on the generator actor. Preview export hops to
    the main actor. Throughput is a hard requirement: the bounded 1.7.0 frame source was reverted
    for being 30–45 % slower (§2.6).
-3. Output publication is atomic for `overwrite == true`. The no-overwrite path uses a
-   placeholder because `link(2)` fails on SMB. A destination-aware strategy is planned (§F12).
+3. Output publication is atomic for `ExistingOutputPolicy.overwrite` (`rename(2)`). The other
+   policies claim the name with an exclusive create first, because `link(2)` fails on SMB; since
+   2.3.0 an empty claim counts as absent and is removed if the rename fails. A destination-aware
+   strategy (`renamex_np`, remote staging) is still planned (§F12). Existing outputs are decided
+   by `ExistingOutputPolicy` (default `.skip`, which resumes a batch by name pattern) and can be
+   previewed with `planOutputs(for:)` (I-67, I-68).
 
 **Top issues** (register in §4.2):
 
@@ -59,7 +63,7 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
 | High | ~~**I-1** rotated/portrait sources are stretched~~ (fixed in F-1) |
 | High | ~~**I-2** the ffmpeg scale filter distorts non-16:9 and portrait video~~ (fixed in F-2) |
 | Medium | ~~**I-3** ffmpeg HEVC forced to 30 fps~~ (fixed in F-2) |
-| Medium | **I-4** no-overwrite placeholder race |
+| Medium | **I-4** no-overwrite placeholder race (partly fixed in 2.3.0: stale claims are cleaned; destination-aware publication open) |
 | Medium | ~~**I-8** `.dynamic` layout overlaps and clips cells~~ (deprecated in F-7; removed in 2.0) |
 | Medium | ~~**I-12** preview skip-if-exists never matches~~ (fixed in F-3) |
 | Medium | **I-16** slow ffmpeg cancellation (fix in #34) |
@@ -75,6 +79,13 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
 | Medium | ~~**I-53** `.classic` and `.custom` unbalanced or oddly counted~~ (fixed in 2.0.9) |
 | Low-Medium | ~~**I-54** no automatic spacing; blank margins unused~~ (fixed in 2.0.9; `.fixedGrid`/`.uneven` open) |
 | Low-Medium | ~~**I-55** still WebP swapped red and blue for BGRA input~~ (fixed in 2.0.10) |
+| Medium | ~~**I-63** an absolute `outputDirectoryTemplate` was ignored~~ (fixed in 2.3.0, 📁) |
+| Medium | ~~**I-64** a template file name could lack the format's extension~~ (fixed in 2.3.0, 📁) |
+| Low-Medium | ~~**I-65** preview `{name}` ignored `fullPathInName`~~ (fixed in 2.3.0, 📁) |
+| Low-Medium | ~~**I-66** `{date}`/`{time}` read the clock separately for the folder and the name~~ (fixed in 2.3.0) |
+| Medium | ~~**I-67** no choice of what to do with an existing output; rerun skipping never matched a timestamped name~~ (fixed in 2.3.0: `ExistingOutputPolicy`) |
+| Medium | ~~**I-68** no way to see where outputs go, or that two videos collide, before running~~ (fixed in 2.3.0: `planOutputs(for:)`) |
+| Low | **I-72** a lost `.uniqueSuffix` race gave `name_2_2` instead of `name_3` (found in the 2.3.0 review, fixed in 2.3.0) |
 
 **Most valuable platform addition:** iOS/macOS 27
 `AVAssetExportSession.configureForResumableExport()`, which lets interrupted preview exports
@@ -286,7 +297,11 @@ work as the package stands. The files in `Examples/` are reference snippets only
 │   │   ├── MosaicPalette.swift        background colors and mesh math (pure)
 │   │   ├── OverlayProcessor.swift     Color DNA strip, watermark, average color
 │   │   ├── AnimatedGifGenerator.swift GIF/HEICS/WebP animation writer
-│   │   ├── OutputTransaction.swift    Staging file + atomic rename/exclusive-create commit
+│   │   ├── OutputTransaction.swift    Staging file + atomic rename/exclusive-create commit (modes: replace, exclusive, uniqueSuffix)
+│   │   ├── OutputPathResolver.swift   One folder/file-name template resolver (2.3.0)
+│   │   ├── ExistingOutputResolver.swift  Skip/overwrite/suffix/fail decision, resume by pattern (2.3.0)
+│   │   ├── OutputNaming.swift         Default-name grammar, `isGeneratedOutput` (2.3.0)
+│   │   ├── OutputPlanning.swift       `planOutputs(for:runDate:)`, collisions (2.3.0)
 │   │   ├── WebPSupport.swift          WebP encoder injection point
 │   │   ├── VideoMetadataExtractor.swift  AVFoundation metadata (actor)
 │   │   ├── ProcessingError.swift / VideoError.swift  MosaicError, LibraryError, VideoError
@@ -328,7 +343,7 @@ Each feature has a stable ID (F1…F13) that later phases reuse.
 | **F9** | **Preview export backends** | Trade speed, quality, and control: `.native` = simplest (Apple presets), `.sjs` = codec/bitrate/resolution control, `.ffmpeg` = best compression/codec choice on macOS. | `PreviewExportMode`; `exportWithNativeSession`, `exportWithSJSSession`, `exportWithFFmpeg` → `FFmpegEncoder` (passthrough `.mov` then `ffmpeg` transcode). Supporting types: `nativeExportPreset`, `SjSExportPreset`, `ExportMaxResolution`, `FFmpegEncodingOptions`, `PreviewExportDescription`. |
 | **F10** | **Batch coordination** | Process many videos quickly without exhausting CPU, RAM, or hardware encoders, with per-video progress and correct cancellation. | `MosaicGeneratorCoordinator<Generator>`: dynamic limit = min(cores/2, RAM / (width·density/2000 GB)), minimum 2 (for `.auto`, `width` is the screen's pixel width). `PreviewGeneratorCoordinator`: dynamic limit capped at **2** because of VideoToolbox encoder channels, plus a foreground-wait/stall retry up to 3×. Both use a `batchEpoch` so a cancelled batch stops. |
 | **F11** | ~~**Explicit job lifecycle**~~ | **Removed in 2.0** (deprecated in S-6; D1, I-14). | — |
-| **F12** | **Output paths & atomic commit** | Predictable, idempotent output locations (skip work already done), and encoders never write directly to the final path. With `overwrite == false` there is a brief zero-byte placeholder window; see §2.9. | `MosaicConfiguration.generateOutputDirectory` / `generateFilename` / `animatedOutputURL` / `configurationHash`, `createOutputSubdirectory`, `outputDirectoryTemplate` and `filenameTemplate` tokens, `overwrite`. `OutputTransaction` (hidden `.mosaickit-<UUID>.<ext>` staging file → `rename(2)`, or with `overwrite == false` an exclusive `fopen("wx")` claim followed by rename). The preview side has its own equivalents in `PreviewConfiguration`. |
+| **F12** | **Output paths & atomic commit** | Predictable, idempotent output locations (skip work already done), and encoders never write directly to the final path. With a non-`overwrite` policy there is a brief zero-byte claim window; see §2.9. Since 2.3.0 `ExistingOutputPolicy` chooses skip, overwrite, `_2` suffix or fail, and `planOutputs(for:)` reports the result before anything runs. | `MosaicConfiguration.generateOutputDirectory` / `generateFilename` / `animatedOutputURL` / `configurationHash`, `createOutputSubdirectory`, `outputDirectoryTemplate` and `filenameTemplate` tokens, `existingOutputPolicy` (+ derived `overwrite`), `planOutputs(for:runDate:)`. `OutputPathResolver` (internal: one folder/file-name resolver for both configs), `ExistingOutputResolver`, `OutputNaming`. `OutputTransaction` (hidden `.mosaickit-<UUID>.<ext>` staging file → `rename(2)`, or an exclusive `fopen("wx")` claim followed by rename, with `_2`, `_3` retries for `.uniqueSuffix`). The preview side has its own equivalents in `PreviewConfiguration`. |
 | **F13** | **Up-front validation & typed errors** | Fail fast with actionable messages before spending GPU, decoder, or encoder time. | `DensityConfig.validate`, `MosaicConfiguration.validate`, `PreviewConfiguration.validate`, `VideoInput.validate`; error enums `MosaicError`, `LibraryError`, `VideoError`, `PreviewError`, `MetalProcessorError`, `MosaicKitWebPError`. |
 
 **Cross-cutting capabilities** (these are not features themselves; Phase 2 covers them):
@@ -384,14 +399,16 @@ is in `codebase-analysis-docs/assets/mosaic-pipeline.mmd`.)
   error enums, and path-templating code. A mosaic and a preview of the same video are
   independent jobs.
 - **F6 depends on F3's layout.** The animation reuses `layout.thumbCount` and the mosaic's output
-  directory and filename (`animatedOutputURL` = `"<gifSize> -" + mosaic base name + ext`).
-  `.gifOnly` still runs layout calculation but skips compositing. In the `overwrite == false`
+  directory and filename (`animatedOutputURL` = `"<gifSize> -" + mosaic base name + ext`; since
+  2.3.0 it follows the mosaic that was kept or published, which can be an earlier run's file or a
+  `_2` name). `.gifOnly` still runs layout calculation but skips compositing. In the `.skip`
   early-exit path, F3 will **backfill a missing animation** next to an existing mosaic.
 - **F10 wraps F3/F8.** F11 (`GenerationJobController`) was removed in 2.0. The larger
   service/plan/batch-handle API in `spec.md` is not implemented.
-- **F12 drives incremental processing.** The skip-if-exists early return depends on the resolved
-  path being deterministic. For mosaics and previews it is not in the default naming mode since 2.0.5/2.0.6
-  (the name holds the batch timestamp); a `filenameTemplate` restores it (see §1.10 item 3).
+- **F12 drives incremental processing.** The `.skip` early return needs to find the earlier
+  output. The default names hold the batch timestamp since 2.0.5/2.0.6, so since 2.3.0 `.skip` and
+  `.fail` look for `<name>_mosaic_*` / `<name>_preview_*` of earlier runs in the resolved folder
+  (I-67); a `filenameTemplate` without `{date}`/`{time}` keeps the exact-name check (see §1.10 item 3).
 
 **Combined value:** an app can scan a library (F1) and batch-generate (F10) a browsable,
 annotated contact sheet (F3–F5) for each video, plus a playable teaser (F8/F9) or an animated
@@ -405,6 +422,8 @@ thumbnail (F6). Idempotent paths (F12) allow re-running cheaply as new files arr
 | Inspect one file | `try await VideoInput(from: url)` or `try await VideoSource(url:).inspect()` | `VideoInput` |
 | Scan a folder | `try await discoverVideos(in: folder, recursive: true)` | `[VideoInput]` (sorted by filename) |
 | One mosaic → file | `try await MetalMosaicGenerator().generate(for: video, config: config)` | `URL` |
+| One mosaic → file, with what was done | `try await MetalMosaicGenerator().generateReportingOutcome(for: video, config: config)` | `MosaicGenerationOutcome` (`url`, `disposition`) |
+| Where outputs will go, before running | `config.planOutputs(for: videos)` (mosaic or preview config) | `OutputPlan` |
 | One mosaic → memory | `try await generator.generateMosaicImage(for:config:)` | `CGImage` |
 | Mosaic batch | `try createDefaultMosaicCoordinator().generateMosaicsforbatch(videos:config:progressHandler:)` or `generateMosaicsForFiles(_:config:…)` | `[MosaicGenerationResult]` |
 | One preview → file | `try await PreviewVideoGenerator().generate(for:config:)` | `URL` |
@@ -476,13 +495,13 @@ register:
 2. **Mosaic output-dimension limit.** `MetalMosaicGenerator` rejects `config.width > 16_384`
    inside generation (not in `validate()`) and videos shorter than 5 s, both as
    `MosaicError.invalidVideo`.
-   [[F:Sources/Processing/MetalMosaicGenerator.swift#439-445#dfedfb2a]]
+   [[F:Sources/Processing/MetalMosaicGenerator.swift#436-442#2d6e3cc2]]
 3. **Preview skip-if-exists never matches in default naming mode.** With `fullPathInName ==
    false` and no `filenameTemplate`, `PreviewConfiguration.generateFilename` embeds a
    run-time timestamp (`yyyy-MM-dd_HH-mm-ss`). As a result, `overwrite == false` never finds an
    existing file, and each run writes a new preview. *(Fixed in F-3, I-12: the default name no
-   longer has the timestamp; it is an opt-in `{time}` token. Reversed on purpose in 2.0.6: the default name is `<name>_preview_<timestamp>` like mosaics.)*
-   [[F:Sources/Models/PreviewConfiguration.swift#564-594#fa31ae78]]
+   longer has the timestamp; it is an opt-in `{time}` token. Reversed on purpose in 2.0.6: the default name is `<name>_preview_<timestamp>` like mosaics. Since 2.3.0, `.skip` finds an earlier `<name>_preview_*` by pattern again, I-67.)*
+   [[F:Sources/Models/PreviewConfiguration.swift#596-641#e2694c40]]
 4. **Preview max-resolution default mismatch.** `_exportMaxResolutionRaw` defaults to `"1080p"`
    (the declaration, the decoder fallback, and the `init(…maxResolution:)` fallback all agree).
    Comments in two initializers say "defaults to 4K", and the README says 4K. *(Fixed in S-5:
@@ -624,6 +643,8 @@ Full version with more edges: `codebase-analysis-docs/assets/component-map.mmd`.
 | `AnimatedGifGenerator` | `struct` (static `save`) | none | ImageIO, `MosaicKitWebPSupport` |
 | `FFmpegEncoder` | `enum` (static); `encode`/`exportPassthrough` are **`@MainActor`**, `runFFmpeg` nonisolated | none | `Process`, `AVAssetExportSession` |
 | `OutputTransaction` | internal `struct` | staging URL | Darwin `rename`, `fopen("wx")` |
+| `OutputPathResolver`, `ExistingOutputResolver` | internal `enum`s (stateless, 2.3.0) | none | `OutputPathResolver`: token substitution, folder/file name rules. `ExistingOutputResolver`: `stat` and a directory listing for `ExistingOutputPolicy`; used by `plannedEntry` (both configs), the thumbnail export and `OutputPlan` |
+| `OutputNaming` | public `enum` (2.3.0) | none | `isGeneratedOutput`; `DefaultName` (internal parser of `_mosaic_`/`_preview_` names) |
 | `AppLifecycleMonitor` | `actor`, singleton `shared` | `isInBackground`, waiter continuations | `NotificationCenter` (UIKit/AppKit) |
 | `VideoMetadataExtractor` | internal `actor` | none | `AVURLAsset`, `FileManager` |
 | ~~`MosaicFrameSource` / `MosaicImageDecoder`~~ | removed | — | **Removed in S-1 (#38).** The reverted 1.7.0 pull-based source (§2.6); it had no callers. |
@@ -653,15 +674,15 @@ Full sequence including the coordinator: `codebase-analysis-docs/assets/mosaic-s
 #### Stage-by-stage table
 
 The stage body is `MetalMosaicGenerator.generate`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#150-321#dfedfb2a]]. Since S-2, stages 2–5 run in
+[[F:Sources/Processing/MetalMosaicGenerator.swift#150-318#2d6e3cc2]]. Since S-2, stages 2–5 run in
 `planMosaic`, stages 6–12 in `composeMosaic` and stage 14 in `exportAnimation`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#403-1007#dfedfb2a]]. `generateMosaicImage` calls
+[[F:Sources/Processing/MetalMosaicGenerator.swift#400-1005#2d6e3cc2]]. `generateMosaicImage` calls
 the same `planMosaic` + `composeMosaic`, so both entry points compose the same image.
 
 | # | Stage | Code | Runs on | Key facts |
 |---|---|---|---|---|
-| 0 | Validate | `MosaicConfiguration.validate()` [[F:Sources/Models/ConfigurationValidation.swift#17-100#11d371da]] | caller → actor | Checks geometry, quality, fps, colors, `reduceSourceReads` vs `useAccurateTimestamps` (I-33), the fixedGrid rules (G-1), whether WebP is registered, and the scene options (`minimumShotDuration` 0.1…10 s; scenes with an animated export are rejected). |
-| 1 | Skip-if-exists | inside `generate` | generator actor | Uses one `referenceDate` for both the check and the save, so `{time}` resolves identically. With `.withMosaic`, a missing animation is backfilled. |
+| 0 | Validate | `MosaicConfiguration.validate()` [[F:Sources/Models/ConfigurationValidation.swift#17-100#92c46d52]] | caller → actor | Checks geometry, quality, fps, colors, `reduceSourceReads` vs `useAccurateTimestamps` (I-33), the fixedGrid rules (G-1), whether WebP is registered, and the scene options (`minimumShotDuration` 0.1…10 s; scenes with an animated export are rejected). |
+| 1 | Existing output (`ExistingOutputPolicy`) | inside `generate`: `config.plannedEntry(for:date:removeStale:)` | off the generator actor (`@concurrent`) | The same code `planOutputs(for:)` runs, with one `referenceDate` for the check and the save. `.skip` returns the existing (or an earlier run's) file with `disposition == .skipped`; `.fail` throws `fileExists` before decoding; `.overwrite` and `.uniqueSuffix` go on. With `.withMosaic`, a missing animation is backfilled. |
 | 2 | Duration / AR | inside `generate` | generator actor | Uses `video.duration` if known, else loads it. Rejects `< 5 s`, `width > 16 384`, and non-finite dimensions. Aspect ratio = `video.width / video.height`, which are display dimensions since F-1 (`preferredTransform` is applied in the extractor). |
 | 3 | Thumbnail count | `LayoutProcessor.calculateThumbnailCount` [[F:Sources/Processing/LayoutProcessor.swift#237-281#a3735427]] | generator actor | `count = clamp((width/200 + 10·ln(duration)) × density.factor, 4, 800)`. For `.auto` it returns `autoTargetCount` (I-52); the generator does not call it, but calls that function and `planAutoGrid` in `makeLayout`. `.fixedGrid` returns exactly `rows × columns`, before the short-video rule (G-2). |
 | 4 | Layout | `LayoutProcessor.calculateLayout` [[F:Sources/Processing/LayoutProcessor.swift#57-210#a3735427]] | generator actor (under `NSRecursiveLock`) | Cache key: `aspectRatio-originalAR-count-width-density-layoutType`. `.auto` is never cached; the generator does not call `calculateLayout` for it, but `planAutoGrid` with the pinned screen, the exact header and strip height and the frame budget (`autoCellBudget`) (I-50, I-52). For `.classic` and `.custom` it also holds the spacing (and `.custom` the overlay height). For `.fixedGrid` the key gains `-grid=<R>x<C>-<fit>-<tol>-<fill>-sp=<spacing>-rh=<reservedHeight>`; for `.uneven`, `-rh=<reservedHeight>`. Invalid input returns an **empty** layout, which later throws "Empty mosaic layout" (a grid is planned first by `makeLayout`, so it throws its own typed error instead). The deprecated `.iphone` (the switch's `default`) forces width 1200, 1 column, max height 8000. |
@@ -673,7 +694,7 @@ the same `planMosaic` + `composeMosaic`, so both entry points compose the same i
 | 10 | Compositing | `renderMosaic` (behind `generateMosaicStream`), `processBatch`, `renderFrame` | nonisolated async | One setup command buffer (canvas fill: transparent with movie colors; otherwise `backgroundColor` + header), awaited. Frames are then rendered in **20-frame command buffers**, committed without waiting. Each frame: `createTexture(from: CGImage)`, `scaleTexture` if the size differs, `compositeTexture`, optional `addBorder`. The shadow path draws a CPU `CGContext` shadow and composites that. Duplicate or out-of-range indices throw. **All** positions must be filled, or it throws "Missing mosaic frames". |
 | 11 | GPU sync + readback | `synchronizeGPU` @L930, `createCGImage(from:)` | nonisolated | An empty barrier command buffer is committed last and awaited. GPU errors from completion handlers are collected in `CommandBufferErrorState` and rethrown as `MetalProcessorError.commandBufferExecutionFailed`. |
 | 12 | Have the macOS stall retry wait until the app is active again, as iOS waits for foreground, and document background exporting for apps. Done: mechanism reproduced (background scheduling, background QoS cap; #46), CI attributed to the runner VM (known issue there, #47) | I-26 | A stalled export fails after 120 s and retries while still throttled | S |
-| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#1118-1170#dfedfb2a]] | generator actor (synchronous CPU) | Output path = `generateOutputDirectory` + `generateFilename`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
+| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#1114-1140#2d6e3cc2]] | generator actor (synchronous CPU) | Output path = the one the output plan resolved before decoding (`plannedEntry`, which calls `OutputPathResolver`; 2.3.0), published through `OutputTransaction` under the config's `ExistingOutputPolicy`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file. Then `OutputTransaction.commit()`. |
 | 14 | Animation | `exportAnimation` (`extractFramesForGif` + `AnimatedGifGenerator.save`), shared by the `.gifOnly`, `.withMosaic` and skip-if-exists backfill sites | generator actor → global | This is a **second, full decode pass** with a separate generator (`ThumbnailProcessor.forEachFrame`, shared with the public thumbnail extraction): `.large` caps at 1280×720, `.small` at 960×540. Any failed frame throws. `frameDelay = 1 / gifFps`. |
 
 **Progress reported to handlers** (`MosaicGenerationProgress.progress`):
@@ -713,20 +734,20 @@ Full sequence including the coordinator retry: `codebase-analysis-docs/assets/pr
 #### Stage-by-stage table
 
 The body is `PreviewGenerationLogic.generate`
-[[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#313-476#d9b5d6b7]].
+[[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#315-478#35645996]].
 
 | # | Stage | Code | Key facts |
 |---|---|---|---|
-| 0 | Validate + skip | `PreviewVideoGenerator.generate` | `PreviewConfiguration.validate()`. Skip-if-exists only works with deterministic filenames, i.e. a `filenameTemplate` since 2.0.6 (see §1.10 item 3). |
+| 0 | Validate + existing output | `PreviewVideoGenerator.generate` | `PreviewConfiguration.validate()`, then `plannedEntry` decides skip, fail, overwrite or suffix like the mosaic generator (2.3.0, I-67). With the default (timestamped) name, `.skip` finds an earlier `<name>_preview_*` of the same video by pattern, whatever its duration or format (the name carries no settings); a `filenameTemplate` with `{duration}` etc. tells previews apart (see §1.10 item 3). |
 | 1 | Keep-alive | `ProcessInfo.beginActivity([.userInitiated, .idleSystemSleepDisabled, .automaticTerminationDisabled])` | **macOS only**. Held for the whole generation. |
 | 2 | Asset + validation | `validateVideo` | `SourceRouter.prepare` first: an `.ffmpeg`-route source has its extracts encoded and joined before composing (§F8). `AVURLAsset` with precise timing. Requires ≥ 1 video track and `duration ≥ extractDuration × extractCount`, otherwise throws `PreviewError.insufficientVideoDuration`. |
 | 3 | Parameters | `PreviewConfiguration.extractCount(forVideoDuration:)` / `calculateExtractParameters` | `count = base(density) + k·ln(duration)`, with k = 8 if duration > 30 min, else 4. Base counts: XXL 4, XL 8, L 12, **M 16**, S 24, XS 32, XXS 48; custom = 16 × factor. `extractDuration = targetDuration / count`. If `minimumExtractDuration` is set and not met, playback speeds up (capped by `maximumPlaybackSpeed`). |
 | 4 | Timestamps | `calculateExtractTimestamps` | Same 20/60/20 weighting over 5–95 % as mosaics. Starts are clamped so each extract fits. Near-duplicates (< 10 ms apart) are removed, so the actual count can be **lower** than planned. |
 | 5 | ffmpeg preflight | `FFmpegEncoder.validate(binaryPath:)` | Resolves symlinks, then checks the file exists and is executable. Runs **before** composition. |
-| 6 | Compose | `composeVideoSegments` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#883-1066#d9b5d6b7]] | One composition video track (source `preferredTransform` copied) plus an optional audio track. For each segment: insert video, then audio, then `composition.scaleTimeRange` if speed ≠ 1. Segments are validated. Audio mix uses `.timeDomain` pitch correction only when speed ≠ 1. Overlay cues (first ≤ 1 s of each extract) are collected. |
-| 7 | Video composition | `buildVideoComposition` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1091-1183#d9b5d6b7]] | Target size = the preset's forced size (native) or the ffmpeg `maxResolution`; otherwise the `exportMaxResolution` cap, swapped for portrait. Only downscales. Returns **`nil`** when no scaling and no overlays are needed, so no render pass happens. Always uses the legacy `AVMutableVideoComposition` path on purpose (the code comment explains that the new Configuration API drops the scale transform). |
-| 8a | Export `.native` | `exportWithNativeSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1691-1904#d9b5d6b7]] — **`@MainActor`** | `AVAssetExportSession(preset: effectiveExportPreset)`, `allowsParallelizedExport` (macOS), `shouldOptimizeForNetworkUse`. Progress comes from `states(updateInterval: 5)`. The export itself runs in `Task.detached(priority: .userInitiated)`. |
-| 8b | Export `.sjs` | `exportWithSJSSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1456-1642#d9b5d6b7]] | `SJSAssetExportSession.ExportSession`. The codec comes from the `SjSExportPreset` or, when it is `nil`, from `PreviewQualityTier(quality:)` (`videoSettings(for:presetname:renderSize:)`); the audio bitrate is a fixed 128 kbps. The render size is capped by `exportMaxResolution`. Runs as a **stored** detached task so it can be cancelled (SJS has no `cancelExport`). |
+| 6 | Compose | `composeVideoSegments` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#885-1068#35645996]] | One composition video track (source `preferredTransform` copied) plus an optional audio track. For each segment: insert video, then audio, then `composition.scaleTimeRange` if speed ≠ 1. Segments are validated. Audio mix uses `.timeDomain` pitch correction only when speed ≠ 1. Overlay cues (first ≤ 1 s of each extract) are collected. |
+| 7 | Video composition | `buildVideoComposition` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1093-1185#35645996]] | Target size = the preset's forced size (native) or the ffmpeg `maxResolution`; otherwise the `exportMaxResolution` cap, swapped for portrait. Only downscales. Returns **`nil`** when no scaling and no overlays are needed, so no render pass happens. Always uses the legacy `AVMutableVideoComposition` path on purpose (the code comment explains that the new Configuration API drops the scale transform). |
+| 8a | Export `.native` | `exportWithNativeSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1692-1905#35645996]] — **`@MainActor`** | `AVAssetExportSession(preset: effectiveExportPreset)`, `allowsParallelizedExport` (macOS), `shouldOptimizeForNetworkUse`. Progress comes from `states(updateInterval: 5)`. The export itself runs in `Task.detached(priority: .userInitiated)`. |
+| 8b | Export `.sjs` | `exportWithSJSSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1458-1643#35645996]] | `SJSAssetExportSession.ExportSession`. The codec comes from the `SjSExportPreset` or, when it is `nil`, from `PreviewQualityTier(quality:)` (`videoSettings(for:presetname:renderSize:)`); the audio bitrate is a fixed 128 kbps. The render size is capped by `exportMaxResolution`. Runs as a **stored** detached task so it can be cancelled (SJS has no `cancelExport`). |
 | 8c | Export `.ffmpeg` | `FFmpegEncoder.encode` (`@MainActor`) → `exportPassthrough` → `runFFmpeg` | Temp dir: `ffmpegTempFolder`, or `$TMPDIR/MosaicKitFFmpeg/<UUID>/` (auto-deleted). Requires **≥ 500 MB** free on the temp volume. Stage 1 exports a `.mov` (Passthrough preset, or **HighestQuality when an audio mix exists**; the `videoComposition` is intentionally not applied). Stage 2 runs `Process` with the arguments from `FFmpegEncodingOptions.buildArguments` (no shell). Progress is parsed from `time=` in stderr; the last 8 KB of stderr is kept for errors. |
 | 9 | Commit | `OutputTransaction` (all three exporters) | Staging file sits next to the final file (same volume, so the rename is atomic). |
 
@@ -777,7 +798,7 @@ It returns an `AVPlayerItem` with `videoComposition` and `audioMix` attached.
 | Task priority | single: `.userInitiated`; batch child: `.medium` | batch file: `.medium`; batch composition: `.utility`; single: inherits |
 | Tracking key | **attempt UUID** plus `attemptSources` (since S-3, I-15). The public `activeTasks` is a read-only view keyed by video ID | **attempt UUID** plus `taskSources` (safe) |
 | Batch cancel | `batchEpoch += 1`. The loop checks it before each dequeue and after each result; children re-check before starting. | Same |
-| Retry | none | `executeWithBackgroundRetry`: up to **3 attempts**, 1 s sleep, only for `exportStalled` or `AVFoundationErrorDomain −11847` (operation interrupted) [[F:Sources/Processing/Preview/PreviewGeneratorCoordinator.swift#460-520#04e7baf4]] |
+| Retry | none | `executeWithBackgroundRetry`: up to **3 attempts**, 1 s sleep, only for `exportStalled` or `AVFoundationErrorDomain −11847` (operation interrupted) [[F:Sources/Processing/Preview/PreviewGeneratorCoordinator.swift#469-529#ea61e1c8]] |
 | Foreground gate | none | `AppLifecycleMonitor.waitUntilForeground()` before each attempt. It is **compiled only for non-macOS** (`#if !os(macOS)`) and only when `enableAppLifecycleMonitor`. |
 | File-URL batch | `generateMosaicsForFiles` builds `VideoInput(url:)` lazily inside each child (a non-throwing init; metadata may be missing) | — |
 
@@ -893,15 +914,15 @@ graph LR
 - **Partial output:** every exporter writes only to a staging file, and `defer
   transaction.discard()` removes it on any exit. A cancelled or failed job therefore never leaves
   partially *encoded* data at the final path, and never deletes a pre-existing valid output. The
-  exception is the `overwrite == false` zero-byte placeholder described in §2.9 (a race window,
-  and it is leaked if `rename` fails).
+  exception is the zero-byte claim of the non-`overwrite` policies described in §2.9 (a race
+  window; since 2.3.0 it is removed if `rename` fails, and an empty file counts as absent).
 
 ### 2.8 Error model
 
 | Layer | Error type | Notes |
 |---|---|---|
 | Input/config | `MosaicError.invalidVideo`, `.invalidConfiguration`; `PreviewError.invalidConfiguration`; `MosaicKitWebPError.encoderNotRegistered`; `DecodingError` (density) | Thrown before any heavy work |
-| Mosaic processing | `MosaicError.processingFailed(String)` (missing or duplicate frames, empty layout, empty encoder output, publish errno), `.saveFailed(URL, NSError)`, `.fileExists(URL)` (exclusive create lost a race) | Many messages are free-form strings |
+| Mosaic processing | `MosaicError.processingFailed(String)` (missing or duplicate frames, empty layout, empty encoder output, publish errno), `.saveFailed(URL, NSError)`, `.fileExists(URL)` (exclusive create lost a race, or `ExistingOutputPolicy.fail` found the file before decoding), `.outputCollision(URL, firstSource:)` (two videos of one coordinator batch claim one file, 2.3.0) | Many messages are free-form strings |
 | GPU | `MetalProcessorError.*`, including `commandBufferExecutionFailed(context:underlying:)` | **Does not conform to `LocalizedError`**, so the user-visible text is generic |
 | Preview | `PreviewError` (14 cases), wrapping AVFoundation `NSError`s in `encodingFailed` / `compositionFailed` | `exportStalled` drives the retry logic |
 | Unused | `LibraryError` (and most `VideoError` cases) | Declared and tested for descriptions, but **never thrown** anywhere in `Sources/`; `VideoError.unsupportedCodec` is thrown by inspection since F-6 |
@@ -931,19 +952,22 @@ graph LR
   nearest existing ancestor, because the call returns `false` for a directory or file that doesn't exist yet
   (I-31). `OutputTransaction` holds the grant from `init` until `discard()`, so directory creation, encoder
   writes and publication run inside it.
-- *Atomic output:* `OutputTransaction` [[F:Sources/Processing/OutputTransaction.swift#1-76#6eee0bd3]].
+- *Atomic output:* `OutputTransaction` [[F:Sources/Processing/OutputTransaction.swift#1-130#2ef2e059]].
   - Staging name: `.mosaickit-<UUID>.<ext>` in the destination directory.
-  - Commit rejects empty files.
-  - `overwrite == true`: `rename(2)`, which atomically replaces.
-  - `overwrite == false`: `fopen(final, "wx")` creates the final name exclusively (works on SMB,
-    unlike `link(2)`), then closes it and `rename`s the staging file over it. **This is not fully
-    atomic:**
-    - Between the exclusive create and the rename, a **zero-byte file exists at the final
-      path**. Any concurrent skip-if-exists check (`FileManager.fileExists`) in another
-      generation will see it and return that URL as an already-finished output.
-    - If the `rename` fails, the zero-byte placeholder is **left behind**. `discard()` removes
-      only the staging file, so later `overwrite == false` runs will skip that output forever.
-  - Hidden staging files can be left behind on process crash; so can the placeholder above.
+  - Commit rejects empty files and returns the URL it published.
+  - `Publication` has three modes, chosen from `ExistingOutputPolicy`: `.replace` (`.overwrite`):
+    `rename(2)`, which atomically replaces. `.exclusive` (`.skip`, `.fail`): `fopen(final, "wx")`
+    creates the final name exclusively (works on SMB, unlike `link(2)`), then `rename`s the staging
+    file over it; a name that is taken is `MosaicError.fileExists` (a lost race: the early check
+    already looked). `.uniqueSuffix`: the same claim, retried with a `_N` suffix (at most
+    10 000 attempts), so concurrent runs get different names. A URL the plan already suffixed
+    (`name_2`) continues from its counter (`name_3`), never `name_2_2` (I-72, `splitSuffix`).
+  - **The exclusive modes are still not atomic no-clobber:** between the claim and the rename a
+    **zero-byte file exists at the final path**. Since 2.3.0 (I-4, partly) this is survivable:
+    `ExistingOutputResolver.fileState` counts a zero-byte file as absent (the generators remove
+    it before publishing when it is at least 5 s old, so a concurrent run's claim survives), and the claim is unlinked again when the `rename` fails, so nothing
+    skips an output "forever". The destination-aware strategy (D6) is still open.
+  - Hidden staging files can be left behind on process crash.
 - *Process execution:* `.ffmpeg` runs whatever binary `ffmpegBinaryPath` points to. **Treat that
   path as trusted configuration.** Arguments are passed as an array (no shell), so there is no
   argument injection through filenames.
@@ -1075,6 +1099,8 @@ graph LR
     - There is a zero-byte placeholder window during which other generations' skip-if-exists
       checks treat the output as done.
     - The placeholder is leaked if the final `rename` fails (§2.9).
+    - *(Corrected in 2.3.0, I-4: a zero-byte file counts as absent, and the placeholder is removed
+      if the `rename` fails. The window itself remains.)*
 
 **Answered open questions:** Q1 (GPU batching/errors), Q2 (live path = `processedFramesStream`,
 strict), Q4 (compose; all exporters use `OutputTransaction`), Q5 (ffmpeg lifecycle), Q6 (retry =
@@ -1305,7 +1331,11 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
 - **Purpose:** the core product: a single high-resolution image summarizing a whole video, used
   for browsing, cataloguing, and sharing.
 - **Entry points:**
-  - `MetalMosaicGenerator.generate(for:config:forIphone:) → URL`.
+  - `MetalMosaicGenerator.generate(for:config:forIphone:) → URL`, and since 2.3.0
+    `generateReportingOutcome(for:config:forIphone:) → MosaicGenerationOutcome` (`url` plus
+    `disposition`: `.generated`, `.skipped`, `.overwritten`, `.renamed`); `generate` is its `.url`.
+    `generateReportingOutcome` is also a `MosaicGeneratorProtocol` requirement with a default
+    implementation (calls `generate`, reports `.generated`).
   - `generateMosaicImage(…) → CGImage` (in memory; no skip-if-exists, no file, no animation).
     It shares `planMosaic` + `composeMosaic` with `generate` (S-2); `MosaicCompositionPathTests`
     checks that both give a mosaic of the same size.
@@ -1367,7 +1397,8 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   - A progress handler registered with `setProgressHandler` is **released after the next
     generation for that video finishes** (revision-guarded). Handlers are one-shot per
     generation, not persistent.
-  - `.gifOnly` with `overwrite == false` never checks or creates the mosaic.
+  - `.gifOnly` never checks or creates the mosaic: the animation is the primary output the
+    policy looks at.
   - `.withMosaic` + existing mosaic + missing animation leads to **backfill**. This path
     re-derives layout without the aspect-ratio normalization, so the frame count still matches.
 - **Tests:**
@@ -1517,7 +1548,8 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
     validation throws).
   - `gifFps` (default 10, validated 0 < fps ≤ 240).
   - `AnimatedGifGenerator.save(frames:to:format:frameDelay:overwrite:)` is also public and
-    usable on its own.
+    usable on its own (an internal overload takes an `ExistingOutputPolicy` and returns the URL it
+    published).
 - **How it works:**
   1. `ThumbnailProcessor.extractFramesForGif` runs a **second, independent decode pass** with
      `layout.thumbCount` frames at the same center-weighted times (evenly spaced for a fixed
@@ -1532,8 +1564,10 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
   - HEICS support depends on the platform. `AnimatedFormat.isWritable` checks
     `CGImageDestinationCopyTypeIdentifiers`.
   - The WebP animated encoder uses a fixed quality of 80. `compressionQuality` is ignored.
-  - With `.withMosaic` and `overwrite == false`, an existing animation is kept, and a missing
-    one is created even when the mosaic is skipped.
+  - With `.withMosaic` and `.skip`, an existing animation is kept, and a missing one is created
+    even when the mosaic is skipped. The animation's name follows the mosaic that was kept or
+    published (an earlier run's file, or a `_2` suffix), so the pair stays together; with
+    `.uniqueSuffix` it is suffixed by its own check.
   - `.nochange` on a 4K source means hundreds of full 4K frames are held **in memory** before
     encoding.
 - **Tests:** `AnimatedGifGeneratorTests` (17 tests: formats, signatures, delays, Codable, modes
@@ -1607,11 +1641,12 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
     They are **file export only**: they are not applied in compositions, and `.ffmpeg` rejects
     them at validation. (The deprecated wording "burned in via Core Animation" applies to
     native/SJS.)
-  - **Superseded in 2.0.6:** the default name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>`, the same pattern as mosaics (batch timestamp from the internal `PreviewConfiguration.runDate`); skip-if-exists then needs a `filenameTemplate`. Before that, since F-3 (I-12) the default filename was deterministic: it has no run timestamp, so
+  - **Superseded in 2.0.6:** the default name is `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>`, the same pattern as mosaics (batch timestamp from the internal `PreviewConfiguration.runDate`); skip-if-exists then needed a `filenameTemplate`, until 2.3.0 (I-67) made `.skip` find an earlier `<name>_preview_*` by pattern. **Caveat:** that name carries no setting, so any earlier preview of the same video in the same folder counts as done, whatever its duration, density or format; put those in the folder or a `filenameTemplate` to tell them apart. Before 2.0.6, since F-3 (I-12) the default filename was deterministic: it has no run timestamp, so
     skip-if-exists matches a previous run. A timestamp is available only through the opt-in
     `{time}` token (`HH-mm-ss`) of `filenameTemplate`; `generateFilename(for:referenceDate:)`
     takes the date used by `{date}`/`{time}`. A template with `{time}` never matches an
-    earlier run, so don't combine it with `overwrite == false` if you want skipping.
+    earlier run, so don't combine it with `.skip` if you want skipping (a template with a time
+    token is looked up by exact name, not by pattern).
 - **Tests:**
   - `PreviewConfigurationTests`: clip math, Codable, filenames, export description.
   - `PreviewReliabilityRegressionTests`: late progress delivery, frame duration, ffmpeg
@@ -1711,6 +1746,13 @@ backbone. Read `LayoutProcessor` algorithms, `ThumbnailProcessor` header/label r
     **not** pause.
   - The cancellation test names ("pause (concurrency=0) and resume") describe app-level intent.
     Verify their expectations before relying on this.
+- **Output collisions (2.3.0, I-68):** before it starts, each batch method builds a name-only
+  plan (`planOutputs(for:runDate:inspectDisk: false)`, internal) and fails the second and later
+  videos that would claim a file an earlier video of the batch claims, with
+  `MosaicError.outputCollision(url, firstSource:)`, instead of letting them overwrite the first
+  or be handed it as their own. Mosaic: `generateMosaicsforbatch` and `generateMosaicsForFiles`;
+  preview: `generatePreviewsForBatch`. `.uniqueSuffix` resolves collisions by renaming, so none
+  are reported then. Results carry `disposition`.
 - **Edge cases:**
   - `generateMosaicsForFiles` inspects each file with the non-throwing `VideoInput(url:)`
     inside the task. Unreadable files become failed results with metadata-less inputs.
@@ -1738,7 +1780,16 @@ kept so references stay valid.
     (incremental library processing).
   - *Publication safety*: no half-encoded file at the final path, and no destroying a good
     previous output.
-- **Mosaic path resolution** (`MosaicConfiguration`, @L398–600):
+- **One resolver (2.3.0).** `OutputPathResolver` (`Sources/Processing/OutputPathResolver.swift`,
+  internal) turns folder and file name templates into paths for mosaic, animation, preview and
+  thumbnails: token substitution, the `{root}` base, absolute templates, the format's extension,
+  the 255-byte limit. Token *values* stay with each config (`NamingToken` lists differ).
+  `MosaicConfiguration.plannedEntry(for:date:…)` and `PreviewConfiguration.plannedEntry(for:date:…)`
+  (internal, in `OutputPlanning.swift`) are what both the generators and the public
+  `planOutputs(for:runDate:)` call, so a plan names the file a generation writes (unless a file
+  appears or goes away in between). The public `generateOutputDirectory` / `generateFilename`
+  methods remain and read the same code.
+- **Mosaic path resolution** (`MosaicConfiguration` + `OutputPathResolver`):
   - Root = `outputdirectory` ?? the video's folder. A remote source (I-30) has no folder:
     `generate` throws `MosaicError.invalidConfiguration` unless the resolved directory is a
     file URL (`validateOutputLocation(for:)`; the preview generator does the same).
@@ -1755,11 +1806,14 @@ kept so references stay valid.
   - Directory template tokens: `{root}` `{hash}` `{width}` `{density}` `{aspectRatio}`
     (e.g. `16:9`; **contains a colon**) `{layout}` `{date}` (yyyy-MM-dd) `{time}` (HH-mm-ss).
     - Components that resolve to empty are dropped.
-    - A leading absolute component overrides the root.
+    - **📁 2.3.0 (I-63): a template that starts with `/` and has no `{root}` is absolute and
+      replaces the root** (`/Volumes/Exports/{date}`). Before, the empty first component was
+      skipped before the absolute test, so it landed *under* the root. `{root}` anywhere still
+      wins and keeps the root as the base. `planOutputs` reports `.absoluteDirectoryTemplate`.
     - Unknown tokens are left verbatim.
   - Filename:
     - template: `{name}` `{ext}` `{width}` `{density}` `{aspectRatio}` `{layout}` `{hash}`
-      `{scenes}` `{date}` (published as `MosaicConfiguration.filenameTemplateTokens`, 2.2.1), with `.ext` appended if missing; with `fullPathInName`, `{name}` includes the path, trimmed from the front to 200 bytes;
+      `{scenes}` `{date}` (published as `MosaicConfiguration.filenameTemplateTokens`, 2.2.1; no `{time}` yet), **📁 2.3.0 (I-64): the format's extension is appended unless the resolved name already ends in it** (`jpg`/`jpeg` and `heic`/`heif` count as the same), so `clip` → `clip.heic`, `clip.2020` → `clip.2020.heic`, `x.jpg` for a HEIC mosaic → `x.jpg.heic` (warning `.extensionCorrected`); with `fullPathInName`, `{name}` includes the path, trimmed from the front to 200 bytes. `{date}` is the batch run date (I-66), not `Date()`;
     - `<name>` is `VideoInput.outputBaseName`: the file name without extension, except for a
       remote URL with no video extension, which uses a supplied `title`, else
       `<last path component>-<8 hex of SHA-256(url)>` (I-30);
@@ -1768,25 +1822,74 @@ kept so references stay valid.
       `fullPathInName`, `_<sanitized path parts>_<name>_mosaic_<timestamp>.<ext>`. The base is truncated
       to 200 characters.
   - Sanitizing replaces `/:@#$%^&*(){}[]|\<>?"'+,=!`~;` and spaces with `_`.
-- **Preview path resolution** (`PreviewConfiguration`, @L502–700):
+- **Preview path resolution** (`PreviewConfiguration` + `OutputPathResolver`):
   - Directory = `outputDirectory` ?? the video's folder (optionally templated with `{root}`
-    `{duration}` `{density}` `{format}` `{exportMode}` `{date}`; published as
-    `PreviewConfiguration.directoryTemplateTokens` and `.filenameTemplateTokens`, 2.2.1).
+    `{duration}` `{density}` `{format}` `{exportMode}` `{date}` `{time}`; published as
+    `PreviewConfiguration.directoryTemplateTokens` and `.filenameTemplateTokens`, 2.2.1). `{time}`
+    in the folder template is new in 2.3.0 (I-66); `{date}` and `{time}` both read the batch run
+    date, the same as the file name. An absolute template replaces `outputDirectory` (I-63).
+  - Filename templates: the extension rule of mosaics applies (I-64). **📁 2.3.0 (I-65):** `{name}`
+    honors `fullPathInName` (`<sanitized path>_<name>`, trimmed from the front to 200 bytes);
+    before it ignored it.
   - Default filename (2.0.6: `<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>`; the rest of this bullet describes the earlier name): `_preview_<name>_<dur>_<density>_<fmt>_<audio|noaudio>_<exportLabel>_<res>[_<timing>]_<yyyy-MM-dd_HH-mm-ss>_.<ext>`.
     With `fullPathInName` there is no run timestamp. Since F-3 (I-11) the `{aspectRatio}` token
     renders with a dash (`16-9`), like `configurationHash`.
   - Sanitizing replaces *every* non-alphanumeric character with `_`.
-- **Skip-if-exists** (`overwrite == false`, the default for both):
-  - It is a `FileManager.fileExists` check on the resolved final path, done **before** any
-    decoding.
-  - Mosaic uses a single `referenceDate` so `{time}` is stable within one call. The
-    filename-template `{date}` uses `Date()` separately, a tiny midnight race.
+- **Existing outputs: `ExistingOutputPolicy`** (2.3.0, I-67; `existingOutputPolicy` on both
+  configs, default `.skip`):
+  - `.skip` leaves an existing file and returns it (`disposition == .skipped`); `.overwrite`
+    replaces it atomically; `.uniqueSuffix` writes a free `name_N` beside it; `.fail`
+    throws `MosaicError.fileExists` before any decoding. `overwrite: Bool` stays as a derived
+    property (`existingOutputPolicy == .overwrite`) and as a persisted key written next to
+    `existingOutputPolicy`; on decode `existingOutputPolicy` wins when present, else `overwrite`
+    maps to `.overwrite` / `.skip`. The decision is made by `ExistingOutputResolver` before
+    decoding, in the generator and in `planOutputs`, so they agree.
+  - **`.overwrite` and `.uniqueSuffix` act on the exact name only.** With the default (timestamped)
+    name a rerun does not find the earlier run's file: `.overwrite` writes a new file beside it, a
+    `_N` suffix appears only for an exact clash (a template name, same-named videos), and
+    `planOutputs` shows `.willGenerate`, not `.willOverwrite`. Only `.skip` and `.fail` match by
+    pattern. A stable `filenameTemplate` name (no `{date}`/`{time}`) is what `.overwrite` replaces.
+  - "Exists" means a regular file of at least one byte. A zero-byte file at the final path (an
+    interrupted claim, I-4) counts as absent and is removed before publishing once it is 5 s old (a younger one may be a concurrent run's claim); `.mosaickit-*`
+    staging files are never outputs. Skip and fail look at the resolved folder only.
+  - **Resume by pattern.** With the default (timestamped) name, a later run never writes the same
+    name, so `.skip` and `.fail` look for `<stem>_mosaic_<timestamp>[_N].<ext>` (previews:
+    `_preview_`) of earlier runs in the resolved folder, and use the newest. The match is the
+    stem before the marker plus the extension (case-insensitively); the timestamp and the `_N`
+    counter are ignored. A `filenameTemplate` keeps the exact-name check, so a template without
+    `{date}`/`{time}` resumes and one with them does not. **Caveats:** a preview's folder and
+    name carry no setting, so any earlier preview of the same video in the folder counts as done;
+    mosaics of different settings that share a folder (`createOutputSubdirectory == false`, or a
+    template without `{hash}`) count as done too if the stem and extension match; and a folder
+    that changes (a `{date}` folder) never finds an earlier day's file.
+  - `.uniqueSuffix` reserves the `_N` name exclusively in `OutputTransaction` (`Publication
+    .uniqueSuffix`), so concurrent runs get different names; a lost race under the other policies
+    stays `.fileExists`.
+  - Mosaic uses a single `referenceDate` (the batch `runDate`) for the folder, the name and the
+    `{date}`/`{time}` tokens, so they agree within a run (I-66).
+- **Planning** (`OutputPlanning.swift`, `Models/OutputPlan.swift`): `planOutputs(for:runDate:)` on
+  both configs returns an `OutputPlan`: per video an `OutputPlanEntry` (folder, `outputs`
+  of `PlannedOutput` with `role` mosaic/animation/preview/sceneSidecar, `url`, `requestedURL`,
+  `existingURL`, `state` willGenerate/willSkip/willOverwrite/willRename/willFail, and
+  `warnings`), plus `collisions` (videos that claim one file; empty with `.uniqueSuffix`) and
+  `warnings`. `OutputWarning`: `.absoluteDirectoryTemplate`, `.extensionCorrected`,
+  `.parentDirectorySegment` (a `..` segment), `.nameTooLong` (over 255 UTF-8 bytes; I-71).
+  `validateOutputLocation(for:)` throws `invalidConfiguration` for `.nameTooLong` before decoding.
+  A scene sidecar follows its output's state.
+- **Recognizing outputs:** `OutputNaming.isGeneratedOutput(_:)` / `isGeneratedOutput(named:)`
+  (public, I-70) says whether a file name is a default mosaic, preview or animation name, so a
+  library scan can skip them. It is the parser `ExistingOutputResolver` resumes with
+  (`OutputNaming.DefaultName`: `_mosaic_`/`_preview_`, `yyyy-MM-dd_HH-mm-ss`, optional `_N`,
+  a written extension). Names from a `filenameTemplate` can't be recognized.
 - **Publication** (`OutputTransaction`, §2.9): staging file `.mosaickit-<UUID>.<ext>` in the
-  destination directory, then:
-  - `overwrite == true`: `rename(2)`, which atomically replaces;
-  - `overwrite == false`: `fopen("wx")` exclusive-create placeholder → close → `rename`.
-    **Not atomic:** there is a zero-byte placeholder window, and the placeholder is leaked if
-    the rename fails.
+  destination directory, then, by policy:
+  - `.overwrite`: `rename(2)`, which atomically replaces;
+  - `.skip`/`.fail`: `fopen("wx")` exclusive-create claim → close → `rename`; a taken name is
+    `fileExists`;
+  - `.uniqueSuffix`: the same claim, retried with the next `_N` suffix (I-72); `commit()` returns the
+    published URL.
+  **Not atomic no-clobber:** there is a zero-byte claim window. Since 2.3.0 the claim is removed if
+  the rename fails and an empty file counts as absent (I-4, partly).
 
 #### Design history & future requirement (maintainer input, 2026-09-25)
 
@@ -1822,12 +1925,17 @@ Implementation notes for that future work:
 - Keep `MosaicError.fileExists` semantics for lost no-overwrite races.
 - Make the skip-if-exists checks in `MetalMosaicGenerator.generate` and
   `PreviewVideoGenerator.generate` ignore zero-byte files (or files older than a staging
-  marker). This closes the placeholder race regardless of strategy.
+  marker). This closes the placeholder race regardless of strategy. *(Done in 2.3.0: the checks
+  go through `ExistingOutputResolver.fileState`, and a failed rename unlinks the claim.)*
 
 - **Tests:** `OutputTransactionTests` (no-overwrite publishes when free; throws `fileExists`
   when taken). `MosaicConfigurationTests` (path and filename determinism, templates,
   `createOutputSubdirectory`). `MosaicPipelineReliabilityTests` (no-overwrite preserves the
-  previous artifact). No test covers SMB, iCloud, rename failure, or the placeholder race.
+  previous artifact). 2.3.0: `OutputPathCharacterizationTests` (pins the 2.2 names and folders
+  before the refactor), `OutputPathCorrectionTests` (I-63…I-66, I-71), `ExistingOutputPolicyTests`
+  (policies, resume by pattern, empty files, suffix races, thumbnails, `isGeneratedOutput`),
+  `OutputPlanTests` (states, collisions, warnings, sidecars, coordinators, validation). No test
+  covers SMB or iCloud.
 
 ### F13 — Up-front validation & typed errors
 
@@ -1860,7 +1968,10 @@ Implementation notes for that future work:
     ≥ 0.
   - `validateOutputLocation(for:)` (mosaic and preview, I-30): the resolved output directory
     must be a file URL, so a remote source needs `outputdirectory` / `outputDirectory`. Called by
-    `MetalMosaicGenerator.generate` and `PreviewVideoGenerator.generate`.
+    `MetalMosaicGenerator.generate` and `PreviewVideoGenerator.generate`. Since 2.3.0 (I-71) it
+    also plans the names without touching the disk and throws `invalidConfiguration` when a
+    folder or file name is over 255 UTF-8 bytes (which the volume would refuse after minutes of
+    work). `..` segments are only a warning in `planOutputs`.
   - `DensityConfig` decoding validates too, and **decodes factor-only legacy payloads** by
     matching the known presets.
 - **Gaps:** width ≤ 16,384 and duration ≥ 5 s are enforced only during generation.
@@ -1890,7 +2001,8 @@ none. F11 was removed in 2.0.
 
 | Hotspot | Features affected |
 |---|---|
-| `OutputTransaction` | F3, F6, F8, F9, F12 |
+| `OutputTransaction` | F3, F6, F8, F9, F12 (and thumbnail export; modes `.replace`, `.exclusive`, `.uniqueSuffix`, 2.3.0) |
+| `OutputPathResolver`, `ExistingOutputResolver`, `OutputNaming.DefaultName` (2.3.0) | F3, F6, F8, F10 (collision plan), F12, F13 (name length); the thumbnail export. One change to the name grammar moves every default name |
 | `DensityConfig` | F4 frame count, F8 clip count, and the folder/filename hash |
 | `VideoInput.id` | progress and cancellation keys in F3, F8, F10 |
 | `ThumbnailProcessor.calculateExtractionTimes` | F3 and F6 frame times, and which tiles color the F3 background |
@@ -1976,8 +2088,10 @@ none. F11 was removed in 2.0.
 ### 4.1 The rules card (read this first)
 
 1. **`OutputTransaction` is shared by six features** (mosaic, animation, thumbnail export, and the
-   three preview exporters). Any change affects all of them. The no-overwrite path is intentionally not
-   `link(2)` because of SMB (§F12). Keep `MosaicError.fileExists` semantics.
+   three preview exporters). Any change affects all of them. The exclusive paths (`.skip`, `.fail`,
+   `.uniqueSuffix`) are intentionally not `link(2)` because of SMB (§F12). Keep
+   `MosaicError.fileExists` semantics: it is what a lost race, and `ExistingOutputPolicy.fail`,
+   throw.
 2. **Add new `Codable` fields with `decodeIfPresent` plus a default.**
    `MosaicConfiguration.init(from:)` uses `decode` for most keys, so configs persisted by older
    versions stop decoding when a required key is added. Follow the `createOutputSubdirectory`
@@ -1988,7 +2102,11 @@ none. F11 was removed in 2.0.
    output folder and file names** (`configurationHash`). Renaming them orphans existing outputs
    from skip-if-exists.
 4. **Changing `configurationHash`, `generateFilename`, or the templates changes where outputs
-   land.** Every existing library then looks "not generated" and is regenerated.
+   land.** Every existing library then looks "not generated" and is regenerated. The default
+   names are also a **grammar** (`<name>_mosaic_<yyyy-MM-dd_HH-mm-ss>[_N].<ext>`, `_preview_`):
+   `OutputNaming.DefaultName` parses it for resume-by-pattern (`.skip`, `.fail`) and for the
+   public `OutputNaming.isGeneratedOutput(_:)`. Changing the markers, the timestamp format or the
+   `_N` counter breaks both for existing libraries (2.3.0).
 5. **Every `try await task.value` on a tracked task needs `withTaskCancellationHandler`.** Long
    loops need `try Task.checkCancellation()`. Cancelled work must be reported as `.cancelled`,
    never `.failed` (CLAUDE.md contract, §2.7).
@@ -2037,6 +2155,10 @@ none. F11 was removed in 2.0.
 16. **Docs drift:** `MosaicKit-DeepDive.md` is stale, and parts of the README are wrong (§1.9).
     `CLAUDE.md` and `AGENTS.md` were rewritten on 2026-09-26 and must stay mirrored. Update docs
     when you touch the corresponding area.
+17. **Output names have one resolver and one existence decision.** Resolve folder and file names
+    through `OutputPathResolver`, and decide what to do with an existing file only through
+    `ExistingOutputResolver` (via `plannedEntry`), so `planOutputs(for:)` and the generators can
+    never disagree. Don't add a second `fileExists` check to a generator.
 
 ### 4.2 Verified issue register
 
@@ -2049,7 +2171,7 @@ robustness, performance, or cosmetic.
 | I-1 | F2/F3 | **Rotated (portrait phone) videos get landscape layout cells.** Frames arrive rotated and are then **stretched**. | **Fixed (F-1)**: `VideoMetadataExtractor` loads `preferredTransform` with `naturalSize` and stores the absolute transformed size, so `VideoInput.width/height` and the header "Resolution" are display dimensions. **Test:** `RotatedSourceTests` (the `withKnownIssue` wrapper is removed). | **High** | `AVAssetTrack.naturalSize` is untransformed; `VideoMetadataExtractor` stores it as width/height; `AVAssetImageGenerator.appliesPreferredTrackTransform = true` rotates frames; `renderFrame` scales each frame to the exact cell size (`scaleTexture` ignores aspect). The decoder's `maximumSize` also fits the rotated frame inside the landscape box, so it is downscaled **and** blurred. | Applied `preferredTransform` to `naturalSize` in the extractor (abs of the transformed size), as `buildVideoComposition` does. |
 | I-2 | F9 | **ffmpeg scale filter distorts** non-16:9 and portrait sources. | **Fixed (F-2)**: `scaleFilter` now bounds the box with `min()` per axis (W/H swapped when `ih > iw`), then `force_original_aspect_ratio=decrease:force_divisible_by=2`. Checked with ffmpeg 9: 3840×1600 → 1920×800, 2160×3840 → 1080×1920, 1280×720 unchanged. **Test:** `FFmpegArgumentsTests` (argument arrays; real encodes of 16:9, 21:9 and the rotated fixture when ffmpeg is installed) | **High** (ffmpeg users) | `ExportMaxResolution.scaleFilter` = `scale='min(W,iw)':'min(ih,H)'` clamps each axis independently. 3840×1600 → 1920×1080; 1080×1920 → 1080×1080. | `scale=w='min(W,iw)':h='min(H,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`, with W/H swapped for portrait (as `buildVideoComposition` does). |
 | I-3 | F9 | **ffmpeg HEVC forces `-r 30`** (and `-pix_fmt p010le`). | **Fixed (F-2)**: no `-r` (source rate kept); `-pix_fmt yuv420p10le` for libx265, `p010le` only for VideoToolbox. Q13: ffmpeg 9 warned and auto-converted `p010le` for libx265, so only `-r 30` changed the output. **Test:** `FFmpegArgumentsTests` | Medium | `buildArguments` adds `-r 30` for `.hevc` / `.hevcVideoToolbox`. | Drop `-r` (keep the source rate), or derive it from the composition's frame duration. Use `yuv420p10le` for libx265 and keep `p010le` only for VideoToolbox. |
-| I-4 | F12 | **No-overwrite publication is not atomic.** Zero-byte placeholder race; placeholder leaked if `rename` fails. | Confirmed (static) | Medium | `OutputTransaction.commit()`, §F12 | See the §F12 design note (strategy per destination). Minimum: delete the placeholder on rename failure, and treat zero-byte files as "not done" in skip-if-exists. **Decision D6 → plan F-4.** |
+| I-4 | F12 | **No-overwrite publication is not atomic.** Zero-byte placeholder race; placeholder leaked if `rename` fails. | **Partly fixed (2.3.0, unreleased):** the "minimum" below is done: `publishExclusively` unlinks the claim when the rename fails, and `ExistingOutputResolver.fileState` treats a zero-byte file as absent (the generators remove it). The claim window and the destination-aware strategy (D6, F-4) are still open. | Medium | `OutputTransaction.commit()`, §F12 | See the §F12 design note (strategy per destination). Minimum: delete the placeholder on rename failure, and treat zero-byte files as "not done" in skip-if-exists. **Decision D6 → plan F-4.** **Tests:** `ExistingOutputPolicyTests` (empty files, suffix races) |
 | I-5 | F9 | **Native `exportPreset(quality:)` matches exact floats.** Unmatched values → **Passthrough**; 0.7 → H.264 1080p (the comment says HEVC); the MediumQuality branch is unreachable (duplicate `0.7`). Reached only when `exportPresetName == nil`: **configs decoded without that key** (the decoder uses `decodeIfPresent` with no default) or explicit `nil`. The `init` default is HEVC 1920×1080. | **Fixed (F-8b)**: `exportPreset(quality:)` uses ranges (table in its doc comment); 0.7 keeps the H.264 1080p preset and the wrong "HEVC" comment is gone; the duplicate branch is now the 0.55 MediumQuality step. Only qualities below 0.35 still map to Passthrough. **Tests:** `PreviewConfigurationTests` "Native preset follows ranges". Open: rejecting Passthrough when a composition or audio mix is required (needs a decision). | Low–Medium | `VideoFormat.swift` @L397–416 | Use ranges (`>= 0.95`, …). Decide what the 0.7 mapping should be. Reject Passthrough when a composition or audio mix is required (overlays, resize, speed ≠ 1). |
 | I-6 | F9 | **SJS with `sJSExportPresetName` explicitly `nil`** produces H.264 Baseline at 0.8 (exact matching), while `PreviewExportDescription.sjs` reports **HEVC**. *(Corrected: `init` and decoding both default to `.hevc`, so the default config is fine.)* | **Fixed (F-8b)**: `PreviewQualityTier` (ranges) is the single resolver for the SJS exporter's codec and for `PreviewExportDescription.sjs`, which reports "Automatic (from compression quality)" with the tier's codec when no preset is set. **Tests:** `PreviewConfigurationTests` (tiers, description). | Low | `videoSettings(for:…)` matches only 1.0/0.75/0.5/0.25; `PreviewExportDescription.sjs` defaults to `.hevc` when no preset is set | Use range mapping and make the description call the same resolver as the exporter (one source of truth). |
 | I-7 | F9 | In the same explicit-`nil` SJS branch, writer dimensions come from `scaleDimensions(naturalSize)`, but the composition renders at the capped `renderSize`. | **Fixed (F-8b)**: the SJS writer always gets the size the video composition renders (`videoComposition.renderSize`, falling back to the estimated `renderSize` without a composition); `scaleDimensions` and the unused width/height/format parameters are removed from `videoSettings`. Review finding: the estimated `renderSize` uses landscape bounds, so for a portrait source under the default cap it was about 607×1080 against a 1080×1920 composition, for explicit presets as well; using the composition's size fixes both paths. No automated test covers it (the portrait fixture is smaller than any cap). | Low | `exportWithSJSSession` | Always pass `renderSize` to `VideoOutputSettings` (as the preset branch already does). |
@@ -2057,7 +2179,7 @@ robustness, performance, or cosmetic.
 | I-9 | F4 | **`.auto` fails on iPhone.** It mixes points and pixels; the count is 0, the layout is empty, and it throws "Empty mosaic layout". | **Fixed (F-7)**: `calculateAutoLayout(…screenSize:scale:)` and `calculateMaxThumbnails` work in pixels, each axis has at least one cell, and the automatic count is at least 4. **Tests:** `LayoutProcessorTests` (iPhone-sized, tiny and desktop screens). *Superseded in 2.0.1 (I-41): `calculateMaxThumbnails` is gone and only the screen's shape is used; since 2.0.4 `.auto` works in screen pixels again (I-50)* | Low–Medium | `calculateMaxThumbnails`: 390 pt / (160·3) → 0 columns | Use pixels consistently (points × scale), or points consistently. Floor the count at 4. |
 | I-10 | F5 | **`MetadataField.colorPalette` never renders.** | **Fixed (F-8d)**: `makeMetadataHeader` samples `swatchCount` evenly spaced frames when the header has a `.colorPalette` field and passes their average colors to `createMetadataHeader`. The swatches are frame averages, not clustered dominant colors: reusing the background's dominant colors would have meant building the header after the frames stream. **Tests:** `ColorPaletteSwatchTests` (the generator's header differs from a palette-less one; sabotage-checked). ⚡ A/B/A benchmark: no regression (plan §8.1). | Low | The generator never passes `swatchColors` to `createMetadataHeader` | Compute swatches from the dominant colors (already computed for the background) and pass them in. This requires generating the header **after** the first frames. |
 | I-11 | F12 | **The `{aspectRatio}` template token inserts `:`** into paths. | **Fixed (F-3)**: both token maps (`generateOutputDirectory`/`animatedOutputURL` and the filename template) render `16-9`. **Test:** `MosaicConfigurationTests` "{aspectRatio} renders with a dash…", and the pinned `3840_S_9-16_classic` path | Low–Medium | `layout.aspectRatio.rawValue` ("16:9") was used verbatim; `configurationHash` already replaced `:` with `-` | Used the hash-style `16-9` in templates (D5). This moves outputs for users of the token and the animation names derived from the mosaic name. |
-| I-12 | F8 | **Preview skip-if-exists never matches** with default naming (run timestamp in the filename). | **Fixed (F-3), reversed by choice in 2.0.6** (default previews are named `<name>_preview_<timestamp>` like mosaics; use a `filenameTemplate` to skip existing files): the default name no longer had the run timestamp; `{time}` is an opt-in `filenameTemplate` token. **Tests:** `PreviewConfigurationTests` (deterministic name, `{time}` token) and `PreviewSkipExistingTests` (existing file returned, nothing exported) | Medium | `PreviewConfiguration.generateFilename` | Dropped the run timestamp from the default name (D2). This is a naming change (rule 4): existing default-named previews are regenerated once. |
+| I-12 | F8 | **Preview skip-if-exists never matches** with default naming (run timestamp in the filename). | **Fixed (F-3), reversed by choice in 2.0.6** (default previews are named `<name>_preview_<timestamp>` like mosaics; use a `filenameTemplate` to skip existing files): the default name no longer had the run timestamp; `{time}` is an opt-in `filenameTemplate` token. **Tests:** `PreviewConfigurationTests` (deterministic name, `{time}` token) and `PreviewSkipExistingTests` (existing file returned, nothing exported) | Medium | `PreviewConfiguration.generateFilename` | Dropped the run timestamp from the default name (D2). This is a naming change (rule 4): existing default-named previews are regenerated once. **2.3.0:** default names skip again, by pattern (`<name>_preview_*`, I-67). |
 | I-13 | F8 | Default `exportMaxResolution` is **1080p**; the README (1.6.2) and code comments say 4K. | **Fixed (S-5)**: one `defaultExportMaxResolutionRaw` constant (property default, macOS 26 init, decoder); the stale "4K" comment is gone and the README 1.6.2 note carries a correction | Low | `PreviewConfiguration.defaultExportMaxResolutionRaw` | Decision D3 (keep 1080p). **Test:** `ConfigurationInitializerTests` checks the 1080p default. |
 | I-14 | F11 | **A `GenerationJobController` job cancelled before it runs is stuck in `.cancelling`** and cannot be retried. Records never freed; no tests. | **Closed: removed in 2.0** with the job types (won't fix; deprecated in S-6). | Low–Medium | `GenerationJobs.swift` (deleted) | Decision D1. |
 | I-15 | F10 | **Mosaic coordinator keys state by `video.id`.** Concurrent jobs on the same input clobber each other's cancellation and progress. | **Fixed (S-3)**: tasks, handlers and sources keyed per attempt; `activeTasks` is a read-only view by video ID. **Test:** `BatchRunnerTests` "Cancelling a video cancels every concurrent attempt on it" | Low | `attemptTasks[attemptID]`, `attemptSources`, `progressHandlers[attemptID]` | The generator's own `setProgressHandler(for:)` is still keyed by video; two concurrent attempts on one video can swap per-stage progress handlers there (cancellation is unaffected). |
@@ -2108,6 +2230,16 @@ robustness, performance, or cosmetic.
 | I-60 | F3 | **The mosaic generator's scene cache root was not public** (previews had `init(sceneCache:)`). | **Fixed** (2.1.0): `MetalMosaicGenerator.init(layoutProcessor:sceneCache:)` and `init(layoutProcessor:sceneCacheRoot:)`; default `SceneAnalyzer.defaultCacheRoot` unchanged | Low-Medium | `MosaicSceneCacheFolderTests` | A whole provider is still injected only through the internal `init(layoutProcessor:sceneProvider:)` (tests). |
 | I-61 | F8 | **A preview skipped because its output exists reports no scene report or markers** (`PreviewOutcome.scenes == nil`). | Open limitation, by design: skip-if-exists runs before detection | Low | `PreviewVideoGenerator.generateReportingScenes` | Read the sidecar of the existing output. |
 | I-62 | F3 | **`PreviewGeneratorCoordinator` could not choose the scene cache folder** (it built its own `PreviewVideoGenerator()`); the mosaic coordinator factories could not either. | **Fixed** (2.1.1): `PreviewGeneratorCoordinator.init(concurrencyLimit:sceneCache:)` / `init(concurrencyLimit:sceneCacheRoot:)`; `createMosaicCoordinatorWithMetal(concurrencyLimit:sceneCache:)` / `(…sceneCacheRoot:)`; defaults unchanged. `MosaicGeneratorCoordinator(mosaicGenerator:)` already took any generator | Low | `PreviewCoordinatorSceneCacheTests` | None. |
+| I-63 | F12 | **An absolute `outputDirectoryTemplate` was ignored** (`/Volumes/Exports/{date}` landed under the output folder): the empty first component of the split was skipped before the absolute test, in both configs. | **Fixed** (2.3.0, unreleased) 📁: a template that starts with `/` and has no `{root}` replaces the root; `{root}` anywhere still wins; `planOutputs` warns `.absoluteDirectoryTemplate`. **Tests:** `OutputPathCorrectionTests` | Medium | `OutputPathResolver.directory`; `OutputPathCharacterizationTests` pinned the 2.2 behavior first | Moves outputs for apps that set such a template (README "Behavior change", `MIGRATING-TO-2.3.0.md`). |
+| I-64 | F12 | **A template file name could lack the format's extension**: `.ext` was appended only when `pathExtension` was empty, so `clip.2020` and a wrong literal (`x.jpg` for a HEIC mosaic) kept a name that did not match the content. | **Fixed** (2.3.0, unreleased) 📁: the extension is appended unless the name ends in the format's (`jpg`/`jpeg` and `heic`/`heif` are the same); `.extensionCorrected` warning. **Tests:** `OutputPathCorrectionTests` | Low-Medium | `OutputPathResolver.filename` | Names of such templates change (`clip.2020` → `clip.2020.heic`). |
+| I-65 | F8 | **Preview `{name}` ignored `fullPathInName`** (mosaics honored it). | **Fixed** (2.3.0, unreleased) 📁: `{name}` is `<sanitized path>_<name>`, trimmed from the front to 200 bytes. **Tests:** `OutputPathCorrectionTests` | Low-Medium | `PreviewConfiguration.resolvedFilename` | Names of previews with a template and `fullPathInName` change. |
+| I-66 | F12 | **`{date}` and `{time}` read the clock separately** for the folder and the file name (`Date()` in the mosaic filename template and the preview folder: a midnight race), and the preview folder had no `{time}`. | **Fixed** (2.3.0, unreleased): every token and the default timestamp read the batch `runDate`; `{time}` added to `PreviewConfiguration.directoryTemplateTokens`. The mosaic file name template still has no `{time}`. **Tests:** `OutputPathCorrectionTests` | Low | `OutputPathResolver.dateString` / `timeString` | A mosaic `{time}` file token is possible later (extend `filenameTemplateTokens`). |
+| I-67 | F12 | **No choice of what to do with an existing output**, and rerun skipping never matched the timestamped default names (I-12 reversed in 2.0.6; mosaics since 2.0.5). | **Fixed** (2.3.0, unreleased): `ExistingOutputPolicy` (`.skip` default, `.overwrite`, `.uniqueSuffix`, `.fail`) on both configs; `overwrite` stays as a derived property and persisted key, `existingOutputPolicy` is always encoded and wins on decode. With a timestamped default name `.skip` and `.fail` look for an earlier run's `<name>_mosaic_*` / `_preview_*` (newest wins), ignoring zero-byte files and `.mosaickit-*`. `.uniqueSuffix` writes a free `_N` with an exclusive claim in `OutputTransaction` (a lost race stays `.fileExists`). `.overwrite` and `.uniqueSuffix` act on the exact name only: with the default names they do not touch an earlier run's file. **Tests:** `ExistingOutputPolicyTests` | Medium | `ExistingOutputResolver`, `OutputTransaction.Publication` | Caveats (documented in §F12): a preview name carries no setting, so any earlier preview of the video counts as done; mosaics of different settings in one folder (`createOutputSubdirectory == false`, a template without `{hash}`) do too; a `{date}` folder never finds an earlier day. |
+| I-68 | F10/F12 | **No way to see where outputs go, or that two videos collide, before running**; a shared output folder over a recursive scan let the second same-named video overwrite or be handed the first's file. | **Fixed** (2.3.0, unreleased): `planOutputs(for:runDate:)` on both configs returns an `OutputPlan` (planned state, collisions, warnings, scene sidecars) built by the code the generators run; `disposition` on `MosaicGenerationResult`, `PreviewOutcome`, `PreviewGenerationResult`, `MosaicGenerationOutcome`; both coordinators fail the later video with `MosaicError.outputCollision(_:firstSource:)`. **Tests:** `OutputPlanTests` | Medium | `OutputPlanning.swift`, `Models/OutputPlan.swift` | `.uniqueSuffix` resolves collisions by renaming, so none are listed then. |
+| I-69 | F3 | **Thumbnail export always overwrote** its files. | **Fixed** (2.3.0, unreleased): `ThumbnailExtractionOptions.existingOutputPolicy` (default `.overwrite`, so behavior is unchanged). `.skip` keeps and lists the existing file, `.uniqueSuffix` writes `<name>_0001_2.jpg`, `.fail` throws before decoding; a failed run removes only the files it wrote. **Tests:** `ExistingOutputPolicyTests` | Low | `MetalMosaicGenerator+Thumbnails.swift` | Two videos with one name in one folder still overwrite each other under the default. |
+| I-70 | F1/F12 | **A library scan fed MosaicKit's own mosaics, previews and animations back in as sources.** | **Fixed** (2.3.0, unreleased): public `OutputNaming.isGeneratedOutput(_:)` / `isGeneratedOutput(named:)` recognize default names (marker, timestamp, optional `_N`, written extension). Template names can't be recognized. `scanVideos` is unchanged. **Tests:** `ExistingOutputPolicyTests` | Low | `OutputNaming.swift` | An app filters its scan results with it. |
+| I-71 | F12/F13 | **`..` segments and names over 255 bytes in templates** surfaced late, as a rename or write error after the work was done. | **Fixed** (2.3.0, unreleased): both are `OutputWarning`s in `planOutputs`; a name over 255 UTF-8 bytes also fails early in `validateOutputLocation(for:)` with `invalidConfiguration`, before decoding. **Tests:** `OutputPathCorrectionTests`, `OutputPlanTests` | Low | `OutputPathResolver.segmentWarnings`, `ConfigurationValidation.swift` | `..` is allowed (a warning only). |
+| I-72 | F12 | **A lost `.uniqueSuffix` race gives `name_2_2`, not `name_3`.** The mosaic, animation and thumbnail paths hand `OutputTransaction(.uniqueSuffix)` the URL the plan already suffixed (`name_2`); its retry then suffixes that URL (`ExistingOutputResolver.suffixed(finalURL, attempt)`). Previews start from the bare name and get `_3`. | Fixed in 2.3.0 (`ExistingOutputResolver.splitSuffix`; test `lostRaceOnSuffixedName`) | Low | `OutputTransaction.commit()`, `MetalMosaicGenerator.saveMosaic`, `MetalMosaicGenerator+Thumbnails.swift` | Fix: `commit()` strips a trailing `_N` (N ≥ 2) from the URL it was given and continues from `N + 1`. |
 
 ### 4.3 Performance: hotspots & budgets
 
@@ -2243,8 +2375,9 @@ budgets, because throughput depends on the hardware.
   completed before readback.
 - **`OutputTransaction` and `defer discard()`:** `discard()` runs *after* a successful
   `commit()` too. It is harmless because the staging file was already renamed away.
-- **Skip-if-exists + `{time}`:** `referenceDate` is captured once so the existence check and the
-  save resolve the same directory. Keep passing it when adding new path calls.
+- **Existing-output decision + `{time}`:** the batch `runDate` (or one `referenceDate`) is captured
+  once so the existence check, `planOutputs` and the save resolve the same folder and name. Keep
+  passing it when adding new path calls, and go through `plannedEntry` (rules card #17).
 
 ### 4.8 Change checklists
 
@@ -2256,7 +2389,8 @@ budgets, because throughput depends on the hardware.
 3. Add validation in `ConfigurationValidation.swift`.
 4. Decide whether it affects output identity. If so, include it in `configurationHash` (mosaic)
    or the filename config hash (preview). Otherwise, skip-if-exists will return stale outputs
-   generated with the old value.
+   generated with the old value. (A preview's default name carries no setting: its `.skip`
+   matches by name pattern, I-67.)
 5. For preview options, update `PreviewConfiguration.hash(into:)` if needed, and
    `exportDescription` if it changes the encoding.
 6. Add tests: Codable round-trip, decoding **without** the key, validation, and the
@@ -2379,9 +2513,12 @@ def dynamic(n,W,ar):
 | **Smart background** | Mesh gradient of the dominant colors from the middle of the movie | `MosaicPalette`, `paintBackground` |
 | **Animated export** | GIF / HEICS / animated WebP made from the mosaic's frame times | `GifCreationMode`, `AnimatedGifGenerator` |
 | **Configuration hash** | `"<width>_<density>_<W-H>_<layoutToken>"`, the default mosaic sub-folder and filename suffix | `MosaicConfiguration.configurationHash` |
-| **Skip-if-exists** | With `overwrite == false`, return the existing output URL without generating | generators |
+| **Skip-if-exists** | With `ExistingOutputPolicy.skip` (the default; `overwrite == false`), return the existing output URL without generating. With a timestamped default name it matches an earlier run's `<name>_mosaic_*` / `_preview_*` by pattern | generators, `ExistingOutputResolver` |
+| **ExistingOutputPolicy** | `.skip` / `.overwrite` / `.uniqueSuffix` / `.fail`: what to do with an output that exists (2.3.0) | `Models/ExistingOutputPolicy.swift` |
+| **OutputDisposition** | What a generation did with the file: `.generated`, `.skipped`, `.overwritten`, `.renamed` | results, `MosaicGenerationOutcome`, `PreviewOutcome` |
+| **Output plan** | Dry-run list of the files a batch writes or leaves, with states, collisions and warnings | `OutputPlan`, `planOutputs(for:runDate:)` |
 | **Staging file / publication** | Hidden `.mosaickit-<UUID>.<ext>` written first, then renamed onto the final path | `OutputTransaction` |
-| **Placeholder claim** | Zero-byte final file created with `fopen("wx")` before the rename (no-overwrite path) | `OutputTransaction.commit` |
+| **Placeholder claim** | Zero-byte final file created with `fopen("wx")` before the rename (`.skip`, `.fail` and `.uniqueSuffix` publication). Counts as absent and is unlinked if the rename fails (2.3.0) | `OutputTransaction.commit` |
 | **Export mode** | Preview encoder: `.native` (AVAssetExportSession), `.sjs` (SJSAssetExportSession / AVAssetWriter), `.ffmpeg` (passthrough + external ffmpeg) | `PreviewExportMode` |
 | **Passthrough** | Export without re-encoding. It cannot apply a video composition or audio mix | presets, ffmpeg stage 1 |
 | **Effective export preset** | `exportPresetName ?? format.exportPreset(quality:)` | `PreviewConfiguration.effectiveExportPreset` |
@@ -2403,7 +2540,7 @@ def dynamic(n,W,ar):
 
 | Symbol | Kind | Key members (all `async` unless noted) |
 |---|---|---|
-| `MetalMosaicGenerator` | `actor`, `MosaicGeneratorProtocol` | `init(layoutProcessor: LayoutProcessor = LayoutProcessor()) throws` (throws `MetalProcessorError` without Metal) · `generate(for:config:forIphone:) throws -> URL` · `generateMosaicImage(for:config:forIphone:) throws -> CGImage` · `extractThumbnails(for:options:) throws -> [VideoThumbnail]` · `extractThumbnailImages(for:options:) throws -> [CGImage]` · `exportThumbnails(for:options:to:) throws -> ThumbnailExport` (thumbnail extraction, 1.14; not protocol requirements; run off the actor, reached by `cancel(for:)`/`cancelAll()`) · `cancel(for:)` · `cancelAll()` · `setProgressHandler(for:handler:)` (one-shot per generation) · `getPerformanceMetrics() -> [String: Any]` |
+| `MetalMosaicGenerator` | `actor`, `MosaicGeneratorProtocol` | `init(layoutProcessor: LayoutProcessor = LayoutProcessor()) throws` (throws `MetalProcessorError` without Metal) · `generate(for:config:forIphone:) throws -> URL` · `generateReportingOutcome(for:config:forIphone:) async throws -> MosaicGenerationOutcome` (2.3.0; a `MosaicGeneratorProtocol` requirement with a default implementation) · `generateMosaicImage(for:config:forIphone:) throws -> CGImage` · `extractThumbnails(for:options:) throws -> [VideoThumbnail]` · `extractThumbnailImages(for:options:) throws -> [CGImage]` · `exportThumbnails(for:options:to:) throws -> ThumbnailExport` (thumbnail extraction, 1.14; not protocol requirements; run off the actor, reached by `cancel(for:)`/`cancelAll()`) · `cancel(for:)` · `cancelAll()` · `setProgressHandler(for:handler:)` (one-shot per generation) · `getPerformanceMetrics() -> [String: Any]` |
 | `MosaicGeneratorProtocol` | `protocol …: Actor` | The mosaic requirements above, without thumbnail extraction (`forIphone` has no default at the protocol level; `generateallcombinations` removed in 2.0) |
 | `MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol>` | generic `actor` | `init(mosaicGenerator:concurrencyLimit: = 0)` · `setConcurrencyLimit(_:)` · `generateMosaic(for:config:forIphone:progressHandler:) throws -> MosaicGenerationResult` · `generateMosaicImage(…) throws -> MosaicGenerationImage` · `generateMosaicsforbatch(videos:config:forIphone:progressHandler:) throws -> [MosaicGenerationResult]` · `generateMosaicsForFiles(_:config:forIphone:progressHandler:) throws -> [MosaicGenerationResult]` · `cancelGeneration(for:)` · `cancelAllGenerations()`. Public stored: `logger`, `signposter`, `mosaicGenerator`, `concurrencyLimit`. Public computed: `activeTasks` (read-only view by video ID since S-3) |
 | `createDefaultMosaicCoordinator(concurrencyLimit: = 0) throws` / `createMosaicCoordinatorWithMetal(…)` | free funcs | Return `MosaicGeneratorCoordinator<MetalMosaicGenerator>` |
@@ -2416,7 +2553,7 @@ def dynamic(n,W,ar):
 | `discoverVideosReportingFailures(in:recursive:metadataConcurrency: = 2) throws -> VideoDiscoveryReport` | free func | Same, but failures are collected: `report.videos` and `report.failures` (`url`, `error`) (F-8c) |
 | `MosaicKitWebP.register()` | static func (product `MosaicKitWebP`) | Installs `DefaultMosaicKitWebPEncoder` into `MosaicKitWebPSupport.encoder` |
 | `SceneAnalyzer` (`actor`, 2.1) : `SceneAnalysisProviding` | scene analysis | `init(cache:detectors: = .shared, progress: = nil)` · `static defaultCacheRoot` · `analysis(for: SceneSource) async throws -> SceneAnalysis` · `analysisResult(for:)` (adds `cacheHit`). Single-flight per key, cancellation-aware, videos under 5 s are one shot with no detector. With `DiskSceneCache`, trims the folder at init (200 MB, 365 days). Supporting types: `SceneSource`, `SceneDetector` (+ `SceneDetectorRegistry.shared.register(_:)`, `preferred()`), `SceneAnalysisCache` (`DiskSceneCache(root:)`, `InMemorySceneCache`), `FixedShotsProvider` (tests, tools), `SceneSidecar` / `SceneSidecarStore`, `cachedAnalysis(for:)`, `SceneAnalysis`, `SceneSegment`, `SceneOptions`, `SceneMarking`, `SceneReport`, `PreviewSceneMarker`, `SceneDetectionError`. Core ships no detector. |
-| `PreviewVideoGenerator.generateReportingScenes(for:config:progressHandler:)` (2.1) | method | `→ PreviewOutcome { url, scenes: SceneReport?, markers: [PreviewSceneMarker] }`; `init(sceneCache:)` picks the analysis cache folder |
+| `PreviewVideoGenerator.generateReportingScenes(for:config:progressHandler:)` (2.1) | method | `→ PreviewOutcome { url, scenes: SceneReport?, markers: [PreviewSceneMarker], disposition: OutputDisposition (2.3.0) }`; `init(sceneCache:)` picks the analysis cache folder |
 | `FFmpegFallback` (`enum`, 2.0, macOS) | static API | `enable(ffmpegBinaryPath:ffprobeBinaryPath: = nil, cacheDirectory: = nil, maximumCacheBytes: = defaultMaximumCacheBytes) throws` · `disable()` · `clearCache() throws` · `isEnabled` · `isSupported` · `route(for:) async throws -> FFmpegFallback.Route` (`.native`, `.remuxed`, `.ffmpeg`) · `defaultCacheDirectory` · `defaultMaximumCacheBytes` (20 GB). Process-wide opt-in (I-38, §F2). `enable` throws `MosaicError.invalidConfiguration` on iOS/Catalyst, for a non-executable binary or an unusable cache folder. Replaces `TransportStreamRemuxer` |
 
 #### 5.2.2 Lower-level public components (usable directly, less stable)
@@ -2428,6 +2565,7 @@ def dynamic(n,W,ar):
 | `MetalImageProcessor` (`final class: @unchecked Sendable`) | `init() throws`, texture helpers (`createTexture(from: CVPixelBuffer / CGImage)`, `createCGImage(from:)`, `scaleTexture`, `compositeTexture`, `createFilledTexture`, `addBorder`), `generateMosaicStream(stream:…)`, `getPerformanceMetrics()` |
 | `OverlayProcessor` (`enum`) | `averageColor(of:)`, `applyColorDNA(to:frameColors:config:) -> CGImage?`, `applyWatermark(to:config:) -> CGImage?` |
 | `AnimatedGifGenerator` (`struct`) | `static save(frames:to:format: = .gif, frameDelay: = 0.1, overwrite: = true) throws` |
+| `OutputNaming` (`enum`, 2.3.0) | `static isGeneratedOutput(_ url: URL) -> Bool`, `isGeneratedOutput(named:) -> Bool`: whether a file name is a default mosaic, preview or animation name (I-70) |
 | `RemoteReadLedger` (`final class: Sendable`), `RemoteReadRecord`, `RemoteReadFileTotal`, `RemoteSourceInfo` (`Processing/RemoteReadMetering.swift`) | Remote read metering. `RemoteSourceInfo.inspect(_:)` tells whether a source is remote (`http(s)`, or a file whose `URLResourceValues.volumeIsLocal` is false; `statfs` gives file-system type and mount source). `RemoteReadLedger.shared.records` / `.fileTotals` / `.reset()`. Internal `RemoteReadMeter.measure(url:operation:_:)` wraps `MetalMosaicGenerator.generate` / `generateMosaicImage`, `PreviewVideoGenerator.generate` and `VideoSource.inspect(preserving:)`; local sources pass straight through. Bytes come from system counters (64-bit interface `ifi_ibytes` via `sysctl NET_RT_IFLIST2`, `proc_pid_rusage` disk reads), split equally between overlapping operations: exact for a batch total, an estimate per file when files overlap; SMB/NFS reads are not in process disk I/O. Logs: OSLog `com.mosaicKit` / `remote-io`. `MOSAICKIT_REMOTE_IO=0` disables it |
 | `MosaicKitWebPEncoding` / `MosaicKitWebPSupport` | Injection point for WebP encoding (`encodeStillWebP`, `encodeAnimatedWebP`) |
 
@@ -2450,7 +2588,9 @@ def dynamic(n,W,ar):
 | `useMovieColorsForBg` / `backgroundColor` | `Bool` / `MosaicColor` | `true` / gray 0.5 | |
 | `overlay` | `OverlayConfiguration` | `.default` | |
 | `gifMode` / `gifSize` / `animatedFormat` / `gifFps` | enums / `Double` | `.disabled` / `.nochange` / `.webp` / 10 | see F6 |
-| `overwrite` | `Bool` | `false` | skip-if-exists |
+| `existingOutputPolicy` | `ExistingOutputPolicy` | `.skip` | 2.3.0; always encoded, wins on decode (I-67) |
+| `overwrite` | `Bool` | `false` | derived: `existingOutputPolicy == .overwrite`; still encoded; setting `true` selects `.overwrite`, `false` selects `.skip` unless the policy is `.uniqueSuffix` or `.fail` |
+| `planOutputs(for:runDate:)` | method → `OutputPlan` | | dry run of the folders, names, states and collisions (I-68) |
 | `createOutputSubdirectory` | `Bool` | `true` | |
 | `outputDirectoryTemplate` / `filenameTemplate` | `String?` | `nil` | token lists in F12 |
 
@@ -2478,7 +2618,9 @@ Other initializers and their deviations from the main init:
 | `sJSExportPresetName` | `SjSExportPreset?` | `.hevc` (also on decode) | |
 | `exportMaxResolution` | `ExportMaxResolution?` (stored as a raw string) | `"1080p"` (`defaultExportMaxResolutionRaw`) | Decision D3; README corrected in S-5 (I-13) |
 | `ffmpegBinaryPath` / `ffmpegTempFolder` / `ffmpegEncodingOptions` | `String?` / `URL?` / `FFmpegEncodingOptions?` | `nil` | |
-| `overwrite` | `Bool` | `false` | |
+| `existingOutputPolicy` | `ExistingOutputPolicy` | `.skip` | 2.3.0; a preview's default name carries no setting, so `.skip` treats any earlier preview of the video in the folder as done |
+| `overwrite` | `Bool` | `false` | derived like the mosaic's; still encoded |
+| `planOutputs(for:runDate:)` | method → `OutputPlan` | | as for mosaics |
 | `enableAppLifecycleMonitor` / `enableExportRetry` | `Bool` | `true` / `true` | set both `false` for daemons / CLIs |
 | `showTimestampOverlay` | `Bool` | `false` | native / SJS only |
 | `enableResumableExport` / `resumableExportDirectory` | `Bool` / `URL?` | `false` / `nil` | OS 27, `.native`, normal speed, not passthrough. `ResumablePreviewExports.removeAll(in:)` discards checkpoints |
@@ -2522,6 +2664,8 @@ Factory: `from(quality:format:)` (see F9; `forPreview(quality:)` was removed in 
 | `SjSExportPreset` | `hevc`("HEVC") `h264_HighAutoLevel`("HEVC High" ⚠ H.264) `h264_lowAutoLevel`("H264 LOW") |
 | `ExportMaxResolution` | `1080p` `4K` `720p` `SD`(640×480) |
 | `FFmpegEncodingOptions.SpeedPreset` | `ultrafast` … `veryslow` (→ VideoToolbox `-q:v` 40…90) |
+| `ExistingOutputPolicy` (2.3.0, `String`, `Codable`, `CaseIterable`) | `skip` `overwrite` `uniqueSuffix` `fail` (raw values persisted) |
+| `OutputDisposition` (2.3.0) | `generated` `skipped` `overwritten` `renamed` |
 
 #### 5.2.4 Input, output, progress & job types
 
@@ -2531,12 +2675,14 @@ Factory: `from(quality:format:)` (see F9; `forPreview(quality:)` was removed in 
 | `VideoInput` | `id: UUID`, `url`, `title` (defaults to the filename), `duration?`, `width?`, `height?`, `frameRate?`, `fileSize?`, `metadata: VideoMetadata`. Computed `resolution`, `aspectRatio`, `outputBaseName` (the name outputs are built from; I-30). `validate()`, `withID(_:)` |
 | `VideoMetadata` | `codec?`, `bitrate?` (bits/s, computed from file size), `custom: [String: String]` |
 | `MosaicLayout` / `Position` | `rows`, `cols`, `thumbnailSize`, `positions: [Position(x, y)]`, `thumbCount`, `thumbnailSizes`, `mosaicSize`. `description()` (`drawMosaicASCIIArt()` removed in 2.0) |
-| `ThumbnailExtractionOptions` (`Codable`, every key optional on decode) | `count` (1…`maximumCount` = 10 000, default 10), `maximumSize: CGSize?` (`nil` = display size), `sampling: ThumbnailSampling` (`.uniform` default = `FrameSamplingPolicy.uniform`; `.weighted` = the mosaic 20/60/20 split), `accurate` (default `false`, ±1 s), `format: OutputFormat` (default `.jpeg`, files only), `compressionQuality` (0.8). `validate()` in `ConfigurationValidation.swift` |
-| `VideoThumbnail` / `ThumbnailExport` (+ `.File`) | `index`, `time` (s, decoded), `image` / `directory`, `files: [File(index, time, url)]`. Export names `<video name>_<NNNN>.<ext>` from 1, each published through `OutputTransaction` (overwrite) |
+| `ThumbnailExtractionOptions` (`Codable`, every key optional on decode) | `count` (1…`maximumCount` = 10 000, default 10), `maximumSize: CGSize?` (`nil` = display size), `sampling: ThumbnailSampling` (`.uniform` default = `FrameSamplingPolicy.uniform`; `.weighted` = the mosaic 20/60/20 split), `accurate` (default `false`, ±1 s), `format: OutputFormat` (default `.jpeg`, files only), `compressionQuality` (0.8), `existingOutputPolicy` (default `.overwrite`, 2.3.0, I-69). `validate()` in `ConfigurationValidation.swift` |
+| `VideoThumbnail` / `ThumbnailExport` (+ `.File`) | `index`, `time` (s, decoded), `image` / `directory`, `files: [File(index, time, url)]`. Export names `<video name>_<NNNN>.<ext>` from 1, each published through `OutputTransaction` under `options.existingOutputPolicy` (default overwrite; `.uniqueSuffix` gives `<name>_0001_2.jpg`) |
 | `MosaicGenerationProgress` | `video`, `progress` (0…1), `status: MosaicGenerationStatus`, `outputURL?`, `error?` |
-| `MosaicGenerationResult` / `MosaicGenerationImage` | `video`, `outputURL?` / `image?`, `error?`, `isSuccess` |
+| `MosaicGenerationResult` / `MosaicGenerationImage` | `video`, `outputURL?` / `image?`, `error?`, `isSuccess`; the result also has `disposition: OutputDisposition?` (2.3.0; `nil` on failure) |
+| `MosaicGenerationOutcome` (2.3.0, `Sendable`) | `url` (the mosaic, or with `.gifOnly` the animation; after a skip, the file that was there), `disposition`. Returned by `generateReportingOutcome(for:config:forIphone:)`, a `MosaicGeneratorProtocol` requirement with a default implementation |
+| `OutputPlan` and parts (2.3.0, all `Sendable`) | `OutputPlan`: `kind` (`.mosaic`/`.preview`), `runDate`, `existingOutputPolicy`, `entries: [OutputPlanEntry]`, `collisions: [OutputCollision]`, `warnings`, `entry(for:)`. `OutputPlanEntry`: `video`, `directory`, `outputs: [PlannedOutput]`, `warnings`, `primary`, `output(_:)`. `PlannedOutput`: `role` (`.mosaic` `.animation` `.preview` `.sceneSidecar`), `url`, `requestedURL`, `existingURL?`, `state: PlannedOutputState` (`willGenerate` `willSkip` `willOverwrite` `willRename` `willFail`). `OutputCollision`: `url`, `entryIndexes`. `OutputWarning`: `absoluteDirectoryTemplate(String)`, `extensionCorrected(literal:appended:)`, `parentDirectorySegment`, `nameTooLong(name:bytes:)` |
 | `PreviewGenerationProgress` | `video`, `progress`, `status: PreviewGenerationStatus`, `outputURL?`, `error?`, `message?`. Statics `.queued/.completed/.failed/.cancelled(for:)` |
-| `PreviewGenerationResult` / `PreviewCompositionResult` | `video`, `outputURL?` / `playerItem?`, `error?`, `isSuccess`, statics `.success/.failure` |
+| `PreviewGenerationResult` / `PreviewCompositionResult` | `video`, `outputURL?` / `playerItem?`, `error?`, `isSuccess`, statics `.success/.failure`; the result also has `disposition: OutputDisposition?` (2.3.0). `PreviewOutcome` (from `generateReportingScenes`) has `disposition` too |
 | `PreviewExportDescription` | `exportMode`, `presetName`, `videoCodec?`, `videoProfile?`, `videoLevel?`, `maxResolution?`, `resolutionDescription`, `audioCodec?`, `audioBitrate?`, `additionalDetail?` |
 
 ### 5.3 Model relationship diagram (the persisted "schema")
@@ -2621,7 +2767,7 @@ Enum-typed fields are omitted for readability (see §5.2.3). The source is
     "colorDNA": { "show": false, "height": 24, "position": "bottom", "style": "barcode" }
   },
   "gifMode": "disabled", "gifSize": "nochange", "animatedFormat": "webp", "gifFps": 10,
-  "overwrite": false, "createOutputSubdirectory": true
+  "overwrite": false, "existingOutputPolicy": "skip", "createOutputSubdirectory": true
 }
 ```
 
@@ -2656,7 +2802,8 @@ Enum-typed fields are omitted for readability (see §5.2.3). The source is
 | | `invalidConfiguration(msg)` → "Invalid mosaic configuration: msg" | `validate()`, layout/texture limits, WebP timing |
 | | `processingFailed(msg)` → "Processing failed: msg" | frame extraction failed; missing/duplicate frames; "Empty mosaic layout"; missing animation frames; empty encoder output; publish errno |
 | | `saveFailed(url, err)` → "Failed to save mosaic image at …" | `CGImageDestination` creation/finalize failed |
-| | `fileExists(url)` → "File already exists at …" | no-overwrite publish lost the race |
+| | `fileExists(url)` → "File already exists at …" | an exclusive publish lost the race, or `ExistingOutputPolicy.fail` found the file before decoding (also thrown by a thumbnail export with `.fail`) |
+| | `outputCollision(url, firstSource:)` → "Output … is also the output of <name> in this batch; …" (2.3.0) | a coordinator batch has two videos that claim one output file; the second and later fail, the first runs. Never thrown with `.uniqueSuffix`. **Previews throw `MosaicError` here too** (`PreviewGeneratorCoordinator`), and `PreviewVideoGenerator` throws `MosaicError.fileExists` for `.fail`, not a `PreviewError` |
 | | `layoutCreationFailed`, `imageGenerationFailed`, `invalidDimensions`, `generationFailed`, `contextCreationFailed`, `imageCreationFailed`, `metalNotSupported` | declared; rarely or never thrown |
 | `MetalProcessorError` (not `LocalizedError`) | `deviceNotAvailable`, `commandQueueCreationFailed`, `libraryCreationFailed`, `textureCacheCreationFailed`, `functionNotFound`, `pipelineCreationFailed`, `textureCreationFailed`, `contextCreationFailed`, `commandBufferCreationFailed`, `dataProviderCreationFailed`, `cgImageCreationFailed`, `cancelled`, `commandBufferExecutionFailed(context:underlying:)` | generator `init`; GPU work |
 | `MosaicKitWebPError` | `encoderNotRegistered` → "WebP output requires linking the MosaicKitWebP product and calling MosaicKitWebP.register() at startup." | validation / save without registration |
@@ -2761,6 +2908,17 @@ try FFmpegFallback.enable(ffmpegBinaryPath: "/opt/homebrew/bin/ffmpeg")   // ffp
 let route = try await FFmpegFallback.route(for: wmvURL)                   // .native / .remuxed / .ffmpeg
 let wmv = try await VideoInput(from: wmvURL)                              // never remuxes
 _ = try await MetalMosaicGenerator().generate(for: wmv, config: cfg)
+
+// 15) Reruns, dry runs and collisions (2.3.0, I-67, I-68, I-70)
+cfg.existingOutputPolicy = .skip                  // default: an earlier run's `<name>_mosaic_*` counts as done
+let plan = cfg.planOutputs(for: videos)           // no decoding; one runDate for the whole batch
+for entry in plan.entries where entry.primary.state == .willGenerate { print(entry.primary.url) }
+if !plan.collisions.isEmpty { print("videos share an output file") }   // the coordinator fails the later ones
+plan.warnings.forEach { print($0) }               // absolute template, extension added, `..`, name over 255 bytes
+let outcome = try await MetalMosaicGenerator().generateReportingOutcome(for: video, config: cfg)
+print(outcome.url, outcome.disposition)           // .generated / .skipped / .overwritten / .renamed
+let sources = try await discoverVideos(in: folder, recursive: true)
+    .filter { !OutputNaming.isGeneratedOutput($0.url) }                // keep MosaicKit's own outputs out of the scan
 ```
 
 ```swift
@@ -2775,11 +2933,20 @@ for total in RemoteReadLedger.shared.fileTotals {   // per file
 
 | Artifact | Default path (no templates) | Example |
 |---|---|---|
-| Mosaic | `<outputdirectory or video folder>/<configurationHash>/<name>_mosaic_<yyyy-MM-dd_HH-mm-ss>.<ext>` (📁 2.0.5: the timestamp is the batch start, set once by the coordinator through the internal `MosaicConfiguration.runDate`; `.auto` hash is `<density>_auto-<W>x<H>[@<scale>x]`) (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_5120_M_16-9_custom.heic`; `.auto`: `5120_M_16-9_auto-5120x2880` (I-50) |
+| Mosaic | `<outputdirectory or video folder>/<configurationHash>/<name>_mosaic_<yyyy-MM-dd_HH-mm-ss>.<ext>` (📁 2.0.5: the timestamp is the batch start, set once by the coordinator through the internal `MosaicConfiguration.runDate`; `.auto` hash is `<density>_auto-<W>x<H>[@<scale>x]`) (`name` = `VideoInput.outputBaseName`; for an extensionless remote URL, the title or `<stem>-<sha8>`, I-30) | `…/5120_M_16-9_custom/holiday_mosaic_2026-12-02_09-30-00.heic`; `.auto`: `5120_M_16-9_auto-5120x2880` (I-50) |
 | Mosaic (`createOutputSubdirectory = false`) | `<root>/<name>_mosaic_<timestamp>.<ext>` | `…/holiday_mosaic_2026-12-02_09-30-00.heic` |
 | Animation | same directory: `"<gifSize> -<mosaic base name>.<gif|heics|webp>"` | `…/small -holiday_mosaic_2026-12-02_09-30-00.webp` |
 | Preview | `<outputDirectory or video folder>/<name>_preview_<yyyy-MM-dd_HH-mm-ss>.<ext>` (📁 2.0.6; one timestamp per batch) | `…/holiday_preview_2026-12-02_09-30-00.mp4` |
 | Preview (`fullPathInName`) | `<dir>/<sanitized path>_<name>_preview_<timestamp>.<ext>` | |
+| `.uniqueSuffix` (2.3.0) | the exact name that is taken (a template name, or a same-named video of the batch), with a free `_N` before the extension; the animation follows its mosaic. Default timestamped names rarely clash, so they are rarely suffixed | `…/holiday_2.heic` |
+| Thumbnail export | `<dir>/<video name>_<NNNN>.<ext>`; `.uniqueSuffix` gives `<video name>_<NNNN>_2.<ext>` | `…/holiday_0001.jpg` |
+| Scene sidecar | `<output file name>.scenes.json` beside the output (planned as role `.sceneSidecar`) | |
+
+**Rules (2.3.0).**
+- **Folder template:** a template that starts with `/` and has no `{root}` replaces the root (📁 I-63); `{root}` anywhere keeps the root as the base; `{date}`/`{time}` read the batch run date; the preview folder template has `{time}` too (I-66).
+- **File name template:** the format's extension is appended unless the resolved name ends in it (`jpg` = `jpeg`, `heic` = `heif`) (📁 I-64); preview `{name}` honors `fullPathInName` (📁 I-65). A segment `..` or a name over 255 UTF-8 bytes is reported by `planOutputs` (I-71); the length also fails `validateOutputLocation(for:)`.
+- **Existing files:** by `existingOutputPolicy`. `.overwrite` and `.uniqueSuffix` act on the exact name only (with a timestamped default name they never touch an earlier run's file). With a timestamped default name `.skip` and `.fail` look in the resolved folder for `<stem>_mosaic_*.<ext>` / `<stem>_preview_*.<ext>` of earlier runs (newest wins; zero-byte files and `.mosaickit-*` ignored). A `filenameTemplate` is looked up by exact name. Caveats: a preview name carries no settings, so any earlier preview of the video in the folder counts as done; mosaics of different settings in one folder (`createOutputSubdirectory == false` or a template without `{hash}`) count too; the search covers the resolved folder only, so a `{date}` folder never finds an earlier day.
+- **Recognizing outputs:** `OutputNaming.isGeneratedOutput(_:)` matches `<stem>_mosaic_<yyyy-MM-dd_HH-mm-ss>[_N].<ext>`, `<stem>_preview_…` and the animation's `<size> -<mosaic name>.<ext>` with a written extension (`heic jpg png webp gif heics mp4 mov m4v`).
 | Staging (transient) | `<final dir>/.mosaickit-<UUID>.<ext>` | |
 | ffmpeg intermediate (transient) | `<ffmpegTempFolder or $TMPDIR/MosaicKitFFmpeg/<UUID>>/<UUID>_passthrough.mov` | |
 
@@ -2834,7 +3001,7 @@ with the code.
 | 2 | ~~Apply `preferredTransform` to the dimensions in `VideoMetadataExtractor`; add a rotated-video fixture test~~ **Done** (F-1) | I-1 | Portrait phone videos are the most common source on iOS | done |
 | 3 | ~~Fix the ffmpeg scale filter (aspect-preserving, even dimensions) and drop the forced `-r 30` / wrong `pix_fmt` for libx265~~ **Done** (F-2, which also fixed the `runFFmpeg` exit hang it uncovered) | I-2, I-3, I-27 | Wrong output for common sources in the ffmpeg mode | done |
 | 4 | ~~Make preview default filenames deterministic (drop the run timestamp or make it a token)~~ **Done** (F-3, with I-11) | I-12, I-11 | Enables incremental preview runs (skip-if-exists) | done |
-| 5 | Destination-aware output publication: local `renamex_np(RENAME_EXCL)`, remote staging, iCloud coordination; ignore zero-byte outputs in skip-if-exists | I-4 | Correctness on NAS and iCloud; maintainer-planned (§F12) | M |
+| 5 | Destination-aware output publication: local `renamex_np(RENAME_EXCL)`, remote staging, iCloud coordination; ~~ignore zero-byte outputs in skip-if-exists~~ (done in 2.3.0: empty files count as absent, a failed rename unlinks the claim) | I-4 | Correctness on NAS and iCloud; maintainer-planned (§F12) | M |
 | 6 | Opt-in **resumable preview export** (iOS/macOS 27) with a stable per-job temp directory | §4.9 | Big win for long exports interrupted in the background | M |
 | 7 | ~~Fail fast on undecodable sources (10-bit H.264 on iOS, …) at inspection time~~ **Done** (F-6) | I-22 | A clear error instead of "Frame extraction failed" | S |
 | 8 | Stream animated-export frames into the encoder instead of `[CGImage]` | I-20 | Memory safety for `.nochange` / long videos | M |
@@ -2859,6 +3026,7 @@ with the code.
 | 27 | ~~`.classic` counts and `.custom` 1.19 grids~~ **Done** (2.0.9) | I-53 | Unbalanced mosaics | done |
 | 28 | ~~Automatic spacing~~ **Done** (2.0.9); `.fixedGrid`/`.uneven` open | I-54 | Wasted margins | done |
 | 29 | ~~WebP color swap; replace `webp.swift`~~ **Done** (2.0.10) | I-55 | Wrong colors for direct encoder callers | done |
+| 30 | **Reliable outputs, phase 1** (2.3.0, unreleased): one path resolver (📁 absolute folder template, extension, preview `{name}`, run date, preview `{time}`), `ExistingOutputPolicy` with resume by pattern, `planOutputs(for:)` with collisions and warnings, `OutputDisposition`, thumbnail policy, `OutputNaming.isGeneratedOutput`, 255-byte early failure. See plan §8 (O-1 to O-3) | I-63 … I-72 (I-72 found in review, fixed) | Tessera reruns and shared output folders overwrote or mis-skipped files | done |
 
 ### 6.2 Open questions (still unresolved)
 
@@ -2866,7 +3034,7 @@ with the code.
 |---|---|---|
 | Q11 | How much does actor serialization of encode and overlays limit batch throughput? | Instruments (`OSSignposter` intervals already exist) with 1/2/4 concurrent jobs |
 | Q13 | ~~Does `-pix_fmt p010le` with libx265 warn, convert, or fail?~~ **Answered (F-2)**: ffmpeg 9 warns and auto-selects `yuv420p10le`; F-2 now passes `yuv420p10le` explicitly | ~~Run the ffmpeg export on a 10-bit-capable build and inspect the output~~ |
-| Q14 | How does iCloud Drive treat hidden staging files and the placeholder? | Generate into an iCloud Drive folder with `overwrite == false`; watch `brctl log` / conflicts |
+| Q14 | How does iCloud Drive treat hidden staging files and the placeholder? | Generate into an iCloud Drive folder with `ExistingOutputPolicy.skip` (exclusive claim); watch `brctl log` / conflicts |
 | Q16 | Which configurations does `configureForResumableExport()` accept? | Probe with the native presets ± video composition, animation tool, and audio mix on OS 27 |
 | Q17 | Is AVIF (still/sequence) writable on iOS 27? | `CGImageDestinationCopyTypeIdentifiers()` on device |
 
@@ -3001,6 +3169,16 @@ P1 = core feature, P2 = supporting, P3 = docs/infra.
 | 88 | P1 | `Sources/Processing/LayoutProcessor+Auto.swift` | code | 143 | 0c8e188e | `planAutoGrid`: the screen-sized `.auto` count and grid (I-50, I-52) |
 | 89 | P1 | `Sources/Processing/AutoScreen.swift` | code | 54 | 2a65f484 | Largest screen in pixels and the no-screen canvas (I-50) |
 | 90 | P2 | `Tests/MosaicKitTests/AutoLayoutTests.swift` | test | 220 | 4434c0dc | `.auto` grid, output size, file name, sampling, labels (I-50, I-52) |
+| 91 | P1 | `Sources/Processing/OutputPathResolver.swift` | code | 159 | 9faf03fa | One folder/file-name resolver, extension rule, 255-byte warnings (2.3.0; I-63…I-66, I-71) |
+| 92 | P1 | `Sources/Processing/ExistingOutputResolver.swift` | code | 141 | 98d63760 | `ExistingOutputPolicy` decision, resume by pattern, suffix names (2.3.0; I-67) |
+| 93 | P1 | `Sources/Processing/OutputNaming.swift` | code | 99 | 9e35dcc1 | Default-name grammar, `isGeneratedOutput` (2.3.0; I-70) |
+| 94 | P1 | `Sources/Processing/OutputPlanning.swift` | code | 248 | 837fd1c7 | `planOutputs(for:runDate:)` for both configs, collisions (2.3.0; I-68) |
+| 95 | P1 | `Sources/Models/ExistingOutputPolicy.swift` | model | 41 | 050d2c8c | `ExistingOutputPolicy`, `OutputDisposition` (2.3.0) |
+| 96 | P1 | `Sources/Models/OutputPlan.swift` | model | 144 | 02f53b0d | `OutputPlan`, `OutputPlanEntry`, `PlannedOutput`, `OutputCollision`, `OutputWarning` (2.3.0) |
+| 97 | P2 | `Tests/MosaicKitTests/ExistingOutputPolicyTests.swift` | test | 318 | ac5b80e7 | Policies, resume by pattern, empty files, suffix races, thumbnails, `isGeneratedOutput` |
+| 98 | P2 | `Tests/MosaicKitTests/OutputPlanTests.swift` | test | 396 | 2366bfca | Plan states, collisions, warnings, sidecars, coordinator failures |
+| 99 | P2 | `Tests/MosaicKitTests/OutputPathCorrectionTests.swift` | test | 242 | 42016db4 | I-63…I-66, I-71 |
+| 100 | P2 | `Tests/MosaicKitTests/OutputPathCharacterizationTests.swift` | test | 230 | b69d7697 | Pins the 2.2 names and folders before the resolver refactor |
 
 Excluded or low value: `Media.xcassets/**` (binary fixture), `Tests/MosaicKitTests/embeddedAsset/test_video.mp4`
 (87 s 8-bit H.264 video-only fixture), `scripts/**` + `Makefile` (xcodebuild agent scaffold for a
@@ -3026,7 +3204,7 @@ RELATED PRs (merged): #32 this doc (+README unreleased note); #33 iOS CI scheme 
              #31 closed (duplicate of #33). Open: #37 CLAUDE.md/AGENTS.md rewrite + this refresh
 
 FILE_MAP_SUMMARY: Appendix A (71 files; P0 = 8, P1 = 21)
-ISSUE REGISTER:   §4.2 I-1 … I-61 (I-58 … I-61: scene limits, open by design)   (High: I-1, I-2; Medium: I-3 I-4 I-8 I-12 I-16 I-20 I-22 I-24 I-26 I-27; fixed: I-1 I-2 I-3 I-9 I-11 I-12 I-5 I-6 I-7 I-10 I-15 I-17 I-18 I-19 I-22 I-16 I-23 I-24 I-27 I-28 I-29)
+ISSUE REGISTER:   §4.2 I-1 … I-72 (I-58 … I-61: scene limits, open by design; I-63 … I-72: reliable outputs, 2.3.0; all fixed)   (High: I-1, I-2; Medium: I-3 I-4 I-8 I-12 I-16 I-20 I-22 I-24 I-26 I-27; fixed: I-1 I-2 I-3 I-9 I-11 I-12 I-5 I-6 I-7 I-10 I-15 I-17 I-18 I-19 I-22 I-16 I-23 I-24 I-27 I-28 I-29)
 ROADMAP:          §6.1 → IMPLEMENTATION_PLAN.md (decisions §6.4)
 OPEN_QUESTIONS:   §6.2 (Q11 Q14 Q16 Q17; Q13 answered in F-2)
 GLOSSARY:         §5.1

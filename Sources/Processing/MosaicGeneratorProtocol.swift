@@ -15,6 +15,14 @@ public protocol MosaicGeneratorProtocol: Actor {
   func generate(for video: VideoInput, config: MosaicConfiguration, forIphone: Bool) async throws
     -> URL
 
+  /// Generates a mosaic like ``generate(for:config:forIphone:)`` and reports what was done with
+  /// the file at the output path (2.3.0).
+  ///
+  /// A conforming type that has no such notion can leave the default, which calls
+  /// ``generate(for:config:forIphone:)`` and reports ``OutputDisposition/generated``.
+  func generateReportingOutcome(for video: VideoInput, config: MosaicConfiguration, forIphone: Bool)
+    async throws -> MosaicGenerationOutcome
+
   /// Generates a mosaic image directly in memory without saving to disk.
   ///
   /// - Parameters:
@@ -46,4 +54,14 @@ public protocol MosaicGeneratorProtocol: Actor {
   ///
   /// - Returns: A dictionary of performance metrics containing keys like `lastGenerationTime` and `totalGenerationTime`.
   func getPerformanceMetrics() -> [String: Any]
+}
+
+extension MosaicGeneratorProtocol {
+  public func generateReportingOutcome(
+    for video: VideoInput, config: MosaicConfiguration, forIphone: Bool
+  ) async throws -> MosaicGenerationOutcome {
+    MosaicGenerationOutcome(
+      url: try await generate(for: video, config: config, forIphone: forIphone),
+      disposition: .generated)
+  }
 }

@@ -18,6 +18,10 @@ public enum MosaicError: LocalizedError {
   case generationFailed(Error)
   /// A file already exists at the output destination URL.
   case fileExists(URL)
+  /// Another source of the same batch already claims this output file (2.3.0). The batch
+  /// coordinators fail the second and later videos with it instead of letting them overwrite
+  /// the first one's output or be handed it as their own. `firstSource` is the video that runs.
+  case outputCollision(URL, firstSource: URL)
   /// Creating the Core Graphics or Core Image context failed.
   case contextCreationFailed
   /// Creating the final image destination failed.
@@ -47,6 +51,9 @@ public enum MosaicError: LocalizedError {
       return "Mosaic generation failed: \(error.localizedDescription)"
     case .fileExists(let url):
       return "File already exists at \(url.path)"
+    case .outputCollision(let url, let firstSource):
+      return
+        "Output \(url.path) is also the output of \(firstSource.lastPathComponent) in this batch; give the videos distinct folders or names, or use the uniqueSuffix policy"
     case .contextCreationFailed:
       return "Failed to create graphics context"
     case .imageCreationFailed:

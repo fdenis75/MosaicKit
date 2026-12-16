@@ -32,6 +32,14 @@ public struct ThumbnailExtractionOptions: Codable, Sendable, Hashable {
   public var format: OutputFormat
   /// Lossy quality (0…1) for `.jpeg`, `.heif` and `.webp` files.
   public var compressionQuality: Double
+  /// What ``MetalMosaicGenerator/exportThumbnails(for:options:to:)`` does with a file that already
+  /// exists, one file at a time. The default, ``ExistingOutputPolicy/overwrite``, is what the
+  /// export always did; ``ExistingOutputPolicy/skip`` keeps the existing file and lists it,
+  /// ``ExistingOutputPolicy/uniqueSuffix`` writes `<name>_0001_2.jpg` beside it and
+  /// ``ExistingOutputPolicy/fail`` throws ``MosaicError/fileExists(_:)`` before decoding when
+  /// any of the files is there. Two videos with one name sharing a folder overwrite each other
+  /// under the default; choose another policy, or a folder each, to keep both.
+  public var existingOutputPolicy: ExistingOutputPolicy
 
   public init(
     count: Int = 10,
@@ -39,7 +47,8 @@ public struct ThumbnailExtractionOptions: Codable, Sendable, Hashable {
     sampling: ThumbnailSampling = .uniform,
     accurate: Bool = false,
     format: OutputFormat = .jpeg,
-    compressionQuality: Double = 0.8
+    compressionQuality: Double = 0.8,
+    existingOutputPolicy: ExistingOutputPolicy = .overwrite
   ) {
     self.count = count
     self.maximumSize = maximumSize
@@ -47,10 +56,11 @@ public struct ThumbnailExtractionOptions: Codable, Sendable, Hashable {
     self.accurate = accurate
     self.format = format
     self.compressionQuality = compressionQuality
+    self.existingOutputPolicy = existingOutputPolicy
   }
 
   private enum CodingKeys: String, CodingKey {
-    case count, maximumSize, sampling, accurate, format, compressionQuality
+    case count, maximumSize, sampling, accurate, format, compressionQuality, existingOutputPolicy
   }
 
   /// Every key is optional and falls back to the `init` default, so payloads saved before a key
@@ -67,6 +77,9 @@ public struct ThumbnailExtractionOptions: Codable, Sendable, Hashable {
     compressionQuality =
       try container.decodeIfPresent(Double.self, forKey: .compressionQuality)
       ?? defaults.compressionQuality
+    existingOutputPolicy =
+      try container.decodeIfPresent(ExistingOutputPolicy.self, forKey: .existingOutputPolicy)
+      ?? defaults.existingOutputPolicy
   }
 }
 

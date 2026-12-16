@@ -24,17 +24,31 @@ public struct AnimatedGifGenerator: Sendable {
     frameDelay: Double = 1.0 / 10.0,
     overwrite: Bool = true
   ) throws {
+    try save(
+      frames: frames, to: url, format: format, frameDelay: frameDelay,
+      policy: overwrite ? .overwrite : .skip)
+  }
+
+  /// ``save(frames:to:format:frameDelay:overwrite:)`` with an ``ExistingOutputPolicy``; returns
+  /// the URL it published, which is `url` unless the policy is ``ExistingOutputPolicy/uniqueSuffix``.
+  @discardableResult
+  internal static func save(
+    frames: [CGImage],
+    to url: URL,
+    format: AnimatedFormat,
+    frameDelay: Double,
+    policy: ExistingOutputPolicy
+  ) throws -> URL {
     guard !frames.isEmpty, frameDelay.isFinite, frameDelay > 0 else {
       throw MosaicError.processingFailed("Animation requires frames and a finite positive delay")
     }
     try Task.checkCancellation()
-    let transaction = try OutputTransaction(finalURL: url, overwrite: overwrite)
+    let transaction = try OutputTransaction(finalURL: url, policy: policy)
     defer { transaction.discard() }
 
     if format == .webp {
       try saveWebP(frames: frames, to: transaction.stagingURL, frameDelay: frameDelay)
-      try transaction.commit()
-      return
+      return try transaction.commit()
     }
 
     guard format.isWritable else {
@@ -93,10 +107,11 @@ public struct AnimatedGifGenerator: Sendable {
         ))
     }
 
-    try transaction.commit()
+    let published = try transaction.commit()
     logger.debug(
-      "✅ \(format.rawValue.uppercased()) saved — \(frames.count) frames at \(String(format: "%.3f", frameDelay))s/frame → \(url.lastPathComponent)"
+      "✅ \(format.rawValue.uppercased()) saved — \(frames.count) frames at \(String(format: "%.3f", frameDelay))s/frame → \(published.lastPathComponent)"
     )
+    return published
   }
 
   // MARK: - Private helpers

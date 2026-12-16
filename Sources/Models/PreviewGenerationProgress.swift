@@ -147,20 +147,30 @@ public struct PreviewGenerationResult: Sendable {
   /// Error if generation failed
   public let error: Error?
 
+  /// What was done with the file at ``outputURL``: written, left because it existed, replaced or
+  /// renamed. `nil` when generation failed.
+  public let disposition: OutputDisposition?
+
   /// Whether generation was successful
   public var isSuccess: Bool {
     return outputURL != nil && error == nil
   }
 
-  public init(video: VideoInput, outputURL: URL?, error: Error?) {
+  public init(
+    video: VideoInput, outputURL: URL?, error: Error?, disposition: OutputDisposition? = nil
+  ) {
     self.video = video
     self.outputURL = outputURL
     self.error = error
+    self.disposition = disposition ?? (outputURL != nil && error == nil ? .generated : nil)
   }
 
   /// Create a successful result
-  public static func success(video: VideoInput, outputURL: URL) -> PreviewGenerationResult {
-    PreviewGenerationResult(video: video, outputURL: outputURL, error: nil)
+  public static func success(
+    video: VideoInput, outputURL: URL, disposition: OutputDisposition = .generated
+  ) -> PreviewGenerationResult {
+    PreviewGenerationResult(
+      video: video, outputURL: outputURL, error: nil, disposition: disposition)
   }
 
   /// Create a failed result
@@ -214,10 +224,17 @@ public struct PreviewOutcome: Sendable {
   public let scenes: SceneReport?
   /// Where each shot sits in the output; empty unless `scenes?.outcome == .applied`.
   public let markers: [PreviewSceneMarker]
+  /// Whether the file was written, left because it existed (then `url` is the earlier file),
+  /// replaced or written under a suffix (``ExistingOutputPolicy``).
+  public let disposition: OutputDisposition
 
-  public init(url: URL, scenes: SceneReport? = nil, markers: [PreviewSceneMarker] = []) {
+  public init(
+    url: URL, scenes: SceneReport? = nil, markers: [PreviewSceneMarker] = [],
+    disposition: OutputDisposition = .generated
+  ) {
     self.url = url
     self.scenes = scenes
     self.markers = markers
+    self.disposition = disposition
   }
 }

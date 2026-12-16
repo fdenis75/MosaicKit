@@ -95,10 +95,31 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// Controls the frame delay passed to `AnimatedGifGenerator.save(...)`.
   public var gifFps: Double
 
-  /// Whether to overwrite existing output files. When `false` (default),
-  /// generation short-circuits and returns the existing URL if the output
-  /// file already exists at the resolved path.
-  public var overwrite: Bool = false
+  /// What to do when the output file already exists (2.3.0). The default, ``ExistingOutputPolicy/skip``,
+  /// returns the existing file without decoding anything; ``ExistingOutputPolicy/overwrite``
+  /// replaces it, ``ExistingOutputPolicy/uniqueSuffix`` writes beside it and
+  /// ``ExistingOutputPolicy/fail`` throws ``MosaicError/fileExists(_:)``.
+  ///
+  /// With the default file name (which holds the run's timestamp), `skip` and `fail` look for an
+  /// earlier run's `<name>_mosaic_<timestamp>.<ext>` in the folder, not for the exact name.
+  /// ``planOutputs(for:runDate:)`` tells what a run will do with each file.
+  public var existingOutputPolicy: ExistingOutputPolicy = MissingKeyDefault.existingOutputPolicy
+
+  /// Whether to overwrite existing output files: `existingOutputPolicy == .overwrite`.
+  ///
+  /// Kept for existing callers and for the saved key. Setting it `true` selects
+  /// ``ExistingOutputPolicy/overwrite``; setting it `false` selects ``ExistingOutputPolicy/skip``
+  /// unless the policy is `uniqueSuffix` or `fail`, which it leaves alone.
+  public var overwrite: Bool {
+    get { existingOutputPolicy == .overwrite }
+    set {
+      if newValue {
+        existingOutputPolicy = .overwrite
+      } else if existingOutputPolicy == .overwrite {
+        existingOutputPolicy = .skip
+      }
+    }
+  }
 
   /// Whether to create a subdirectory inside the output directory before
   /// saving the mosaic.
@@ -167,7 +188,7 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// match the designated initializer's defaults. Every key added after 1.0 falls back to
   /// one of these: `overlay` (1.1.0); `gifMode`, `gifSize`, `animatedFormat` (1.1.11);
   /// `overwrite` (1.1.16); `gifFps` (1.4.0); `createOutputSubdirectory` (1.6.0);
-  /// `reduceSourceReads` (1.17.0).
+  /// `reduceSourceReads` (1.17.0); `existingOutputPolicy` (2.3.0, derived from `overwrite`).
   /// Add new keys here, never as a required `decode`.
   private enum MissingKeyDefault {
     static let overlay = OverlayConfiguration.default
@@ -176,6 +197,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     static let animatedFormat = AnimatedFormat.webp
     static let gifFps: Double = 10
     static let overwrite = false
+    static let existingOutputPolicy = ExistingOutputPolicy.skip
     static let createOutputSubdirectory = true
     static let reduceSourceReads = false
     static let scenes = SceneOptions.off
@@ -207,7 +229,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       compressionQuality, outputdirectory, fullPathInName, useMovieColorsForBg,
       backgroundColor, overlay, gifMode, gifSize, animatedFormat, gifFps,
       overwrite, createOutputSubdirectory, outputDirectoryTemplate, filenameTemplate,
-      reduceSourceReads, scenes, sceneMarking
+      reduceSourceReads, scenes, sceneMarking, existingOutputPolicy
   }
 
   public init(from decoder: Decoder) throws {
@@ -236,8 +258,13 @@ public struct MosaicConfiguration: Codable, Sendable {
       try container.decodeIfPresent(AnimatedFormat.self, forKey: .animatedFormat)
       ?? MissingKeyDefault.animatedFormat
     gifFps = try container.decodeIfPresent(Double.self, forKey: .gifFps) ?? MissingKeyDefault.gifFps
-    overwrite =
+    // `existingOutputPolicy` (2.3.0) wins when present. A payload from before it has only the
+    // `overwrite` flag: `true` is `.overwrite`, anything else `.skip`.
+    let savedOverwrite =
       try container.decodeIfPresent(Bool.self, forKey: .overwrite) ?? MissingKeyDefault.overwrite
+    existingOutputPolicy =
+      try container.decodeIfPresent(ExistingOutputPolicy.self, forKey: .existingOutputPolicy)
+      ?? (savedOverwrite ? .overwrite : MissingKeyDefault.existingOutputPolicy)
     // A missing key keeps the previous, unconditional subdirectory creation.
     createOutputSubdirectory =
       try container.decodeIfPresent(Bool.self, forKey: .createOutputSubdirectory)
@@ -274,6 +301,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encode(animatedFormat, forKey: .animatedFormat)
     try container.encode(gifFps, forKey: .gifFps)
     try container.encode(overwrite, forKey: .overwrite)
+    try container.encode(existingOutputPolicy, forKey: .existingOutputPolicy)
     try container.encode(createOutputSubdirectory, forKey: .createOutputSubdirectory)
     try container.encodeIfPresent(outputDirectoryTemplate, forKey: .outputDirectoryTemplate)
     try container.encodeIfPresent(filenameTemplate, forKey: .filenameTemplate)
@@ -465,8 +493,8 @@ public struct MosaicConfiguration: Codable, Sendable {
   ///
   /// - Parameters:
   ///   - referenceDate: The date/time used to resolve `{date}`/`{time}`
-  ///   tokens in `outputDirectoryTemplate`. Defaults to `Date()`; callers that
-  ///   also call `generateOutputDirectory(...)` for the same logical save
+  ///   tokens and the default name's timestamp. Defaults to the batch's run date, else
+  ///   `Date()`; callers that also call `generateOutputDirectory(...)` for the same logical save
   ///   operation (e.g. an existence check followed by the actual save) should
   ///   pass the same `referenceDate` to both so a `{time}` token can't resolve
   ///   to two different directories.
@@ -476,14 +504,17 @@ public struct MosaicConfiguration: Codable, Sendable {
     let rootFolder = outputdirectory ?? video.url.deletingLastPathComponent()
     let outputDir = generateOutputDirectory(
       rootDirectory: rootFolder, videoInput: video, referenceDate: referenceDate)
-    let originalFilename = video.outputBaseName
     let mosaicFilename = generateFilename(
-      originalFilename: originalFilename, videoInput: video, referenceDate: referenceDate)
+      originalFilename: video.outputBaseName, videoInput: video, referenceDate: referenceDate)
+    return outputDir.appendingPathComponent(animationFilename(forMosaicFilename: mosaicFilename))
+  }
 
-    let animFilename =
-      "\(gifSize.name) -" + (mosaicFilename as NSString).deletingPathExtension
+  /// The animation's file name for a mosaic file name: `<gifSize> -<mosaic name>.<ext>`, with the
+  /// extension of ``animatedFormat``. The animation always follows its mosaic, so a mosaic that is
+  /// reused (skipped) or renamed (`uniqueSuffix`) gives its animation the same base.
+  internal func animationFilename(forMosaicFilename mosaicFilename: String) -> String {
+    "\(gifSize.name) -" + (mosaicFilename as NSString).deletingPathExtension
       + ".\(animatedFormat.fileExtension)"
-    return outputDir.appendingPathComponent(animFilename)
   }
 
   /// Returns the URL where the animated GIF would be saved for a given video.
@@ -505,98 +536,34 @@ public struct MosaicConfiguration: Codable, Sendable {
   ///   - rootDirectory: The root directory for output
   ///   - videoInput: The video input (used for template token resolution)
   ///   - referenceDate: The date/time used to resolve `{date}`/`{time}` tokens
-  ///     in `outputDirectoryTemplate`. Defaults to `Date()`; callers that
+  ///     in `outputDirectoryTemplate`. `nil` uses the batch's run date, else `Date()`; callers that
   ///     resolve the output directory more than once for the same logical
   ///     save operation (e.g. an existence check followed by the actual
   ///     save) should pass the same `referenceDate` to every call so a
   ///     `{time}` token can't resolve to two different directories.
   /// - Returns: The full output directory URL
   public func generateOutputDirectory(
-    rootDirectory: URL, videoInput: VideoInput, referenceDate: Date = Date()
+    rootDirectory: URL, videoInput: VideoInput, referenceDate: Date? = nil
   ) -> URL {
-    // Skip subdirectory creation entirely when disabled.
-    guard createOutputSubdirectory else {
-      return rootDirectory
-    }
-
-    // When a custom template is provided, resolve it instead of the legacy layout.
-    if let template = outputDirectoryTemplate {
-      return resolveDirectoryTemplate(
-        template, rootURL: rootDirectory, videoInput: videoInput, referenceDate: referenceDate)
-    }
-
-    var path = rootDirectory
-
-    // Add configuration hash
-    path = path.appendingPathComponent(configurationHash)
-
-    return path
+    resolvedOutputDirectory(rootDirectory: rootDirectory, referenceDate: referenceDate).url
   }
 
-  /// Resolve `outputDirectoryTemplate` against the available token set.
+  /// ``generateOutputDirectory(rootDirectory:videoInput:referenceDate:)`` and what it noticed.
   ///
-  /// - Parameters:
-  ///   - template: The raw template string containing `{token}` placeholders.
-  ///   - rootURL: The root URL used to substitute `{root}` and as the
-  ///     absolute base for the resulting URL.
-  ///   - videoInput: Source of `{service}`, `{creator}`, and related tokens.
-  ///   - referenceDate: The date/time used to resolve `{date}`/`{time}`.
-  /// - Returns: The resolved output directory URL.
-  private func resolveDirectoryTemplate(
-    _ template: String,
-    rootURL: URL,
-    videoInput: VideoInput,
-    referenceDate: Date
-  ) -> URL {
-    let values = directoryTemplateValues(rootURL: rootURL, referenceDate: referenceDate)
-
-    // Split template by "/" so that empty components (from nil tokens) can
-    // be filtered out cleanly. The `{root}` token, when present, is always
-    // taken as the absolute base — even if it isn't the first component.
-    let components = template.split(separator: "/", omittingEmptySubsequences: false).map(
-      String.init)
-
-    var resolvedRoot: URL = rootURL
-    var trailing: [String] = []
-    var sawRoot = false
-
-    for (idx, component) in components.enumerated() {
-      // Replace tokens in this component; skip the component if it
-      // resolves to an empty string (e.g. nil service/creator).
-      let resolved = Self.applyTokens(to: component, values: values)
-
-      if !sawRoot && component.contains("{root}") {
-        // Use the root URL itself; any extra literal text around
-        // {root} is appended as a sub-path component if non-empty.
-        resolvedRoot = rootURL
-        let extra = resolved.replacingOccurrences(of: rootURL.path, with: "")
-        let trimmed = extra.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if !trimmed.isEmpty {
-          trailing.append(trimmed)
-        }
-        sawRoot = true
-        continue
-      }
-
-      // Skip empty resolved components (e.g. when {service} was nil).
-      if resolved.isEmpty { continue }
-
-      // If the very first segment is an absolute path (e.g. user-supplied
-      // "/Volumes/Foo"), treat it as the absolute base.
-      if idx == 0 && !sawRoot && resolved.hasPrefix("/") {
-        resolvedRoot = URL(fileURLWithPath: resolved)
-        sawRoot = true
-        continue
-      }
-
-      trailing.append(resolved)
+  /// With ``createOutputSubdirectory`` off the folder is the root itself and the template is
+  /// ignored. Otherwise a template is resolved by ``OutputPathResolver``, and with none the folder
+  /// is `<root>/<configurationHash>`.
+  internal func resolvedOutputDirectory(
+    rootDirectory: URL, referenceDate: Date?
+  ) -> (url: URL, warnings: [OutputWarning]) {
+    guard createOutputSubdirectory else { return (rootDirectory, []) }
+    guard let template = outputDirectoryTemplate else {
+      return (rootDirectory.appendingPathComponent(configurationHash), [])
     }
-
-    var result = resolvedRoot
-    for part in trailing {
-      result = result.appendingPathComponent(part)
-    }
-    return result
+    let date = referenceDate ?? runDate ?? Date()
+    return OutputPathResolver.directory(
+      template: template, root: rootDirectory,
+      values: directoryTemplateValues(rootURL: rootDirectory, referenceDate: date))
   }
 
   /// The value of each ``directoryTemplateTokens`` entry, keyed by token name.
@@ -608,8 +575,8 @@ public struct MosaicConfiguration: Codable, Sendable {
       "density": density.name,
       "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
       "layout": layoutToken,
-      "date": Self.todayString(referenceDate),
-      "time": Self.timeString(referenceDate),
+      "date": OutputPathResolver.dateString(referenceDate),
+      "time": OutputPathResolver.timeString(referenceDate),
     ]
   }
 
@@ -620,30 +587,44 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// - Parameters:
   ///   - originalFilename: The original video filename
   ///   - videoInput: The video input; its URL gives the path when `fullPathInName` is set
-  ///   - referenceDate: Timestamp for the default name; `nil` uses `runDate`, else now
+  ///   - referenceDate: Timestamp for the default name, and `{date}` of a template; `nil` uses
+  ///     the batch's run date, else now
   /// - Returns: The sanitized filename (default: `<name>_mosaic_<timestamp>.<ext>`)
   public func generateFilename(
     originalFilename: String, videoInput: VideoInput, referenceDate: Date? = nil
   ) -> String {
-    if let template = filenameTemplate {
-      return resolveFilenameTemplate(
-        template,
-        originalFilename: originalFilename,
-        videoInput: videoInput
-      )
-    }
+    resolvedFilename(
+      originalFilename: originalFilename, videoInput: videoInput, referenceDate: referenceDate
+    ).name
+  }
 
+  /// ``generateFilename(originalFilename:videoInput:referenceDate:)`` and what it noticed.
+  internal func resolvedFilename(
+    originalFilename: String, videoInput: VideoInput, referenceDate: Date?
+  ) -> (name: String, warnings: [OutputWarning]) {
+    let referenceDate = referenceDate ?? runDate ?? Date()
     let sanitizedName = Self.sanitizeForFilePath(originalFilename)
+
+    if let template = filenameTemplate {
+      var name = sanitizedName
+      if fullPathInName {
+        // Include full path: _volumes_ext-3_dir1_dir2_movie. Keep room for the rest of the
+        // template within the 255-byte file name limit: the front of the path goes first, so
+        // the video's own name stays.
+        name = OutputPathResolver.trimmedFromFront(
+          "_\(sanitizedFolderPath(of: videoInput))_\(sanitizedName)", toBytes: 200)
+      }
+      return OutputPathResolver.filename(
+        template: template,
+        values: filenameTemplateValues(name: name, referenceDate: referenceDate),
+        fileExtension: format.fileExtension)
+    }
 
     // Build base filename
     var filename: String
-
     if fullPathInName {
       // Include full path: _volumes_ext-3_dir1_dir2_movie
-      let fullPath = videoInput.url.deletingLastPathComponent().path
-      let pathComponents = fullPath.components(separatedBy: "/").filter { !$0.isEmpty }
-      let sanitizedPath = pathComponents.map { Self.sanitizeForFilePath($0) }.joined(separator: "_")
-      filename = "_\(sanitizedPath)_\(sanitizedName)"
+      filename = "_\(sanitizedFolderPath(of: videoInput))_\(sanitizedName)"
     } else {
       filename = sanitizedName
     }
@@ -655,46 +636,16 @@ public struct MosaicConfiguration: Codable, Sendable {
     }
 
     // Default name: the run's timestamp, not the hash (the folder already carries the hash).
-    return
-      "\(filename)_mosaic_\(Self.timestampString(referenceDate ?? runDate ?? Date())).\(format.fileExtension)"
+    let name =
+      "\(filename)_mosaic_\(OutputPathResolver.timestampString(referenceDate)).\(format.fileExtension)"
+    return (name, OutputPathResolver.segmentWarnings(in: [name]))
   }
 
-  /// Resolve `filenameTemplate` against the available token set.
-  /// The template must end with `{ext}` or a literal extension; if no
-  /// extension is detected, `.{ext}` is appended automatically.
-  private func resolveFilenameTemplate(
-    _ template: String,
-    originalFilename: String,
-    videoInput: VideoInput
-  ) -> String {
-    var filename: String
-    let sanitizedName: String = Self.sanitizeForFilePath(originalFilename)
-    if fullPathInName {
-      // Include full path: _volumes_ext-3_dir1_dir2_movie
-      let fullPath = videoInput.url.deletingLastPathComponent().path
-      let pathComponents = fullPath.components(separatedBy: "/").filter { !$0.isEmpty }
-      let sanitizedPath = pathComponents.map { Self.sanitizeForFilePath($0) }.joined(separator: "_")
-      filename = "_\(sanitizedPath)_\(sanitizedName)"
-      // Keep room for the rest of the template within the 255-byte file name limit. The
-      // front of the path goes first, so the video's own name stays.
-      while filename.utf8.count > 200 { filename.removeFirst() }
-    } else {
-      filename = sanitizedName
-    }
-
-    let values = filenameTemplateValues(name: filename, referenceDate: Date())
-
-    var resolved = Self.applyTokens(to: template, values: values)
-
-    // Ensure the filename ends with an extension. The template can end
-    // with `{ext}` (already substituted) or a literal extension; if not,
-    // append `.{ext}` automatically.
-    let lastPathExt = (resolved as NSString).pathExtension
-    if lastPathExt.isEmpty {
-      resolved = "\(resolved).\(format.fileExtension)"
-    }
-
-    return resolved
+  /// The video's folder path with every component sanitized and joined by `_`.
+  private func sanitizedFolderPath(of video: VideoInput) -> String {
+    video.url.deletingLastPathComponent().path
+      .components(separatedBy: "/").filter { !$0.isEmpty }
+      .map { Self.sanitizeForFilePath($0) }.joined(separator: "_")
   }
 
   /// The value of each ``filenameTemplateTokens`` entry, keyed by token name.
@@ -708,46 +659,8 @@ public struct MosaicConfiguration: Codable, Sendable {
       "layout": layoutToken,
       "hash": configurationHash,
       "scenes": scenes.mode == .on ? "scenes" : "noscenes",
-      "date": Self.todayString(referenceDate),
+      "date": OutputPathResolver.dateString(referenceDate),
     ]
-  }
-
-  /// Substitute `{token}` placeholders in `input` using the provided value
-  /// map. Tokens whose value is `nil` resolve to an empty string. Unknown
-  /// tokens are left untouched.
-  fileprivate static func applyTokens(to input: String, values: [String: String?]) -> String {
-    var output = input
-    for (key, value) in values {
-      let placeholder = "{\(key)}"
-      guard output.contains(placeholder) else { continue }
-      let replacement = value ?? ""
-      output = output.replacingOccurrences(of: placeholder, with: replacement)
-    }
-    return output
-  }
-
-  /// `date` formatted as `yyyy-MM-dd`.
-  fileprivate static func todayString(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy-MM-dd"
-    return formatter.string(from: date)
-  }
-
-  /// `date` formatted as `yyyy-MM-dd_HH-mm-ss` (default file name suffix).
-  fileprivate static func timestampString(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy-MM-dd_HH-mm-ss"
-    return formatter.string(from: date)
-  }
-
-  /// `date` formatted as `HH-mm-ss` (filesystem-safe, no colons).
-  fileprivate static func timeString(_ date: Date) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "HH-mm-ss"
-    return formatter.string(from: date)
   }
 }
 
