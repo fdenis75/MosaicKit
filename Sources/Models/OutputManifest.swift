@@ -307,7 +307,7 @@ extension MosaicConfiguration {
     OutputManifestStore.record(
       OutputManifest(
         kind: .mosaic, configId: configId, runDate: date, source: .init(video: video),
-        outputs: OutputManifest.entries(files), mosaicConfiguration: self),
+        outputs: OutputManifest.entries(files), mosaicConfiguration: strippingBookmarks()),
       forOutput: primary.url)
   }
 }
@@ -323,7 +323,7 @@ extension PreviewConfiguration {
     OutputManifestStore.record(
       OutputManifest(
         kind: .preview, configId: configId, runDate: date, source: .init(video: video),
-        outputs: OutputManifest.entries(files), previewConfiguration: self),
+        outputs: OutputManifest.entries(files), previewConfiguration: strippingBookmarks()),
       forOutput: output.url)
   }
 }

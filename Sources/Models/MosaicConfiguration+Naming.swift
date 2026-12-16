@@ -61,7 +61,7 @@ extension MosaicConfiguration {
   ///   - video: Source video used to resolve the output path.
   public func animatedOutputURL(for video: VideoInput, referenceDate: Date? = nil) -> URL {
     let referenceDate = referenceDate ?? runDate ?? Date()
-    let rootFolder = outputdirectory ?? video.url.deletingLastPathComponent()
+    let rootFolder = effectiveOutputDirectory ?? video.url.deletingLastPathComponent()
     let outputDir = resolvedOutputDirectory(
       rootDirectory: rootFolder, video: video, referenceDate: referenceDate
     ).url
@@ -100,7 +100,7 @@ extension MosaicConfiguration {
     var warnings: [OutputWarning] = []
     var folder = mosaicURL.deletingLastPathComponent()
     if let template = animationOutputDirectoryTemplate {
-      let root = outputdirectory ?? video.url.deletingLastPathComponent()
+      let root = effectiveOutputDirectory ?? video.url.deletingLastPathComponent()
       let resolved = OutputPathResolver.directory(
         template: template, root: root,
         values: animationDirectoryTemplateValues(context: context, rootURL: root), date: date)

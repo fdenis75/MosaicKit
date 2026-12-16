@@ -92,7 +92,7 @@ enum FFmpegEncoder {
       }
 
       // Resolve / create temp directory
-      let tempDir = try resolveTempDirectory(from: config.ffmpegTempFolder)
+      let tempDir = try resolveTempDirectory(from: config.effectiveFFmpegTempFolder)
       let tempURL = tempDir.appendingPathComponent("\(UUID().uuidString)_passthrough.mov")
 
       // Disk space preflight on the temp volume
@@ -112,7 +112,7 @@ enum FFmpegEncoder {
       defer {
         try? FileManager.default.removeItem(at: tempURL)
         // Only remove auto-created temp dirs (those under MosaicKitFFmpeg), not user-specified ones
-        if config.ffmpegTempFolder == nil {
+        if config.effectiveFFmpegTempFolder == nil {
           try? FileManager.default.removeItem(at: tempDir)
         }
       }

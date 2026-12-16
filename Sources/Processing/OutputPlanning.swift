@@ -147,7 +147,9 @@ extension MosaicConfiguration {
   ///   - runDate: The batch date that `{date}`, `{time}` and the default names' timestamp read.
   ///     `nil` uses now. Pass one date to every call that belongs to one run.
   public func planOutputs(for videos: [VideoInput], runDate: Date? = nil) -> OutputPlan {
-    planOutputs(for: videos, runDate: runDate, inspectDisk: true)
+    let (resolved, grants) = resolvingOutputLocation()  // I-82
+    defer { grants.stop() }
+    return resolved.planOutputs(for: videos, runDate: runDate, inspectDisk: true)
   }
 
   /// The plan without looking at any file: the collisions between the videos' requested paths,
@@ -172,7 +174,7 @@ extension MosaicConfiguration {
     for video: VideoInput, date: Date, reserved: Set<String> = [], removeStale: Bool = false,
     inspectDisk: Bool = true
   ) -> OutputPlanEntry {
-    let root = outputdirectory ?? video.url.deletingLastPathComponent()
+    let root = effectiveOutputDirectory ?? video.url.deletingLastPathComponent()
     let directory = resolvedOutputDirectory(rootDirectory: root, video: video, referenceDate: date)
     let name = resolvedFilename(
       originalFilename: video.outputBaseName, videoInput: video, referenceDate: date)
@@ -273,7 +275,9 @@ extension PreviewConfiguration {
   /// that exist, without decoding or writing anything. See
   /// ``MosaicConfiguration/planOutputs(for:runDate:)``.
   public func planOutputs(for videos: [VideoInput], runDate: Date? = nil) -> OutputPlan {
-    planOutputs(for: videos, runDate: runDate, inspectDisk: true)
+    let (resolved, grants) = resolvingOutputLocations()  // I-82
+    defer { grants.stop() }
+    return resolved.planOutputs(for: videos, runDate: runDate, inspectDisk: true)
   }
 
   /// The plan without looking at any file; see the mosaic counterpart.

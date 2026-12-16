@@ -124,7 +124,10 @@ public actor PreviewVideoGenerator {
     config: PreviewConfiguration,
     progressHandler: (@Sendable (PreviewGenerationProgress) -> Void)? = nil
   ) async throws -> PreviewOutcome {
-    let config = config.withRunDate()  // the existence check and the save must agree on the name
+    // The bookmarked folders are followed and their grants held until the run is over (I-82).
+    let (resolved, grants) = config.resolvingOutputLocations()
+    defer { grants.stop() }
+    let config = resolved.withRunDate()  // the existence check and the save must agree on the name
     let registeredHandler = progressHandlers.removeValue(forKey: video.id)
     let delivery = PreviewProgressDelivery(handler: progressHandler ?? registeredHandler)
     let handler: (@Sendable (PreviewGenerationProgress) -> Void)? = { delivery.send($0) }

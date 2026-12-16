@@ -248,6 +248,11 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// the file, Finder tags (2.5.0, I-81). Everything is off by default. See ``OutputFileMetadata``.
   public var fileMetadata: OutputFileMetadata = .none
 
+  /// The output folder with a security-scoped bookmark (2.5.0, I-82). When set it replaces
+  /// `outputdirectory`; each generation resolves the bookmark and holds the grant for the run.
+  /// `nil` (the default): `outputdirectory` is used as before.
+  public var outputLocation: OutputLocation? = nil
+
   /// `outputdirectory` under the spelling `PreviewConfiguration` uses. The saved key is still
   /// `outputdirectory`.
   public var outputDirectory: URL? {
@@ -321,7 +326,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       reduceSourceReads, scenes, sceneMarking, existingOutputPolicy,
       sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization,
       animationFilenameTemplate, animationOutputDirectoryTemplate, animationLoopCount,
-      writeManifest, staleStagingMaxAge, minimumFreeSpace, fileMetadata
+      writeManifest, staleStagingMaxAge, minimumFreeSpace, fileMetadata, outputLocation
   }
 
   public init(from decoder: Decoder) throws {
@@ -397,6 +402,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     minimumFreeSpace = try container.decodeIfPresent(Int64.self, forKey: .minimumFreeSpace)
     fileMetadata =
       try container.decodeIfPresent(OutputFileMetadata.self, forKey: .fileMetadata) ?? .none
+    outputLocation = try container.decodeIfPresent(OutputLocation.self, forKey: .outputLocation)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -437,6 +443,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
     try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
     try container.encode(fileMetadata, forKey: .fileMetadata)
+    try container.encodeIfPresent(outputLocation, forKey: .outputLocation)
   }
 
   // MARK: - Initialization

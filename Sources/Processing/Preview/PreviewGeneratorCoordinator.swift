@@ -189,7 +189,9 @@ public actor PreviewGeneratorCoordinator {
     progressHandler: (@Sendable (PreviewGenerationProgress) -> Void)? = nil
   ) async throws -> [PreviewGenerationResult] {
     // One default-name timestamp per batch, and the batch order for `{index}`.
-    let config = config.withRunDate().withBatch(videos)
+    let (resolved, grants) = config.resolvingOutputLocations()  // held for the whole batch (I-82)
+    defer { grants.stop() }
+    let config = resolved.withRunDate().withBatch(videos)
     logger.info("Starting batch preview generation for \(videos.count) videos")
     let epoch = batchEpoch
     // Videos that would write the file of an earlier video of the batch fail instead (2.3.0).

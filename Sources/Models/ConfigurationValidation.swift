@@ -139,14 +139,16 @@ extension MosaicConfiguration {
   /// that check themselves, after they know an output has to be written, so a batch over a
   /// read-only folder of finished outputs still skips them.
   public func validateOutputLocation(for video: VideoInput) throws {
-    let entry = try validateOutputPaths(for: video)
-    try preflight(directories: entry.outputs.map { $0.url.deletingLastPathComponent() })
+    let (resolved, grants) = resolvingOutputLocation()  // I-82
+    defer { grants.stop() }
+    let entry = try resolved.validateOutputPaths(for: video)
+    try resolved.preflight(directories: entry.outputs.map { $0.url.deletingLastPathComponent() })
   }
 
   /// The checks of ``validateOutputLocation(for:)`` that read no disk, and the name-only plan they ran on.
   @discardableResult
   internal func validateOutputPaths(for video: VideoInput) throws -> OutputPlanEntry {
-    let root = outputdirectory ?? video.url.deletingLastPathComponent()
+    let root = effectiveOutputDirectory ?? video.url.deletingLastPathComponent()
     guard generateOutputDirectory(rootDirectory: root, videoInput: video).isFileURL else {
       throw MosaicError.invalidConfiguration(
         "A remote video (\(video.url.scheme ?? "no scheme") URL) needs outputdirectory: outputs cannot be written next to it"
@@ -260,8 +262,10 @@ extension PreviewConfiguration {
   /// ``PreviewError/insufficientDiskSpace(_:availableBytes:requiredBytes:)``. The generator
   /// makes that check itself, after it knows the preview has to be written.
   public func validateOutputLocation(for video: VideoInput) throws {
-    let entry = try validateOutputPaths(for: video)
-    try preflight(directories: [entry.directory])
+    let (resolved, grants) = resolvingOutputLocations()  // I-82
+    defer { grants.stop() }
+    let entry = try resolved.validateOutputPaths(for: video)
+    try resolved.preflight(directories: [entry.directory])
   }
 
   /// The checks of ``validateOutputLocation(for:)`` that read no disk, and the name-only plan they ran on.

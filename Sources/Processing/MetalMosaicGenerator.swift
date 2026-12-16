@@ -170,9 +170,12 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     signposter.emitEvent("generate")
     let intervalState = signposter.beginInterval("generate")
     defer { signposter.endInterval("generate", intervalState) }
-    try config.validate()
-    try config.validateOutputPaths(for: video)
-    let config = Self.pinningScreen(config)
+    // The bookmarked output folder is followed and its grant held until the run is over (I-82).
+    let (resolved, grants) = config.resolvingOutputLocation()
+    defer { grants.stop() }
+    try resolved.validate()
+    try resolved.validateOutputPaths(for: video)
+    let config = Self.pinningScreen(resolved)
     let videoID = video.id
 
     try Task.checkCancellation()

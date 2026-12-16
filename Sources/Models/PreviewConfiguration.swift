@@ -229,6 +229,14 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// the file, Finder tags (2.5.0, I-81). Everything is off by default. See ``OutputFileMetadata``.
   public var fileMetadata: OutputFileMetadata = .none
 
+  /// The output folder with a security-scoped bookmark (2.5.0, I-82). When set it replaces
+  /// `outputDirectory`. See ``OutputLocation``.
+  public var outputLocation: OutputLocation? = nil
+
+  /// The ffmpeg working folder with a security-scoped bookmark (2.5.0, I-82). When set it
+  /// replaces `ffmpegTempFolder`.
+  public var ffmpegTempLocation: OutputLocation? = nil
+
   /// Scene-aware sampling: where the extracts come from. Off by default; off changes no output.
   /// The default file name is the same either way; `{scenes}` in `filenameTemplate` resolves to
   /// `scenes` or `noscenes`.
@@ -304,7 +312,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     case enableResumableExport, resumableExportDirectory
     case scenes
     case sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization, writeManifest
-    case staleStagingMaxAge, minimumFreeSpace, fileMetadata
+    case staleStagingMaxAge, minimumFreeSpace, fileMetadata, outputLocation, ffmpegTempLocation
   }
 
   // MARK: - Initialization
@@ -512,6 +520,9 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     minimumFreeSpace = try container.decodeIfPresent(Int64.self, forKey: .minimumFreeSpace)
     fileMetadata =
       try container.decodeIfPresent(OutputFileMetadata.self, forKey: .fileMetadata) ?? .none
+    outputLocation = try container.decodeIfPresent(OutputLocation.self, forKey: .outputLocation)
+    ffmpegTempLocation = try container.decodeIfPresent(
+      OutputLocation.self, forKey: .ffmpegTempLocation)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -550,6 +561,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
     try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
     try container.encode(fileMetadata, forKey: .fileMetadata)
+    try container.encodeIfPresent(outputLocation, forKey: .outputLocation)
+    try container.encodeIfPresent(ffmpegTempLocation, forKey: .ffmpegTempLocation)
   }
 
   // MARK: - Extract Calculation
@@ -669,7 +682,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   internal func resolvedOutputDirectory(
     for videoInput: VideoInput, referenceDate: Date?
   ) -> (url: URL, warnings: [OutputWarning]) {
-    let baseDirectory = outputDirectory ?? videoInput.url.deletingLastPathComponent()
+    let baseDirectory = effectiveOutputDirectory ?? videoInput.url.deletingLastPathComponent()
     let date = referenceDate ?? runDate ?? Date()
     let context = namingContext(for: videoInput, date: date)
     var warnings: [OutputWarning] = []
