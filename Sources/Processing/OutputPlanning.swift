@@ -59,9 +59,9 @@ private func output(
 
 /// A scene sidecar follows its output: it is written with a generated, replaced or renamed
 /// output, and left alone with a skipped one.
-private func sidecar(for primary: PlannedOutput) -> PlannedOutput {
+private func sidecar(for primary: PlannedOutput, inspectDisk: Bool = true) -> PlannedOutput {
   let url = SceneSidecarStore.url(forOutput: primary.url)
-  let present = ExistingOutputResolver.fileState(at: url) == .present
+  let present = inspectDisk && ExistingOutputResolver.fileState(at: url) == .present
   let state: PlannedOutputState
   switch primary.state {
   case .willSkip, .willFail: state = .willSkip
@@ -94,10 +94,20 @@ extension MosaicConfiguration {
   ///   - runDate: The batch date that `{date}`, `{time}` and the default names' timestamp read.
   ///     `nil` uses now. Pass one date to every call that belongs to one run.
   public func planOutputs(for videos: [VideoInput], runDate: Date? = nil) -> OutputPlan {
+    planOutputs(for: videos, runDate: runDate, inspectDisk: true)
+  }
+
+  /// The plan without looking at any file: the collisions between the videos' requested paths,
+  /// which is all a batch coordinator needs before it starts.
+  internal func planOutputs(for videos: [VideoInput], runDate: Date?, inspectDisk: Bool)
+    -> OutputPlan
+  {
     let date = runDate ?? self.runDate ?? Date()
     var builder = OutputPlanBuilder(kind: .mosaic, policy: existingOutputPolicy, runDate: date)
     for video in videos {
-      builder.add(plannedEntry(for: video, date: date, reserved: builder.reserved))
+      builder.add(
+        plannedEntry(
+          for: video, date: date, reserved: builder.reserved, inspectDisk: inspectDisk))
     }
     return builder.build()
   }
@@ -105,7 +115,8 @@ extension MosaicConfiguration {
   /// One video's planned outputs. The generator calls it with `removeStale` so an empty file
   /// left at the final path doesn't stop the exclusive publication.
   internal func plannedEntry(
-    for video: VideoInput, date: Date, reserved: Set<String> = [], removeStale: Bool = false
+    for video: VideoInput, date: Date, reserved: Set<String> = [], removeStale: Bool = false,
+    inspectDisk: Bool = true
   ) -> OutputPlanEntry {
     let root = outputdirectory ?? video.url.deletingLastPathComponent()
     let directory = resolvedOutputDirectory(rootDirectory: root, referenceDate: date)
@@ -119,7 +130,7 @@ extension MosaicConfiguration {
     func resolve(_ url: URL, earlier: Bool, reserved: Set<String>) -> ExistingOutputResolver.Target {
       ExistingOutputResolver.resolve(
         planned: url, policy: policy, matchEarlierRuns: earlier, removeStale: removeStale,
-        reserved: reserved)
+        reserved: reserved, inspectDisk: inspectDisk)
     }
 
     var outputs: [PlannedOutput] = []
@@ -151,7 +162,7 @@ extension MosaicConfiguration {
             target: resolve(requested, earlier: false, reserved: taken)))
       }
       if scenes.mode == .on, scenes.writeSidecar {
-        outputs.append(sidecar(for: primary))
+        outputs.append(sidecar(for: primary, inspectDisk: inspectDisk))
       }
     }
     return OutputPlanEntry(
@@ -166,29 +177,72 @@ extension PreviewConfiguration {
   /// that exist, without decoding or writing anything. See
   /// ``MosaicConfiguration/planOutputs(for:runDate:)``.
   public func planOutputs(for videos: [VideoInput], runDate: Date? = nil) -> OutputPlan {
+    planOutputs(for: videos, runDate: runDate, inspectDisk: true)
+  }
+
+  /// The plan without looking at any file; see the mosaic counterpart.
+  internal func planOutputs(for videos: [VideoInput], runDate: Date?, inspectDisk: Bool)
+    -> OutputPlan
+  {
     let date = runDate ?? self.runDate ?? Date()
     var builder = OutputPlanBuilder(kind: .preview, policy: existingOutputPolicy, runDate: date)
     for video in videos {
-      builder.add(plannedEntry(for: video, date: date, reserved: builder.reserved))
+      builder.add(
+        plannedEntry(
+          for: video, date: date, reserved: builder.reserved, inspectDisk: inspectDisk))
     }
     return builder.build()
   }
 
   /// One video's planned preview.
   internal func plannedEntry(
-    for video: VideoInput, date: Date, reserved: Set<String> = [], removeStale: Bool = false
+    for video: VideoInput, date: Date, reserved: Set<String> = [], removeStale: Bool = false,
+    inspectDisk: Bool = true
   ) -> OutputPlanEntry {
     let directory = resolvedOutputDirectory(for: video, referenceDate: date)
     let name = resolvedFilename(for: video, referenceDate: date)
     let requested = directory.url.appendingPathComponent(name.name)
     let target = ExistingOutputResolver.resolve(
       planned: requested, policy: existingOutputPolicy, matchEarlierRuns: filenameTemplate == nil,
-      removeStale: removeStale, reserved: reserved)
+      removeStale: removeStale, reserved: reserved, inspectDisk: inspectDisk)
     let primary = output(.preview, requested: requested, target: target)
     var outputs = [primary]
-    if scenes.mode == .on, scenes.writeSidecar { outputs.append(sidecar(for: primary)) }
+    if scenes.mode == .on, scenes.writeSidecar {
+      outputs.append(sidecar(for: primary, inspectDisk: inspectDisk))
+    }
     return OutputPlanEntry(
       video: video, directory: directory.url, outputs: outputs,
       warnings: merged(directory.warnings, name.warnings))
+  }
+}
+
+extension OutputPlan {
+  /// For each video that comes second or later in a collision, the error it fails with, keyed by
+  /// ``VideoInput/id``. A repeat of the first video itself (the same input twice) is left alone.
+  internal func blockedVideos() -> [UUID: MosaicError] {
+    var blocked: [UUID: MosaicError] = [:]
+    for collision in collisions {
+      let first = entries[collision.entryIndexes[0]].video
+      for index in collision.entryIndexes.dropFirst() {
+        let video = entries[index].video
+        guard video.id != first.id else { continue }
+        blocked[video.id] = MosaicError.outputCollision(collision.url, firstSource: first.url)
+      }
+    }
+    return blocked
+  }
+
+  /// The same, keyed by source URL, for batches that are given file URLs.
+  internal func blockedSources() -> [URL: MosaicError] {
+    var blocked: [URL: MosaicError] = [:]
+    for collision in collisions {
+      let first = entries[collision.entryIndexes[0]].video
+      for index in collision.entryIndexes.dropFirst() {
+        let video = entries[index].video
+        guard video.url != first.url else { continue }
+        blocked[video.url] = MosaicError.outputCollision(collision.url, firstSource: first.url)
+      }
+    }
+    return blocked
   }
 }

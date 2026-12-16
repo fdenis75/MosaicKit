@@ -98,7 +98,7 @@ enum FFmpegEncoder {
 
       // Determine final output URL
       let finalURL = try PreviewGenerationLogic.prepareOutputURL(config: config, video: video)
-      let transaction = try OutputTransaction(finalURL: finalURL, overwrite: config.overwrite)
+      let transaction = try OutputTransaction(finalURL: finalURL, policy: config.existingOutputPolicy)
       defer { transaction.discard() }
       let outputURL = transaction.stagingURL
 
@@ -181,8 +181,7 @@ enum FFmpegEncoder {
       )
 
       if cancellationCheck() { throw PreviewError.cancelled }
-      try transaction.commit()
-      return finalURL
+      return try transaction.commit()
 
     #else
       throw PreviewError.invalidConfiguration("FFmpeg export is only supported on macOS")

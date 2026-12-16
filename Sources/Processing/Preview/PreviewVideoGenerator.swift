@@ -134,21 +134,21 @@ public actor PreviewVideoGenerator {
     try Task.checkCancellation()
     logger.info("Starting preview generation for \(video.title)")
 
-    // Early-exit: if the resolved output already exists and `overwrite` is
-    // false, short-circuit and return the existing URL.
-    if !config.overwrite {
-      let outputDir = config.generateOutputDirectory(for: video)
-      let filename = config.generateFilename(for: video)
-      let existingURL = outputDir.appendingPathComponent(filename)
-      if SecurityScopedAccess.withAccess(
-        to: outputDir, { FileManager.default.fileExists(atPath: existingURL.path) })
-      {
-        logger.info("Preview already exists, skipping generation: \(existingURL.path)")
-        handler?(
-          PreviewGenerationProgress(
-            video: video, progress: 1, status: .completed, outputURL: existingURL))
-        return PreviewOutcome(url: existingURL)
-      }
+    // What to do with a preview that exists, decided before any decoding by the same code that
+    // `planOutputs(for:)` runs: skip returns the earlier file (it can come from another run, under
+    // another timestamp), fail throws, overwrite and uniqueSuffix go on.
+    let entry = config.plannedEntry(
+      for: video, date: config.runDate ?? Date(), removeStale: true)
+    let planned = entry.primary
+    if planned.state == .willFail {
+      throw MosaicError.fileExists(planned.existingURL ?? planned.url)
+    }
+    if planned.state == .willSkip {
+      logger.info("Preview already exists, skipping generation: \(planned.url.path)")
+      handler?(
+        PreviewGenerationProgress(
+          video: video, progress: 1, status: .completed, outputURL: planned.url))
+      return PreviewOutcome(url: planned.url, disposition: .skipped)
     }
 
     // Create cancellation token
@@ -195,7 +195,9 @@ public actor PreviewVideoGenerator {
             video: video, progress: 1, status: .completed, outputURL: outcome.url))
         logger.info("Preview generation completed: \(outcome.url.lastPathComponent)")
 
-        return outcome
+        return PreviewOutcome(
+          url: outcome.url, scenes: outcome.scenes, markers: outcome.markers,
+          disposition: planned.disposition(publishedAs: outcome.url))
       } catch {
         if token.isCancelled {
           throw PreviewError.cancelled
@@ -1473,7 +1475,7 @@ struct PreviewGenerationLogic {
 
     // Prepare output URL
     let finalURL = try prepareOutputURL(config: config, video: video)
-    let transaction = try OutputTransaction(finalURL: finalURL, overwrite: config.overwrite)
+    let transaction = try OutputTransaction(finalURL: finalURL, policy: config.existingOutputPolicy)
     defer { transaction.discard() }
     let outputURL = transaction.stagingURL
 
@@ -1636,8 +1638,7 @@ struct PreviewGenerationLogic {
     )
 
     if cancellationCheck() { throw PreviewError.cancelled }
-    try transaction.commit()
-    return finalURL
+    return try transaction.commit()
   }
 
   /// Prepare the output URL: create the output directory and return the full file URL
@@ -1748,7 +1749,7 @@ struct PreviewGenerationLogic {
     progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
     cancellationCheck: @escaping @Sendable () -> Bool
   ) async throws -> URL {
-    let transaction = try OutputTransaction(finalURL: finalURL, overwrite: config.overwrite)
+    let transaction = try OutputTransaction(finalURL: finalURL, policy: config.existingOutputPolicy)
     defer { transaction.discard() }
     try checkpoint?.prepare()
     let outputURL =
@@ -1896,9 +1897,9 @@ struct PreviewGenerationLogic {
       // The checkpoint can be on another volume than the destination: move, then publish.
       try FileManager.default.moveItem(at: outputURL, to: transaction.stagingURL)
     }
-    try transaction.commit()
+    let publishedURL = try transaction.commit()
     checkpoint?.discard()
-    return finalURL
+    return publishedURL
   }
 
 }

@@ -2,6 +2,21 @@ import Foundation
 import OSLog
 import CoreImage
 
+/// What ``MosaicGeneratorProtocol/generateReportingOutcome(for:config:forIphone:)`` returns: the
+/// file, and what was done with it.
+public struct MosaicGenerationOutcome: Sendable {
+  /// The mosaic, or with ``GifCreationMode/gifOnly`` the animation. After a skip it is the file
+  /// that was already there, which can be an earlier run's.
+  public let url: URL
+  /// Whether the file was written, left, replaced or renamed.
+  public let disposition: OutputDisposition
+
+  public init(url: URL, disposition: OutputDisposition) {
+    self.url = url
+    self.disposition = disposition
+  }
+}
+
 // @available(macOS 26, iOS 26, *)
 public struct MosaicGenerationResult: Sendable {
   /// The video that was processed
@@ -9,6 +24,10 @@ public struct MosaicGenerationResult: Sendable {
 
   /// The output URL of the generated mosaic
   public let outputURL: URL?
+
+  /// What was done with the file at ``outputURL``: written, left because it existed, replaced or
+  /// renamed. `nil` when generation failed.
+  public let disposition: OutputDisposition?
 
   /// The error if generation failed
   public let error: Error?
@@ -19,10 +38,14 @@ public struct MosaicGenerationResult: Sendable {
   }
 
   /// Creates a new result instance
-  public init(video: VideoInput, outputURL: URL? = nil, error: Error? = nil) {
+  public init(
+    video: VideoInput, outputURL: URL? = nil, error: Error? = nil,
+    disposition: OutputDisposition? = nil
+  ) {
     self.video = video
     self.outputURL = outputURL
     self.error = error
+    self.disposition = disposition ?? (outputURL != nil && error == nil ? .generated : nil)
   }
 }
 
@@ -219,11 +242,13 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
 
         // Generate mosaic
         await mosaicGenerator.setProgressHandler(for: video, handler: progressHandler)
-        let outputURL = try await mosaicGenerator.generate(
+        let outcome = try await mosaicGenerator.generateReportingOutcome(
           for: video, config: config, forIphone: forIphone)
+        let outputURL = outcome.url
 
         // Report completion
-        let result = MosaicGenerationResult(video: video, outputURL: outputURL)
+        let result = MosaicGenerationResult(
+          video: video, outputURL: outputURL, disposition: outcome.disposition)
         progressHandler(
           MosaicGenerationProgress(
             video: video,
@@ -400,6 +425,12 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
   ) async throws -> [MosaicGenerationResult] {
     let config = config.withRunDate()  // one default-name timestamp per batch
     logger.debug("🎬 Starting mosaic generation for \(fileURLs.count) file URLs")
+    // Sources that would write the file of an earlier source of the batch fail instead (2.3.0).
+    // The names only need the URLs, so nothing is inspected for it.
+    let blocked = config.planOutputs(
+      for: fileURLs.map { VideoInput(canonicalID: UUID(), url: $0) }, runDate: nil,
+      inspectDisk: false
+    ).blockedSources()
     let epoch = batchEpoch
     let signpostVideoID = signposter.makeSignpostID()
     return try await runBatch(
@@ -407,6 +438,14 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
       describe: { $0.lastPathComponent },
       job: { @Sendable (fileURL: URL) async throws -> MosaicGenerationResult in
         try Task.checkCancellation()
+
+        if let collision = blocked[fileURL] {
+          let video = VideoInput(canonicalID: UUID(), url: fileURL)
+          progressHandler(
+            MosaicGenerationProgress(
+              video: video, progress: 0.0, status: .failed, error: collision))
+          return MosaicGenerationResult(video: video, error: collision)
+        }
 
         let videoProcessState = self.signposter.beginInterval(
           "processing video", id: signpostVideoID,
@@ -572,6 +611,9 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
   ) async throws -> [MosaicGenerationResult] {
     let config = config.withRunDate()  // one default-name timestamp per batch
     logger.debug("🎬 Starting mosaic generation for \(videos.count) videos")
+    // Videos that would write the file of an earlier video of the batch fail instead (2.3.0).
+    let blocked = config.planOutputs(for: videos, runDate: nil, inspectDisk: false)
+      .blockedVideos()
     let epoch = batchEpoch
     let signpostVideoID = signposter.makeSignpostID()
     return try await runBatch(
@@ -586,6 +628,12 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
           ))
       },
       job: { @Sendable (video: VideoInput) async throws -> MosaicGenerationResult in
+        if let collision = blocked[video.id] {
+          progressHandler(
+            MosaicGenerationProgress(
+              video: video, progress: 0.0, status: .failed, error: collision))
+          return MosaicGenerationResult(video: video, error: collision)
+        }
         let videoProcessstate = self.signposter.beginInterval(
           "processing video", id: signpostVideoID, "Video: \(video.title)")
         do {

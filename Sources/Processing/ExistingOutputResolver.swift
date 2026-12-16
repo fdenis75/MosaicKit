@@ -38,13 +38,17 @@ internal enum ExistingOutputResolver {
   ///     name. The generators pass `true`; a plan only looks.
   ///   - reserved: Paths other outputs of the same plan already take, for
   ///     ``ExistingOutputPolicy/uniqueSuffix``.
+  ///   - inspectDisk: `false` looks at no file: every output is ``PlannedOutputState/willGenerate``
+  ///     at its requested path. A collision check needs no more.
   static func resolve(
     planned: URL,
     policy: ExistingOutputPolicy,
     matchEarlierRuns: Bool,
     removeStale: Bool = false,
-    reserved: Set<String> = []
+    reserved: Set<String> = [],
+    inspectDisk: Bool = true
   ) -> Target {
+    guard inspectDisk else { return Target(url: planned, state: .willGenerate, existing: nil) }
     let directory = planned.deletingLastPathComponent()
     return SecurityScopedAccess.withAccess(to: directory) {
       let state = fileState(at: planned)
@@ -122,5 +126,16 @@ internal enum ExistingOutputResolver {
   /// costs one error; a missed clash on a case-insensitive one costs a wrong or replaced output.
   static func key(_ url: URL) -> String {
     url.standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()
+  }
+}
+
+extension PlannedOutput {
+  /// What a generation that published `url` did with this planned output.
+  internal func disposition(publishedAs url: URL) -> OutputDisposition {
+    if state == .willSkip { return .skipped }
+    if ExistingOutputResolver.key(url) != ExistingOutputResolver.key(requestedURL) {
+      return .renamed
+    }
+    return state == .willOverwrite ? .overwritten : .generated
   }
 }

@@ -12,7 +12,7 @@ public actor PreviewGeneratorCoordinator {
   private let logger = Logger(subsystem: "com.mosaicKit", category: "PreviewGeneratorCoordinator")
 
   /// Active generation tasks keyed by independent attempt identity
-  private var activeTasks: [UUID: Task<URL, Error>] = [:]
+  private var activeTasks: [UUID: Task<PreviewOutcome, Error>] = [:]
   private var taskSources: [UUID: UUID] = [:]
   private var activeCompositionTasks: [UUID: Task<AVPlayerItem, Error>] = [:]
 
@@ -86,7 +86,8 @@ public actor PreviewGeneratorCoordinator {
 
     do {
       let outputURL = try await runTrackedGeneration(
-        for: video, config: config, progressHandler: progressHandler)
+        for: video, config: config, progressHandler: progressHandler
+      ).url
       logger.info("Preview generated: \(outputURL.lastPathComponent)")
       return outputURL
     } catch {
@@ -190,15 +191,23 @@ public actor PreviewGeneratorCoordinator {
     let config = config.withRunDate()  // one default-name timestamp per batch
     logger.info("Starting batch preview generation for \(videos.count) videos")
     let epoch = batchEpoch
+    // Videos that would write the file of an earlier video of the batch fail instead (2.3.0).
+    let blocked = config.planOutputs(for: videos, runDate: nil, inspectDisk: false)
+      .blockedVideos()
     return try await runBatch(
       videos, kind: "generation", epoch: epoch, priority: .medium,
       progressHandler: progressHandler, isSuccess: { $0.isSuccess },
       job: { @Sendable (video: VideoInput) async throws -> PreviewGenerationResult in
+        if let collision = blocked[video.id] {
+          progressHandler?(.failed(for: video, error: collision))
+          return PreviewGenerationResult.failure(video: video, error: collision)
+        }
         do {
           try Task.checkCancellation()
-          let outputURL = try await self.runTrackedGeneration(
+          let outcome = try await self.runTrackedGeneration(
             for: video, config: config, batchEpoch: epoch, progressHandler: progressHandler)
-          return PreviewGenerationResult.success(video: video, outputURL: outputURL)
+          return PreviewGenerationResult.success(
+            video: video, outputURL: outcome.url, disposition: outcome.disposition)
         } catch {
           // A batch-wide cancel (or cancellation of the batch call itself)
           // tears the whole group down; a single-video cancel or ordinary
@@ -276,13 +285,13 @@ public actor PreviewGeneratorCoordinator {
     config: PreviewConfiguration,
     batchEpoch epoch: Int? = nil,
     progressHandler: (@Sendable (PreviewGenerationProgress) -> Void)? = nil
-  ) async throws -> URL {
+  ) async throws -> PreviewOutcome {
     if let epoch, batchEpoch != epoch { throw CancellationError() }
 
     let attemptID = UUID()
-    let task = Task<URL, Error> { [previewGenerator, video, config] in
+    let task = Task<PreviewOutcome, Error> { [previewGenerator, video, config] in
       try await self.executeWithBackgroundRetry(videoTitle: video.title, config: config) {
-        try await previewGenerator.generate(
+        try await previewGenerator.generateReportingScenes(
           for: video, config: config, progressHandler: progressHandler)
       }
     }

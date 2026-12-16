@@ -136,21 +136,46 @@ extension MetalMosaicGenerator {
 
     let baseName = video.outputBaseName
     let digits = max(4, String(options.count).count)
+    let policy = options.existingOutputPolicy
+    func thumbnailURL(_ index: Int) -> URL {
+      let number = String(index + 1)
+      let name =
+        "\(baseName)_\(String(repeating: "0", count: max(0, digits - number.count)))\(number).\(options.format.fileExtension)"
+      return directory.appendingPathComponent(name)
+    }
+    if policy == .fail {
+      // Before decoding: stop at the first file that is already there.
+      for index in 0..<options.count
+      where ExistingOutputResolver.fileState(at: thumbnailURL(index)) == .present {
+        throw MosaicError.fileExists(thumbnailURL(index))
+      }
+    }
     var files: [ThumbnailExport.File] = []
     files.reserveCapacity(options.count)
+    // Only what this attempt wrote: a file that was already there and kept is never removed.
+    var written: [URL] = []
     do {
       try await decodeThumbnails(of: video, options: options) { index, image, time in
-        let number = String(index + 1)
-        let name =
-          "\(baseName)_\(String(repeating: "0", count: max(0, digits - number.count)))\(number).\(options.format.fileExtension)"
-        let url = directory.appendingPathComponent(name)
-        let transaction = try OutputTransaction(finalURL: url, overwrite: true)
+        let requested = thumbnailURL(index)
+        let target = ExistingOutputResolver.resolve(
+          planned: requested, policy: policy, matchEarlierRuns: false, removeStale: true)
+        switch target.state {
+        case .willSkip:
+          files.append(ThumbnailExport.File(index: index, time: time, url: target.url))
+          return
+        case .willFail:
+          throw MosaicError.fileExists(target.url)
+        default:
+          break
+        }
+        let transaction = try OutputTransaction(finalURL: target.url, policy: policy)
         defer { transaction.discard() }
         try ImageFileWriter.write(
           image, format: options.format, compressionQuality: options.compressionQuality,
-          to: transaction.stagingURL, reportedURL: url)
-        try transaction.commit()
-        files.append(ThumbnailExport.File(index: index, time: time, url: url))
+          to: transaction.stagingURL, reportedURL: target.url)
+        let published = try transaction.commit()
+        written.append(published)
+        files.append(ThumbnailExport.File(index: index, time: time, url: published))
       }
     } catch {
       if requestedDirectory == nil {
@@ -159,7 +184,7 @@ extension MetalMosaicGenerator {
       } else {
         // A caller directory may be shared with concurrent exports: remove only this
         // attempt's files, and the directory only if that leaves it empty.
-        files.forEach { try? fileManager.removeItem(at: $0.url) }
+        written.forEach { try? fileManager.removeItem(at: $0) }
         if (try? fileManager.contentsOfDirectory(atPath: directory.path))?.isEmpty == true {
           try? fileManager.removeItem(at: directory)
         }
