@@ -223,4 +223,20 @@ struct OutputPathCorrectionTests {
     let preview = preview().resolvedFilename(for: clip, referenceDate: nil)
     #expect(preview.warnings.contains { if case .nameTooLong = $0 { true } else { false } })
   }
+
+  @Test("validateOutputLocation fails early on a name that can't be written (I-71)")
+  func validationRejectsLongNames() throws {
+    let long = String(repeating: "界", count: 250)
+    let clip = video("/Movies/\(long).mp4")
+    var mosaicConfig = mosaic()
+    mosaicConfig.outputdirectory = root
+    #expect(throws: MosaicError.self) { try mosaicConfig.validateOutputLocation(for: clip) }
+    var previewConfig = preview()
+    previewConfig.outputDirectory = root
+    #expect(throws: PreviewError.self) { try previewConfig.validateOutputLocation(for: clip) }
+
+    // A '..' segment stays a warning: it works, and some libraries mean it.
+    mosaicConfig.outputDirectoryTemplate = "{root}/../shared"
+    try mosaicConfig.validateOutputLocation(for: video("/Movies/film.mp4"))
+  }
 }

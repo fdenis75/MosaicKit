@@ -109,6 +109,11 @@ extension MosaicConfiguration {
         "A remote video (\(video.url.scheme ?? "no scheme") URL) needs outputdirectory: outputs cannot be written next to it"
       )
     }
+    // A name over 255 bytes can't be written (I-71); fail now, before decoding.
+    let entry = plannedEntry(for: video, date: runDate ?? Date(), inspectDisk: false)
+    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } }) {
+      throw MosaicError.invalidConfiguration(long.description)
+    }
   }
 
   /// Checks a ``LayoutType/fixedGrid`` configuration. Only the configuration is known here; the
@@ -210,6 +215,11 @@ extension PreviewConfiguration {
       throw PreviewError.invalidConfiguration(
         "A remote video (\(video.url.scheme ?? "no scheme") URL) needs outputDirectory: the preview cannot be written next to it"
       )
+    }
+    // A name over 255 bytes can't be written (I-71); fail now, before composing.
+    let entry = plannedEntry(for: video, date: runDate ?? Date(), inspectDisk: false)
+    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } }) {
+      throw PreviewError.invalidConfiguration(long.description)
     }
   }
 

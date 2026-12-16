@@ -54,6 +54,8 @@ struct PreviewExportSmokeTests {
       enableExportRetry: false
     )
     config.overwrite = true
+    config.runDate = Date()  // the plan and the generation read one date
+    let planned = try #require(config.planOutputs(for: [video]).entries.first).primary
 
     let trail = ProgressTrail()
     let generator = PreviewVideoGenerator()
@@ -80,6 +82,9 @@ struct PreviewExportSmokeTests {
     }
 
     #expect(FileManager.default.fileExists(atPath: outputURL.path))
+    #expect(
+      outputURL.standardizedFileURL == planned.url.standardizedFileURL,
+      "The preview is written where planOutputs said (I-68)")
     let size = try FileManager.default.attributesOfItem(atPath: outputURL.path)[.size] as? Int ?? 0
     #expect(size > 0)
 
