@@ -229,6 +229,12 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// the file, Finder tags (2.5.0, I-81). Everything is off by default. See ``OutputFileMetadata``.
   public var fileMetadata: OutputFileMetadata = .none
 
+  /// Publish into an iCloud Drive or File Provider (`~/Library/CloudStorage`) folder through
+  /// `NSFileCoordinator` (2.5.0, I-4). **Off by default**: this path was not measured on a real
+  /// iCloud volume (open question Q14), so such folders are published as in 2.4 (staged in the
+  /// folder, then renamed) until it is. Turn it on to try it; ignored for every other volume.
+  public var coordinatedPublication: Bool = false
+
   /// The output folder with a security-scoped bookmark (2.5.0, I-82). When set it replaces
   /// `outputDirectory`. See ``OutputLocation``.
   public var outputLocation: OutputLocation? = nil
@@ -312,7 +318,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     case enableResumableExport, resumableExportDirectory
     case scenes
     case sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization, writeManifest
-    case staleStagingMaxAge, minimumFreeSpace, fileMetadata, outputLocation, ffmpegTempLocation
+    case staleStagingMaxAge, minimumFreeSpace, fileMetadata, outputLocation, ffmpegTempLocation,
+      coordinatedPublication
   }
 
   // MARK: - Initialization
@@ -521,6 +528,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     fileMetadata =
       try container.decodeIfPresent(OutputFileMetadata.self, forKey: .fileMetadata) ?? .none
     outputLocation = try container.decodeIfPresent(OutputLocation.self, forKey: .outputLocation)
+    coordinatedPublication =
+      try container.decodeIfPresent(Bool.self, forKey: .coordinatedPublication) ?? false
     ffmpegTempLocation = try container.decodeIfPresent(
       OutputLocation.self, forKey: .ffmpegTempLocation)
   }
@@ -562,6 +571,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
     try container.encode(fileMetadata, forKey: .fileMetadata)
     try container.encodeIfPresent(outputLocation, forKey: .outputLocation)
+    try container.encode(coordinatedPublication, forKey: .coordinatedPublication)
     try container.encodeIfPresent(ffmpegTempLocation, forKey: .ffmpegTempLocation)
   }
 

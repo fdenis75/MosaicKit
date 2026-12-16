@@ -41,22 +41,29 @@ internal struct OutputTransaction: Sendable {
   /// so the directory creation, the encoder's writes and the publish all run inside it.
   private let access: SecurityScopedAccess
 
-  internal init(finalURL: URL, overwrite: Bool = true) throws {
-    try self.init(finalURL: finalURL, publication: overwrite ? .replace : .exclusive)
+  internal init(finalURL: URL, overwrite: Bool = true, allowCoordinated: Bool = false) throws {
+    try self.init(
+      finalURL: finalURL, publication: overwrite ? .replace : .exclusive,
+      allowCoordinated: allowCoordinated)
   }
 
   /// `.skip` and `.fail` publish exclusively: the early check already looked, and a file that
   /// appeared since is a lost race, which stays ``MosaicError/fileExists(_:)``.
-  internal init(finalURL: URL, policy: ExistingOutputPolicy) throws {
+  internal init(
+    finalURL: URL, policy: ExistingOutputPolicy, allowCoordinated: Bool = false
+  ) throws {
+    let publication: Publication
     switch policy {
     // `skipIfUnchanged` decided before decoding: a changed output is replaced where it is.
-    case .overwrite, .skipIfUnchanged: try self.init(finalURL: finalURL, publication: .replace)
-    case .skip, .fail: try self.init(finalURL: finalURL, publication: .exclusive)
-    case .uniqueSuffix: try self.init(finalURL: finalURL, publication: .uniqueSuffix)
+    case .overwrite, .skipIfUnchanged: publication = .replace
+    case .skip, .fail: publication = .exclusive
+    case .uniqueSuffix: publication = .uniqueSuffix
     }
+    try self.init(
+      finalURL: finalURL, publication: publication, allowCoordinated: allowCoordinated)
   }
 
-  private init(finalURL: URL, publication: Publication) throws {
+  private init(finalURL: URL, publication: Publication, allowCoordinated: Bool) throws {
     self.finalURL = finalURL
     self.publication = publication
     let directory = finalURL.deletingLastPathComponent()
@@ -71,7 +78,9 @@ internal struct OutputTransaction: Sendable {
     }
     // Chosen once for the folder, after it exists (an unmade folder has no volume to ask).
     let capabilities = OutputStrategy.capabilities(of: directory)
-    let strategy = OutputStrategy.forced ?? OutputStrategy.choose(capabilities)
+    let strategy =
+      OutputStrategy.forced
+      ?? OutputStrategy.choose(capabilities, allowCoordinated: allowCoordinated)
     self.strategy = strategy
     self.noClobber = NoClobberMethod.choose(capabilities)
     let name = "\(OutputStaging.prefix)\(UUID().uuidString).\(finalURL.pathExtension)"

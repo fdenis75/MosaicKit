@@ -101,7 +101,8 @@ enum FFmpegEncoder {
       // Determine final output URL
       let finalURL = try PreviewGenerationLogic.prepareOutputURL(config: config, video: video)
       let transaction = try OutputTransaction(
-        finalURL: finalURL, policy: config.existingOutputPolicy)
+        finalURL: finalURL, policy: config.existingOutputPolicy,
+        allowCoordinated: config.coordinatedPublication)
       defer { transaction.discard() }
       let outputURL = transaction.stagingURL
 

@@ -259,10 +259,13 @@ public enum OutputManifestStore {
   /// A failure is logged and swallowed: a manifest never fails a generation (the next run just
   /// finds none and makes the output again).
   @concurrent
-  static func record(_ manifest: OutputManifest, forOutput output: URL) async {
+  static func record(
+    _ manifest: OutputManifest, forOutput output: URL, allowCoordinated: Bool = false
+  ) async {
     do {
       let target = url(forOutput: output)
-      let transaction = try OutputTransaction(finalURL: target, overwrite: true)
+      let transaction = try OutputTransaction(
+        finalURL: target, overwrite: true, allowCoordinated: allowCoordinated)
       defer { transaction.discard() }
       try encode(manifest).write(to: transaction.stagingURL)
       try transaction.commit()
@@ -311,7 +314,7 @@ extension MosaicConfiguration {
       OutputManifest(
         kind: .mosaic, configId: configId, runDate: date, source: .init(video: video),
         outputs: OutputManifest.entries(files), mosaicConfiguration: strippingBookmarks()),
-      forOutput: primary.url)
+      forOutput: primary.url, allowCoordinated: coordinatedPublication)
   }
 }
 
@@ -328,6 +331,6 @@ extension PreviewConfiguration {
       OutputManifest(
         kind: .preview, configId: configId, runDate: date, source: .init(video: video),
         outputs: OutputManifest.entries(files), previewConfiguration: strippingBookmarks()),
-      forOutput: output.url)
+      forOutput: output.url, allowCoordinated: coordinatedPublication)
   }
 }

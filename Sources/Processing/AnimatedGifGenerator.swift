@@ -41,11 +41,12 @@ public struct AnimatedGifGenerator: Sendable {
     frameDelay: Double,
     policy: ExistingOutputPolicy,
     loopCount: Int = 0,
-    stamp: SourceStamp? = nil
+    stamp: SourceStamp? = nil,
+    allowCoordinated: Bool = false
   ) throws -> URL {
     let transaction = try encode(
       frames: frames, to: url, format: format, frameDelay: frameDelay, policy: policy,
-      loopCount: loopCount, stamp: stamp)
+      loopCount: loopCount, stamp: stamp, allowCoordinated: allowCoordinated)
     defer { transaction.discard() }
     let published = try transaction.commit()
     log(format: format, frames: frames.count, frameDelay: frameDelay, published: published)
@@ -62,11 +63,12 @@ public struct AnimatedGifGenerator: Sendable {
     frameDelay: Double,
     policy: ExistingOutputPolicy,
     loopCount: Int = 0,
-    stamp: SourceStamp? = nil
+    stamp: SourceStamp? = nil,
+    allowCoordinated: Bool = false
   ) async throws -> URL {
     let transaction = try encode(
       frames: frames, to: url, format: format, frameDelay: frameDelay, policy: policy,
-      loopCount: loopCount, stamp: stamp)
+      loopCount: loopCount, stamp: stamp, allowCoordinated: allowCoordinated)
     defer { transaction.discard() }
     let published = try await transaction.commitAsync()
     log(format: format, frames: frames.count, frameDelay: frameDelay, published: published)
@@ -88,7 +90,8 @@ public struct AnimatedGifGenerator: Sendable {
     frameDelay: Double,
     policy: ExistingOutputPolicy,
     loopCount: Int,
-    stamp: SourceStamp?
+    stamp: SourceStamp?,
+    allowCoordinated: Bool
   ) throws -> OutputTransaction {
     guard !frames.isEmpty, frameDelay.isFinite, frameDelay > 0 else {
       throw MosaicError.processingFailed("Animation requires frames and a finite positive delay")
@@ -97,7 +100,8 @@ public struct AnimatedGifGenerator: Sendable {
       throw MosaicError.invalidConfiguration("The animation loop count must be between 0 and 65535")
     }
     try Task.checkCancellation()
-    let transaction = try OutputTransaction(finalURL: url, policy: policy)
+    let transaction = try OutputTransaction(
+      finalURL: url, policy: policy, allowCoordinated: allowCoordinated)
     do {
       try encode(
         frames: frames, into: transaction.stagingURL, finalURL: url, format: format,

@@ -485,7 +485,8 @@ struct PreviewGenerationLogic {
         options: config.scenes, forOutput: returnURL,
         sidecar: SceneSidecar(
           fingerprint: sceneFingerprint, detector: sceneReport.detector,
-          report: sceneReport, markers: sceneMarkers))
+          report: sceneReport, markers: sceneMarkers),
+        allowCoordinated: config.coordinatedPublication)
     }
     return PreviewOutcome(url: returnURL, scenes: sceneReport, markers: sceneMarkers)
   }
@@ -1490,7 +1491,9 @@ struct PreviewGenerationLogic {
 
     // Prepare output URL
     let finalURL = try prepareOutputURL(config: config, video: video)
-    let transaction = try OutputTransaction(finalURL: finalURL, policy: config.existingOutputPolicy)
+    let transaction = try OutputTransaction(
+      finalURL: finalURL, policy: config.existingOutputPolicy,
+      allowCoordinated: config.coordinatedPublication)
     defer { transaction.discard() }
     let outputURL = transaction.stagingURL
 
@@ -1767,7 +1770,9 @@ struct PreviewGenerationLogic {
     progressHandler: @escaping @Sendable (Double, PreviewGenerationStatus, URL?, String?) -> Void,
     cancellationCheck: @escaping @Sendable () -> Bool
   ) async throws -> URL {
-    let transaction = try OutputTransaction(finalURL: finalURL, policy: config.existingOutputPolicy)
+    let transaction = try OutputTransaction(
+      finalURL: finalURL, policy: config.existingOutputPolicy,
+      allowCoordinated: config.coordinatedPublication)
     defer { transaction.discard() }
     try checkpoint?.prepare()
     let outputURL =
