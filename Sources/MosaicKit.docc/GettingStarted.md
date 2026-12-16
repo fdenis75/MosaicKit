@@ -359,7 +359,7 @@ Pass the same `runDate` to every call that belongs to one run. The batch coordin
 `createOutputSubdirectory = false` to save mosaics directly into the output directory instead:
 
 ```swift
-config.createOutputSubdirectory = false   // no subdirectory; outputDirectoryTemplate is ignored
+config.createOutputSubdirectory = false   // no subdirectory; outputDirectoryTemplate is ignored (planOutputs warns)
 ```
 
 ### Custom directory and filename templates
@@ -374,9 +374,11 @@ config.outputDirectoryTemplate = "{root}/{density}/{date}_{time}"
 config.filenameTemplate = "{name}_{density}_{date}.{ext}"
 ```
 
-Available tokens for `MosaicConfiguration`: `{root}`, `{hash}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{date}`, `{time}` (directory); `{name}`, `{ext}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`, `{scenes}`, `{date}` (filename).
+Tokens shared by every mosaic and preview template (2.4.0): `{parent}`, `{relativeDir}`, `{sourceExt}`, `{sourceId}`, `{sourceResolution}`, `{index}` (batch rank, zero-padded), `{year}`, `{month}`, `{day}`, `{date:<pattern>}`, `{frames}`, `{quality}`, `{configId}`.
 
-Available tokens for `PreviewConfiguration`: `{root}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{date}`, `{time}` (directory); `{name}`, `{ext}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{audio}`, `{scenes}`, `{date}`, `{time}` (filename).
+Tokens for `MosaicConfiguration`: `{root}`, `{hash}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{date}`, `{time}`, `{name}`, `{scenes}` (directory); `{name}`, `{ext}`, `{width}`, `{density}`, `{aspectRatio}`, `{layout}`, `{hash}`, `{scenes}`, `{date}`, `{time}` (filename).
+
+Tokens for `PreviewConfiguration`: `{root}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{date}`, `{time}`, `{name}` (directory); `{name}`, `{ext}`, `{duration}`, `{density}`, `{format}`, `{exportMode}`, `{audio}`, `{scenes}`, `{date}`, `{time}` (filename).
 
 Apps can read these lists at run time instead of hard-coding them: ``MosaicConfiguration/directoryTemplateTokens``, ``MosaicConfiguration/filenameTemplateTokens``, ``PreviewConfiguration/directoryTemplateTokens`` and ``PreviewConfiguration/filenameTemplateTokens`` each return ``NamingToken`` values with a name, a placeholder and a one-line summary.
 
@@ -385,6 +387,23 @@ Apps can read these lists at run time instead of hard-coding them: ``MosaicConfi
 A directory template that starts with `/` and has no `{root}` is absolute: it replaces the output folder instead of going under it. A file name template always ends in the format's extension: `{name}.2020` becomes `<name>.2020.heic` for a HEIC mosaic. A segment `..` or a name over 255 bytes is reported by ``OutputWarning``; a name over 255 bytes also fails validation before any decoding.
 
 When either template is `nil` (the default), the default naming is used.
+
+### Source tree, sanitization and animation names
+
+```swift
+config.sourceRoot = folder                // set by scanVideos; the folder `{relativeDir}` is relative to
+config.mirrorSourceTree = true            // <output folder>/<source's folders below sourceRoot>
+config.outputFolderLayout = .baseFolder   // .automatic (default), .baseFolder, .configurationSubfolder, .template
+config.nameSanitization = .minimal        // .strict, .standard (mosaic default), .minimal, .none (preview default is .strict)
+```
+
+A mirror with no root reports ``OutputWarning/sourceRootUnavailable``; ``MosaicConfiguration/fullPathInName`` and `mirrorSourceTree` can't both be on.
+
+The animation is named `<name>_<gifSize>_<fps>fps_<timestamp>.<ext>` by default (before 2.4.0: `<gifSize> -<mosaic file name>`). Set ``MosaicConfiguration/animationFilenameTemplate`` and ``MosaicConfiguration/animationOutputDirectoryTemplate`` (the mosaic tokens plus `{fps}`, `{gifSize}`, `{animatedFormat}`; `{ext}` is the animation's) to choose, and ``MosaicConfiguration/animationLoopCount`` (`0` = forever) to set the loop.
+
+### Output manifest
+
+`writeManifest = true` writes `<output>.mosaickit.json` next to each output: the source, ``MosaicConfiguration/configId``, the configuration and the output paths (`OutputManifest`, `formatVersion` 1). With ``ExistingOutputPolicy/skipIfUnchanged``, an earlier output is skipped only when its manifest has the same `configId` and source; otherwise it is regenerated in place. ``MosaicConfiguration/constraints`` and ``PreviewConfiguration/constraints`` list the rules `validate()` enforces as data.
 
 ## Other formats through ffmpeg (macOS)
 

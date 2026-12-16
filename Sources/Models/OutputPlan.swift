@@ -94,7 +94,7 @@ public struct OutputPlanEntry: Sendable {
   public let video: VideoInput
   /// The folder the files go in (the requested one: a skipped earlier file can sit in the same folder only).
   public let directory: URL
-  /// The files, the main one first and the scene sidecar last.
+  /// The files, the main one first, then the animation, the scene sidecar and the manifest when there are any.
   public let outputs: [PlannedOutput]
   /// Paths that are probably not what was meant: see ``OutputWarning``.
   public let warnings: [OutputWarning]
