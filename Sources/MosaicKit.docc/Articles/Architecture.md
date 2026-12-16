@@ -268,13 +268,17 @@ public enum MosaicError: LocalizedError {
     case invalidConfiguration(String)
     case generationFailed(Error)
     case fileExists(URL)
+    case outputCollision(URL, firstSource: URL)
     case contextCreationFailed
     case imageCreationFailed
     case invalidVideo(String)
     case metalNotSupported
     case processingFailed(String)
+    case sceneDetectionFailed(SceneDetectionError)
 }
 ```
+
+``MosaicError/fileExists(_:)`` is thrown when an exclusive publication loses a race, or when ``ExistingOutputPolicy/fail`` finds the file before decoding. ``MosaicError/outputCollision(_:firstSource:)`` (2.3.0) is the result of a coordinator batch whose second and later videos would write a file an earlier video of the batch writes. Exhaustive switches over `MosaicError` must handle it.
 
 `MosaicError.metalNotSupported` is a reserved case for callers to use in their own Metal-availability
 checks; MosaicKit itself surfaces a missing/unusable Metal device through `MetalProcessorError`

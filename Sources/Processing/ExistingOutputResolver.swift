@@ -104,6 +104,21 @@ internal enum ExistingOutputResolver {
     }
   }
 
+  /// `url` without a trailing `_N` (N ≥ 2) on its base name, and the next counter to try:
+  /// `name_2.ext` gives (`name.ext`, 3), `name.ext` gives (`name.ext`, 2).
+  static func splitSuffix(_ url: URL) -> (base: URL, next: Int) {
+    let ext = url.pathExtension
+    let name = url.deletingPathExtension().lastPathComponent
+    guard let underscore = name.lastIndex(of: "_"),
+      let n = Int(name[name.index(after: underscore)...]), n >= 2,
+      name[name.index(after: underscore)...].allSatisfy({ $0.isASCII && $0.isNumber })
+    else { return (url, 2) }
+    let stem = String(name[..<underscore])
+    let base = url.deletingLastPathComponent()
+      .appendingPathComponent(ext.isEmpty ? stem : "\(stem).\(ext)")
+    return (base, n + 1)
+  }
+
   /// `url` with `_<attempt>` before its extension.
   static func suffixed(_ url: URL, _ attempt: Int) -> URL {
     let ext = url.pathExtension

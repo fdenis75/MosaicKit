@@ -321,4 +321,19 @@ struct ExistingOutputPolicyTests {
     #expect(throws: (any Error).self) { try transaction.commit() }
     #expect(!FileManager.default.fileExists(atPath: finalURL.path))
   }
+
+  @Test("A lost race on an already suffixed name goes to the next counter, not name_2_2")
+  func lostRaceOnSuffixedName() throws {
+    let directory = try scratch()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    _ = try write("out.txt", in: directory)
+    _ = try write("out_2.txt", in: directory)
+    let transaction = try OutputTransaction(
+      finalURL: directory.appendingPathComponent("out_2.txt"), policy: .uniqueSuffix)
+    defer { transaction.discard() }
+    try Data("payload".utf8).write(to: transaction.stagingURL)
+    #expect(try transaction.commit().lastPathComponent == "out_3.txt")
+    #expect(ExistingOutputResolver.splitSuffix(URL(fileURLWithPath: "/a/b_1.txt")).next == 2)
+    #expect(ExistingOutputResolver.splitSuffix(URL(fileURLWithPath: "/a/b.txt")).next == 2)
+  }
 }

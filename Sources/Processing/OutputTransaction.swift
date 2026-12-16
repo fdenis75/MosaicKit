@@ -81,9 +81,12 @@ internal struct OutputTransaction: Sendable {
       guard try publishExclusively(at: finalURL) else { throw MosaicError.fileExists(finalURL) }
       return finalURL
     case .uniqueSuffix:
-      for attempt in 1...Self.maximumSuffixAttempts {
-        let candidate =
-          attempt == 1 ? finalURL : ExistingOutputResolver.suffixed(finalURL, attempt)
+      // `finalURL` may already carry the plan's suffix (`name_2`): a lost race goes on to
+      // `name_3`, not `name_2_2`.
+      let (base, first) = ExistingOutputResolver.splitSuffix(finalURL)
+      if try publishExclusively(at: finalURL) { return finalURL }
+      for attempt in first..<(first + Self.maximumSuffixAttempts) {
+        let candidate = ExistingOutputResolver.suffixed(base, attempt)
         if try publishExclusively(at: candidate) { return candidate }
       }
       throw MosaicError.fileExists(finalURL)
