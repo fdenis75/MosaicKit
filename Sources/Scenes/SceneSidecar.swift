@@ -65,7 +65,13 @@ public enum SceneSidecarStore {
   public static func write(_ sidecar: SceneSidecar, forOutput output: URL) throws {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-    try encoder.encode(sidecar).write(to: url(forOutput: output), options: .atomic)
+    let data = try encoder.encode(sidecar)
+    // Through the transaction, so a network share or an iCloud folder gets the same publication
+    // as the output (a staged copy, a coordinated write), never a half-written file (2.5.0).
+    let transaction = try OutputTransaction(finalURL: url(forOutput: output), overwrite: true)
+    defer { transaction.discard() }
+    try data.write(to: transaction.stagingURL)
+    try transaction.commit()
   }
 
   /// `nil` when the sidecar is missing, unreadable or not a sidecar.

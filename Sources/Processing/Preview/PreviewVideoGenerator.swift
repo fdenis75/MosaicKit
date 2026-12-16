@@ -1640,7 +1640,7 @@ struct PreviewGenerationLogic {
     )
 
     if cancellationCheck() { throw PreviewError.cancelled }
-    return try transaction.commit()
+    return try await transaction.commitAsync()
   }
 
   /// Prepare the output URL: create the output directory and return the full file URL
@@ -1899,7 +1899,7 @@ struct PreviewGenerationLogic {
       // The checkpoint can be on another volume than the destination: move, then publish.
       try FileManager.default.moveItem(at: outputURL, to: transaction.stagingURL)
     }
-    let publishedURL = try transaction.commit()
+    let publishedURL = try await transaction.commitAsync()
     checkpoint?.discard()
     return publishedURL
   }

@@ -173,7 +173,7 @@ extension MetalMosaicGenerator {
         try ImageFileWriter.write(
           image, format: options.format, compressionQuality: options.compressionQuality,
           to: transaction.stagingURL, reportedURL: target.url)
-        let published = try transaction.commit()
+        let published = try await transaction.commitAsync()
         written.append(published)
         files.append(ThumbnailExport.File(index: index, time: time, url: published))
       }

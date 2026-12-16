@@ -1005,7 +1005,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       snapToKeyframes: config.reduceSourceReads,
       policy: Self.samplingPolicy(for: config, forIphone: forIphone)
     )
-    return try AnimatedGifGenerator.save(
+    return try await AnimatedGifGenerator.saveAsync(
       frames: frames, to: url, format: config.animatedFormat,
       frameDelay: 1.0 / config.gifFps, policy: config.existingOutputPolicy,
       loopCount: config.animationLoopCount)
@@ -1140,7 +1140,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       mosaic, format: config.format, compressionQuality: config.compressionQuality,
       to: transaction.stagingURL, reportedURL: target)
 
-    let mosaicURL = try transaction.commit()
+    let mosaicURL = try await transaction.commitAsync()
     // After the output is in place, inside the folder's access grant; a failure is logged only.
     SceneSidecarStore.record(options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
     return mosaicURL
