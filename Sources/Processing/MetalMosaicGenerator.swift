@@ -219,7 +219,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           guard duration.isFinite, duration > 0 else {
             throw MosaicError.invalidVideo("Invalid duration")
           }
-          try config.preflight(directories: [animation.url.deletingLastPathComponent()])
+          try await config.preflightOffActor(directories: [animation.url.deletingLastPathComponent()])
           // The same layout `planMosaic` computes (P2): one shared helper.
           let (_, layout) = try makeLayout(
             for: video, duration: duration, config: config,
@@ -233,7 +233,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
       // Something will be written: fail now if the folder can't be written to or the volume is
       // full, not after the decoding (2.5.0, I-80).
-      try config.preflight(
+      try await config.preflightOffActor(
         directories: entry.outputs.filter { $0.state != .willSkip }.map {
           $0.url.deletingLastPathComponent()
         })
@@ -255,7 +255,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           for: video, source: source, layout: layout, config: plannedConfig,
           forIphone: forIphone, to: primary.url)
         logger.debug("💾 Animation-only saved to: \(animation.url.path)")
-        config.recordManifest(for: video, files: [animation], date: referenceDate)
+        await config.recordManifest(for: video, files: [animation], date: referenceDate)
         return MosaicGenerationOutcome(
           url: animation.url, disposition: primary.disposition(publishedAs: animation.url))
       }
@@ -312,7 +312,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           published.append(exported)
         }
       }
-      config.recordManifest(for: video, files: published, date: referenceDate)
+      await config.recordManifest(for: video, files: published, date: referenceDate)
 
       return MosaicGenerationOutcome(
         url: mosaicURL, disposition: primary.disposition(publishedAs: mosaicURL))
@@ -1023,7 +1023,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       loopCount: config.animationLoopCount,
       stamp: config.sourceStamp(for: video, target: .animation(config.animatedFormat)))
     // After the file is in place; a failure is logged only (2.5.0, I-81).
-    return config.finishOutput(published, role: .animation, video: video)
+    return await config.finishOutput(published, role: .animation, video: video)
   }
 
   private func releaseProgressHandler(videoID: UUID, revision: UUID?) {
@@ -1158,8 +1158,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
     let mosaicURL = try await transaction.commitAsync()
     // After the output is in place, inside the folder's access grant; a failure is logged only.
-    SceneSidecarStore.record(options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
-    return config.finishOutput(mosaicURL, role: .mosaic, video: video)
+    await SceneSidecarStore.record(options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
+    return await config.finishOutput(mosaicURL, role: .mosaic, video: video)
   }
 
   /// What goes in the sidecar of a mosaic; `nil` when analysis did not run.

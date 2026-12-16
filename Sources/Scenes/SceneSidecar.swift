@@ -82,7 +82,11 @@ public enum SceneSidecarStore {
 
   /// Writes the sidecar when scenes and `writeSidecar` are on. A failure is logged and swallowed:
   /// a sidecar never fails a generation.
-  static func record(options: SceneOptions, forOutput output: URL, sidecar: SceneSidecar?) {
+  ///
+  /// Runs off the caller's actor: on a network share or an iCloud folder the publication waits for
+  /// the volume.
+  @concurrent
+  static func record(options: SceneOptions, forOutput output: URL, sidecar: SceneSidecar?) async {
     guard options.mode == .on, options.writeSidecar, let sidecar else { return }
     do {
       try write(sidecar, forOutput: output)

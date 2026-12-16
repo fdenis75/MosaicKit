@@ -30,10 +30,11 @@ public struct OutputFileMetadata: Codable, Sendable, Hashable {
   /// Write the source's file name and `MosaicKit <version>` inside the file:
   /// - still images (HEIC, JPEG, PNG): XMP (`xmp:CreatorTool`, `dc:source`) and the TIFF
   ///   `Software` tag;
+  /// - a GIF animation: XMP on its first frame;
   /// - preview movies (`.native`, `.sjs` and `.ffmpeg` export): the movie's software and description
   ///   metadata.
   ///
-  /// A WebP mosaic or animation, a GIF and an animated WebP have nowhere to put it (the WebP
+  /// A WebP mosaic, a HEICS animation and an animated WebP have nowhere to put it (the WebP
   /// encoder is injected and writes pixels only): they are left as they are and the plan warns
   /// (``OutputWarning/sourceInfoNotEmbedded(format:)``).
   public var embedSourceInfo: Bool

@@ -257,7 +257,8 @@ public enum OutputManifestStore {
   /// Writes the manifest of `output` through ``OutputTransaction``, replacing an earlier one.
   /// A failure is logged and swallowed: a manifest never fails a generation (the next run just
   /// finds none and makes the output again).
-  static func record(_ manifest: OutputManifest, forOutput output: URL) {
+  @concurrent
+  static func record(_ manifest: OutputManifest, forOutput output: URL) async {
     do {
       let target = url(forOutput: output)
       let transaction = try OutputTransaction(finalURL: target, overwrite: true)
@@ -298,13 +299,13 @@ extension MosaicConfiguration {
   /// added when the run wrote one.
   func recordManifest(
     for video: VideoInput, files: [PublishedOutput], date: Date
-  ) {
+  ) async {
     guard writeManifest, let primary = files.first else { return }
     var files = files
     if scenes.mode == .on, scenes.writeSidecar {
       files.append(PublishedOutput(role: .sceneSidecar, url: SceneSidecarStore.url(forOutput: primary.url)))
     }
-    OutputManifestStore.record(
+    await OutputManifestStore.record(
       OutputManifest(
         kind: .mosaic, configId: configId, runDate: date, source: .init(video: video),
         outputs: OutputManifest.entries(files), mosaicConfiguration: strippingBookmarks()),
@@ -314,13 +315,13 @@ extension MosaicConfiguration {
 
 extension PreviewConfiguration {
   /// Writes the manifest of a run when ``writeManifest`` is on.
-  func recordManifest(for video: VideoInput, output: PublishedOutput, date: Date) {
+  func recordManifest(for video: VideoInput, output: PublishedOutput, date: Date) async {
     guard writeManifest else { return }
     var files = [output]
     if scenes.mode == .on, scenes.writeSidecar {
       files.append(PublishedOutput(role: .sceneSidecar, url: SceneSidecarStore.url(forOutput: output.url)))
     }
-    OutputManifestStore.record(
+    await OutputManifestStore.record(
       OutputManifest(
         kind: .preview, configId: configId, runDate: date, source: .init(video: video),
         outputs: OutputManifest.entries(files), previewConfiguration: strippingBookmarks()),

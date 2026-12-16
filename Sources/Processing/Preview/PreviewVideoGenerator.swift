@@ -156,7 +156,7 @@ public actor PreviewVideoGenerator {
 
     // The preview will be written: fail now if the folder can't be written to or the volume is
     // full, not after the composition and export (2.5.0, I-80).
-    try config.preflight(directories: [planned.url.deletingLastPathComponent()])
+    try await config.preflightOffActor(directories: [planned.url.deletingLastPathComponent()])
 
     // Create cancellation token
     let token = CancellationToken()
@@ -201,8 +201,8 @@ public actor PreviewVideoGenerator {
         let published =
           planned.disposition(publishedAs: outcome.url) == .skipped
           ? PublishedOutput(role: .preview, url: outcome.url)
-          : config.finishOutput(outcome.url, video: video)
-        config.recordManifest(for: video, output: published, date: config.runDate ?? Date())
+          : await config.finishOutput(outcome.url, video: video)
+        await config.recordManifest(for: video, output: published, date: config.runDate ?? Date())
 
         // Report completion
         handler?(
@@ -481,7 +481,7 @@ struct PreviewGenerationLogic {
     }
 
     if let sceneReport {
-      SceneSidecarStore.record(
+      await SceneSidecarStore.record(
         options: config.scenes, forOutput: returnURL,
         sidecar: SceneSidecar(
           fingerprint: sceneFingerprint, detector: sceneReport.detector,
@@ -1656,7 +1656,7 @@ struct PreviewGenerationLogic {
     )
 
     if cancellationCheck() { throw PreviewError.cancelled }
-    return try await transaction.commitAsync()
+    return try await transaction.commitAsync(isCancelled: cancellationCheck)
   }
 
   /// Prepare the output URL: create the output directory and return the full file URL
@@ -1918,7 +1918,7 @@ struct PreviewGenerationLogic {
       // The checkpoint can be on another volume than the destination: move, then publish.
       try FileManager.default.moveItem(at: outputURL, to: transaction.stagingURL)
     }
-    let publishedURL = try await transaction.commitAsync()
+    let publishedURL = try await transaction.commitAsync(isCancelled: cancellationCheck)
     checkpoint?.discard()
     return publishedURL
   }

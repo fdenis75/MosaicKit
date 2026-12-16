@@ -187,7 +187,7 @@ enum FFmpegEncoder {
       )
 
       if cancellationCheck() { throw PreviewError.cancelled }
-      return try await transaction.commitAsync()
+      return try await transaction.commitAsync(isCancelled: cancellationCheck)
 
     #else
       throw PreviewError.invalidConfiguration("FFmpeg export is only supported on macOS")

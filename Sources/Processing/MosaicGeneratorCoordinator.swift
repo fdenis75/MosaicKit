@@ -430,13 +430,14 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
     logger.debug("🎬 Starting mosaic generation for \(fileURLs.count) file URLs")
     // Sources that would write the file of an earlier source of the batch fail instead (2.3.0).
     // The names only need the URLs, so nothing is inspected for it.
+    // Captured before any suspension: a cancel during the sweep must still stop this batch.
+    let epoch = batchEpoch
     let plan = config.planOutputs(
       for: fileURLs.map { VideoInput(canonicalID: UUID(), url: $0) }, runDate: nil,
       inspectDisk: false)
     let blocked = plan.blockedSources()
     // What interrupted runs left behind in these folders (2.5.0, I-79).
     await config.sweepStaleStaging(directories: plan.entries.map(\.directory))
-    let epoch = batchEpoch
     let signpostVideoID = signposter.makeSignpostID()
     return try await runBatch(
       fileURLs, config: config, epoch: epoch,
@@ -620,11 +621,11 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
     let config = resolved.withRunDate().withBatch(videos)
     logger.debug("🎬 Starting mosaic generation for \(videos.count) videos")
     // Videos that would write the file of an earlier video of the batch fail instead (2.3.0).
+    let epoch = batchEpoch  // before any suspension: a cancel during the sweep must still stop this batch
     let plan = config.planOutputs(for: videos, runDate: nil, inspectDisk: false)
     let blocked = plan.blockedVideos()
     // What interrupted runs left behind in these folders (2.5.0, I-79).
     await config.sweepStaleStaging(directories: plan.entries.map(\.directory))
-    let epoch = batchEpoch
     let signpostVideoID = signposter.makeSignpostID()
     return try await runBatch(
       videos, config: config, epoch: epoch,

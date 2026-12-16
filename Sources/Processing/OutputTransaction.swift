@@ -111,14 +111,18 @@ internal struct OutputTransaction: Sendable {
   /// export, the generator actor for a mosaic). A local publication is one `rename(2)` and stays
   /// where it is.
   @discardableResult
-  internal func commitAsync() async throws -> URL {
+  ///
+  /// - Parameter isCancelled: polled between the chunks of a copy, for a caller whose cancellation
+  ///   is a token and not the task's (the preview generator's `cancel(for:)`). A stop throws
+  ///   `CancellationError` and removes the partial copy.
+  internal func commitAsync(isCancelled: (@Sendable () -> Bool)? = nil) async throws -> URL {
     if strategy == .localAtomic { return try commit() }
-    return try await commitOffActor()
+    return try await commitOffActor(isCancelled: isCancelled)
   }
 
   @concurrent
-  private func commitOffActor() async throws -> URL {
-    try commit()
+  private func commitOffActor(isCancelled: (@Sendable () -> Bool)?) async throws -> URL {
+    try commit(isCancelled: isCancelled)
   }
 
   /// Publishes the staging file and returns the URL it now has: ``finalURL``, or with
@@ -128,7 +132,7 @@ internal struct OutputTransaction: Sendable {
   /// block while a file is copied to a share or the file coordinator answers. Async callers use
   /// ``commitAsync()``.
   @discardableResult
-  internal func commit() throws -> URL {
+  internal func commit(isCancelled: (@Sendable () -> Bool)? = nil) throws -> URL {
     // Publication happens inside the grant; `discard()` (always deferred by callers) releases it.
     try Task.checkCancellation()
     let attributes = try FileManager.default.attributesOfItem(atPath: stagingURL.path)
@@ -141,7 +145,7 @@ internal struct OutputTransaction: Sendable {
     case .remoteStaged:
       guard let hiddenURL else { throw MosaicError.processingFailed("No staging copy path") }
       do {
-        try copyInChunks(from: stagingURL, to: hiddenURL)
+        try copyInChunks(from: stagingURL, to: hiddenURL, isCancelled: isCancelled)
         return try publishLocally(from: hiddenURL)
       } catch {
         try? FileManager.default.removeItem(at: hiddenURL)
@@ -265,7 +269,9 @@ internal struct OutputTransaction: Sendable {
 
   /// Copies `source` to `destination` sequentially, checking for cancellation between chunks, and
   /// removes the partial copy if it stops. The data is flushed before the rename that publishes it.
-  private func copyInChunks(from source: URL, to destination: URL) throws {
+  private func copyInChunks(
+    from source: URL, to destination: URL, isCancelled: (@Sendable () -> Bool)?
+  ) throws {
     let fileManager = FileManager.default
     guard fileManager.createFile(atPath: destination.path, contents: nil) else {
       throw MosaicError.processingFailed(
@@ -278,6 +284,7 @@ internal struct OutputTransaction: Sendable {
       defer { try? writer.close() }
       while true {
         try Task.checkCancellation()
+        if isCancelled?() == true { throw CancellationError() }
         guard let chunk = try reader.read(upToCount: Self.copyChunkSize), !chunk.isEmpty else {
           break
         }

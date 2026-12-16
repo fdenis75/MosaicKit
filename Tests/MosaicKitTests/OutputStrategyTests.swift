@@ -206,6 +206,22 @@ struct OutputStrategyTests {
     #expect(names(in: directory).isEmpty)
   }
 
+  @Test("A cancellation token (the preview generator's) stops a copy to a share too")
+  func remoteStagedTokenCancellation() async throws {
+    let directory = try scratch()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let finalURL = directory.appendingPathComponent("out.bin")
+    try await OutputStrategy.$forced.withValue(.remoteStaged) {
+      let transaction = try OutputTransaction(finalURL: finalURL, overwrite: false)
+      defer { transaction.discard() }
+      try Data(repeating: 7, count: 1024).write(to: transaction.stagingURL)
+      await #expect(throws: CancellationError.self) {
+        try await transaction.commitAsync(isCancelled: { true })
+      }
+    }
+    #expect(names(in: directory).isEmpty)
+  }
+
   // MARK: Coordinated
 
   @Test("Coordinated: staged outside the folder, published under a file coordinator, per policy")

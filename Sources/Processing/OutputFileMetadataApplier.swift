@@ -177,7 +177,8 @@ extension MosaicConfiguration {
 
   /// Sets the source's dates and the Finder tags on a published mosaic or animation, and returns
   /// what the file now carries (2.5.0, I-81).
-  func finishOutput(_ url: URL, role: PlannedOutput.Role, video: VideoInput) -> PublishedOutput {
+  @concurrent
+  func finishOutput(_ url: URL, role: PlannedOutput.Role, video: VideoInput) async -> PublishedOutput {
     let target: OutputFileMetadata.Target
     switch role {
     case .mosaic: target = .still(format)
@@ -198,7 +199,8 @@ extension PreviewConfiguration {
   }
 
   /// Sets the source's dates and the Finder tags on a published preview.
-  func finishOutput(_ url: URL, video: VideoInput) -> PublishedOutput {
+  @concurrent
+  func finishOutput(_ url: URL, video: VideoInput) async -> PublishedOutput {
     PublishedOutput(
       role: .preview, url: url,
       metadata: fileMetadata.finish(

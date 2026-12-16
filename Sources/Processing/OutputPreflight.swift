@@ -91,6 +91,13 @@ extension MosaicConfiguration {
   /// The free space a run must find: ``minimumFreeSpace``, nothing when it is `nil`.
   internal var effectiveMinimumFreeSpace: Int64? { minimumFreeSpace }
 
+  /// ``preflight(directories:)`` off the generator actor: it asks the volume, which on an
+  /// unresponsive share can take as long as the mount's timeout (rules card #6).
+  @concurrent
+  internal nonisolated func preflightOffActor(directories: [URL]) async throws {
+    try preflight(directories: directories)
+  }
+
   /// Throws the typed error for the first problem with writing into `directories`.
   internal func preflight(directories: [URL]) throws {
     var seen = Set<String>()
@@ -110,6 +117,12 @@ extension PreviewConfiguration {
   /// The free space a run must find: ``minimumFreeSpace``, else 500 MB. `0` turns the check off.
   internal var effectiveMinimumFreeSpace: Int64? {
     minimumFreeSpace ?? OutputPreflight.defaultPreviewMinimumFreeSpace
+  }
+
+  /// ``preflight(directories:)`` off the generator actor; see the mosaic counterpart.
+  @concurrent
+  internal nonisolated func preflightOffActor(directories: [URL]) async throws {
+    try preflight(directories: directories)
   }
 
   /// Throws the typed error for the first problem with writing into `directories`.
