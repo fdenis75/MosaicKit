@@ -7,13 +7,16 @@ import UniformTypeIdentifiers
 /// write to an `OutputTransaction` staging URL and publish it themselves.
 enum ImageFileWriter {
   /// Writes `image` to `url` as `format`. `compressionQuality` (0…1) applies to the lossy formats.
-  /// `reportedURL` is the final location named in a `MosaicError.saveFailed`.
+  /// `reportedURL` is the final location named in a `MosaicError.saveFailed`. A `stamp` is written
+  /// inside the file as XMP and the TIFF `Software` tag (``OutputFileMetadata/embedSourceInfo``);
+  /// WebP, whose encoder is injected, takes none.
   static func write(
     _ image: CGImage,
     format: OutputFormat,
     compressionQuality: Double,
     to url: URL,
-    reportedURL: URL
+    reportedURL: URL,
+    stamp: SourceStamp? = nil
   ) throws {
     if format == .webp {
       guard let encoder = MosaicKitWebPSupport.encoder else {
@@ -49,7 +52,12 @@ enum ImageFileWriter {
       options[kCGImagePropertyHasAlpha as String] = false
     }
 
-    CGImageDestinationAddImage(destination, image, options as CFDictionary)
+    if let stamp {
+      options.merge(stamp.tiffProperties) { current, _ in current }
+      CGImageDestinationAddImageAndMetadata(destination, image, stamp.xmp(), options as CFDictionary)
+    } else {
+      CGImageDestinationAddImage(destination, image, options as CFDictionary)
+    }
 
     if !CGImageDestinationFinalize(destination) {
       throw MosaicError.saveFailed(reportedURL, NSError(domain: "com.mosaicKit", code: -1))

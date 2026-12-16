@@ -244,6 +244,10 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// (the default) checks only that the folder is writable.
   public var minimumFreeSpace: Int64?
 
+  /// Metadata the output files carry: the source's dates, the source's name and the tool inside
+  /// the file, Finder tags (2.5.0, I-81). Everything is off by default. See ``OutputFileMetadata``.
+  public var fileMetadata: OutputFileMetadata = .none
+
   /// `outputdirectory` under the spelling `PreviewConfiguration` uses. The saved key is still
   /// `outputdirectory`.
   public var outputDirectory: URL? {
@@ -317,7 +321,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       reduceSourceReads, scenes, sceneMarking, existingOutputPolicy,
       sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization,
       animationFilenameTemplate, animationOutputDirectoryTemplate, animationLoopCount,
-      writeManifest, staleStagingMaxAge, minimumFreeSpace
+      writeManifest, staleStagingMaxAge, minimumFreeSpace, fileMetadata
   }
 
   public init(from decoder: Decoder) throws {
@@ -391,6 +395,8 @@ public struct MosaicConfiguration: Codable, Sendable {
       ? try container.decodeIfPresent(TimeInterval.self, forKey: .staleStagingMaxAge)
       : OutputMaintenance.defaultStagingAge
     minimumFreeSpace = try container.decodeIfPresent(Int64.self, forKey: .minimumFreeSpace)
+    fileMetadata =
+      try container.decodeIfPresent(OutputFileMetadata.self, forKey: .fileMetadata) ?? .none
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -430,6 +436,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encode(writeManifest, forKey: .writeManifest)
     try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
     try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
+    try container.encode(fileMetadata, forKey: .fileMetadata)
   }
 
   // MARK: - Initialization

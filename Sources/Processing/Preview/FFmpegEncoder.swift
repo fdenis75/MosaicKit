@@ -145,11 +145,15 @@ enum FFmpegEncoder {
         config.ffmpegEncodingOptions
         ?? FFmpegEncodingOptions.from(quality: config.compressionQuality, format: config.format)
 
-      let args = options.buildArguments(
+      var args = options.buildArguments(
         inputURL: tempURL,
         outputURL: outputURL,
         includeAudio: config.includeAudio
       )
+      // The source and the tool inside the container, before the output path (2.5.0, I-81).
+      if let stamp = config.sourceStamp(for: video) {
+        args.insert(contentsOf: stamp.ffmpegArguments, at: args.count - 1)
+      }
 
       // Remove any partial output from a previous failed attempt
       if FileManager.default.fileExists(atPath: outputURL.path) {

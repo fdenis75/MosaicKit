@@ -193,7 +193,13 @@ public actor PreviewVideoGenerator {
           }
         )
 
-        config.recordManifest(for: video, output: outcome.url, date: config.runDate ?? Date())
+        // A file that was already there is left as it is: only what this run wrote gets its dates
+        // and tags (2.5.0, I-81).
+        let published =
+          planned.disposition(publishedAs: outcome.url) == .skipped
+          ? PublishedOutput(role: .preview, url: outcome.url)
+          : config.finishOutput(outcome.url, video: video)
+        config.recordManifest(for: video, output: published, date: config.runDate ?? Date())
 
         // Report completion
         handler?(
@@ -1565,6 +1571,7 @@ struct PreviewGenerationLogic {
     // SJSAssetExportSession only reads the asset during the export call below.
     nonisolated(unsafe) let compositionAsset = composition as AVAsset
     nonisolated(unsafe) let exportAudioMix = audioMix as AVAudioMix?
+    nonisolated(unsafe) let stampItems = config.sourceStamp(for: video)?.movieMetadata() ?? []
 
     let exportTask: Task<Void, Error>
     if let vc = videoComposition {
@@ -1572,6 +1579,7 @@ struct PreviewGenerationLogic {
       exportTask = Task.detached(priority: .userInitiated) {
         try await exporter.export(
           asset: compositionAsset,
+          metadata: stampItems,
           audioOutputSettings: AudioOutputSettings.default.settingsDictionary,
           mix: exportAudioMix,
           videoOutputSettings: videoConfig.settingsDictionary,
@@ -1584,6 +1592,7 @@ struct PreviewGenerationLogic {
       exportTask = Task.detached(priority: .userInitiated) {
         try await exporter.export(
           asset: compositionAsset,
+          metadata: stampItems,
           audio: .default,
           mix: exportAudioMix,
           video: videoConfig,
@@ -1783,6 +1792,9 @@ struct PreviewGenerationLogic {
 
     exportSession.outputURL = outputURL
     exportSession.outputFileType = config.format.avFileType
+    if let stamp = config.sourceStamp(for: video) {
+      exportSession.metadata = stamp.movieMetadata()
+    }
 
     #if os(macOS)
       // A resumable export rejects parallelized export.

@@ -148,11 +148,15 @@ public struct OutputManifest: Codable, Sendable {
     public var name: String
     /// The file's path when it was written. Prefer `name` next to the manifest if the folder moved.
     public var path: String
+    /// What ``OutputFileMetadata`` did to the file (`sourceDates`, `sourceInfo`, `finderTags`;
+    /// 2.5.0). Empty when nothing was asked for.
+    public var metadata: [String]
 
-    public init(role: String, name: String, path: String) {
+    public init(role: String, name: String, path: String, metadata: [String] = []) {
       self.role = role
       self.name = name
       self.path = path
+      self.metadata = metadata
     }
 
     public init(from decoder: Decoder) throws {
@@ -160,6 +164,7 @@ public struct OutputManifest: Codable, Sendable {
       role = try c.decodeIfPresent(String.self, forKey: .role) ?? ""
       name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
       path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
+      metadata = try c.decodeIfPresent([String].self, forKey: .metadata) ?? []
     }
   }
 
@@ -278,8 +283,12 @@ public enum OutputManifestStore {
 
 extension OutputManifest {
   /// The files of a run as manifest entries.
-  fileprivate static func entries(_ files: [(role: PlannedOutput.Role, url: URL)]) -> [Output] {
-    files.map { Output(role: $0.role.rawValue, name: $0.url.lastPathComponent, path: $0.url.path) }
+  fileprivate static func entries(_ files: [PublishedOutput]) -> [Output] {
+    files.map {
+      Output(
+        role: $0.role.rawValue, name: $0.url.lastPathComponent, path: $0.url.path,
+        metadata: $0.metadata.map(\.rawValue))
+    }
   }
 }
 
@@ -288,12 +297,12 @@ extension MosaicConfiguration {
   /// published (the first is the primary one the manifest sits next to); a scene sidecar is
   /// added when the run wrote one.
   func recordManifest(
-    for video: VideoInput, files: [(role: PlannedOutput.Role, url: URL)], date: Date
+    for video: VideoInput, files: [PublishedOutput], date: Date
   ) {
     guard writeManifest, let primary = files.first else { return }
     var files = files
     if scenes.mode == .on, scenes.writeSidecar {
-      files.append((.sceneSidecar, SceneSidecarStore.url(forOutput: primary.url)))
+      files.append(PublishedOutput(role: .sceneSidecar, url: SceneSidecarStore.url(forOutput: primary.url)))
     }
     OutputManifestStore.record(
       OutputManifest(
@@ -305,16 +314,16 @@ extension MosaicConfiguration {
 
 extension PreviewConfiguration {
   /// Writes the manifest of a run when ``writeManifest`` is on.
-  func recordManifest(for video: VideoInput, output: URL, date: Date) {
+  func recordManifest(for video: VideoInput, output: PublishedOutput, date: Date) {
     guard writeManifest else { return }
-    var files: [(role: PlannedOutput.Role, url: URL)] = [(.preview, output)]
+    var files = [output]
     if scenes.mode == .on, scenes.writeSidecar {
-      files.append((.sceneSidecar, SceneSidecarStore.url(forOutput: output)))
+      files.append(PublishedOutput(role: .sceneSidecar, url: SceneSidecarStore.url(forOutput: output.url)))
     }
     OutputManifestStore.record(
       OutputManifest(
         kind: .preview, configId: configId, runDate: date, source: .init(video: video),
         outputs: OutputManifest.entries(files), previewConfiguration: self),
-      forOutput: output)
+      forOutput: output.url)
   }
 }

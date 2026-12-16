@@ -27,6 +27,14 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
   /// The volume has less free space than ``MosaicConfiguration/minimumFreeSpace`` (or a preview's
   /// default) asks for (2.5.0, I-80). Both figures are in bytes.
   case lowFreeSpace(folder: URL, availableBytes: Int64, requiredBytes: Int64)
+  /// ``OutputFileMetadata/copySourceDates`` is on but the source is remote: it has no dates, so
+  /// the output keeps its own (2.5.0, I-81).
+  case sourceDatesUnavailable
+  /// ``OutputFileMetadata/embedSourceInfo`` is on but the output's format has nowhere to put it
+  /// (WebP, HEICS animation): the file is left as it is (2.5.0, I-81).
+  case sourceInfoNotEmbedded(format: String)
+  /// ``OutputFileMetadata/finderTags`` is set but Finder tags exist on macOS only (2.5.0, I-81).
+  case finderTagsUnavailable
 
   public var description: String {
     switch self {
@@ -48,6 +56,12 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
     case .lowFreeSpace(let folder, let available, let required):
       return
         "\(folder.path) has \(available / 1_048_576) MB free; \(required / 1_048_576) MB are required"
+    case .sourceDatesUnavailable:
+      return "The source is remote and has no dates to copy: the output keeps its own"
+    case .sourceInfoNotEmbedded(let format):
+      return "A \(format) file cannot carry the source's name and the tool: nothing is embedded"
+    case .finderTagsUnavailable:
+      return "Finder tags exist on macOS only: the output is not tagged"
     }
   }
 }
@@ -98,6 +112,9 @@ public struct PlannedOutput: Sendable, Hashable {
   public let requestedURL: URL
   /// The file that is already there: the one skipped, replaced or avoided.
   public let existingURL: URL?
+  /// What ``OutputFileMetadata`` will apply to this file (2.5.0, I-81); empty for a skipped file,
+  /// a manifest and a sidecar, and when nothing is asked for.
+  public let metadata: [OutputMetadataKind]
 }
 
 /// What a generation plans for one video: its folder, its files and what it noticed.

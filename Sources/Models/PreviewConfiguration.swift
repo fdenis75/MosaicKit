@@ -225,6 +225,10 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// ``planOutputs(for:runDate:)`` reports the same as warnings.
   public var minimumFreeSpace: Int64?
 
+  /// Metadata the output files carry: the source's dates, the source's name and the tool inside
+  /// the file, Finder tags (2.5.0, I-81). Everything is off by default. See ``OutputFileMetadata``.
+  public var fileMetadata: OutputFileMetadata = .none
+
   /// Scene-aware sampling: where the extracts come from. Off by default; off changes no output.
   /// The default file name is the same either way; `{scenes}` in `filenameTemplate` resolves to
   /// `scenes` or `noscenes`.
@@ -300,7 +304,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     case enableResumableExport, resumableExportDirectory
     case scenes
     case sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization, writeManifest
-    case staleStagingMaxAge, minimumFreeSpace
+    case staleStagingMaxAge, minimumFreeSpace, fileMetadata
   }
 
   // MARK: - Initialization
@@ -506,6 +510,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
       ? try container.decodeIfPresent(TimeInterval.self, forKey: .staleStagingMaxAge)
       : OutputMaintenance.defaultStagingAge
     minimumFreeSpace = try container.decodeIfPresent(Int64.self, forKey: .minimumFreeSpace)
+    fileMetadata =
+      try container.decodeIfPresent(OutputFileMetadata.self, forKey: .fileMetadata) ?? .none
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -543,6 +549,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encode(writeManifest, forKey: .writeManifest)
     try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
     try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
+    try container.encode(fileMetadata, forKey: .fileMetadata)
   }
 
   // MARK: - Extract Calculation
