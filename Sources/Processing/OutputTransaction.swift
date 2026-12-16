@@ -86,7 +86,8 @@ internal struct OutputTransaction: Sendable {
       self.stagingURL = OutputStaging.localDirectory.appendingPathComponent(name)
       self.hiddenURL =
         strategy == .remoteStaged
-        ? directory.appendingPathComponent("\(OutputStaging.prefix)\(UUID().uuidString).\(finalURL.pathExtension)")
+        ? directory.appendingPathComponent(
+          "\(OutputStaging.prefix)\(UUID().uuidString).\(finalURL.pathExtension)")
         : nil
     } else {
       self.stagingURL = directory.appendingPathComponent(name)

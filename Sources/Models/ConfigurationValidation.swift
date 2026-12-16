@@ -110,9 +110,10 @@ extension MosaicConfiguration {
       throw MosaicError.invalidConfiguration("animationLoopCount must be between 0 and 65535")
     }
     guard
-      outputFolderLayout != .template || !(outputDirectoryTemplate ?? "").trimmingCharacters(
-        in: .whitespaces
-      ).isEmpty
+      outputFolderLayout != .template
+        || !(outputDirectoryTemplate ?? "").trimmingCharacters(
+          in: .whitespaces
+        ).isEmpty
     else {
       throw MosaicError.invalidConfiguration(
         "outputFolderLayout is template but outputDirectoryTemplate is not set")
@@ -156,7 +157,8 @@ extension MosaicConfiguration {
     }
     // A name over 255 bytes can't be written (I-71); fail now, before decoding.
     let entry = plannedEntry(for: video, date: runDate ?? Date(), inspectDisk: false)
-    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } }) {
+    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } })
+    {
       throw MosaicError.invalidConfiguration(long.description)
     }
     return entry
@@ -278,7 +280,8 @@ extension PreviewConfiguration {
     }
     // A name over 255 bytes can't be written (I-71); fail now, before composing.
     let entry = plannedEntry(for: video, date: runDate ?? Date(), inspectDisk: false)
-    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } }) {
+    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } })
+    {
       throw PreviewError.invalidConfiguration(long.description)
     }
     return entry
@@ -326,9 +329,10 @@ extension PreviewConfiguration {
         "A preview has no configuration subfolder: use automatic, baseFolder or template")
     }
     guard
-      outputFolderLayout != .template || !(outputDirectoryTemplate ?? "").trimmingCharacters(
-        in: .whitespaces
-      ).isEmpty
+      outputFolderLayout != .template
+        || !(outputDirectoryTemplate ?? "").trimmingCharacters(
+          in: .whitespaces
+        ).isEmpty
     else {
       throw PreviewError.invalidConfiguration(
         "outputFolderLayout is template but outputDirectoryTemplate is not set")

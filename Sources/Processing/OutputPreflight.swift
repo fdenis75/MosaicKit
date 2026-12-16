@@ -53,7 +53,8 @@ internal enum OutputPreflight {
       let ancestor = existingAncestor(of: directory)
       var isDirectory: ObjCBool = false
       let exists = FileManager.default.fileExists(atPath: ancestor.path, isDirectory: &isDirectory)
-      if !exists || !isDirectory.boolValue || !FileManager.default.isWritableFile(atPath: ancestor.path) {
+      let writable = FileManager.default.isWritableFile(atPath: ancestor.path)
+      if !exists || !isDirectory.boolValue || !writable {
         findings.append(.notWritable(ancestor))
       }
       guard let required = minimumFreeSpace, required > 0 else { return findings }
@@ -102,11 +103,14 @@ extension MosaicConfiguration {
   internal func preflight(directories: [URL]) throws {
     var seen = Set<String>()
     for directory in directories where seen.insert(directory.standardizedFileURL.path).inserted {
-      for finding in OutputPreflight.inspect(directory: directory, minimumFreeSpace: effectiveMinimumFreeSpace) {
+      let findings = OutputPreflight.inspect(
+        directory: directory, minimumFreeSpace: effectiveMinimumFreeSpace)
+      for finding in findings {
         switch finding {
         case .notWritable(let folder): throw MosaicError.outputNotWritable(folder)
         case .lowFreeSpace(let folder, let available, let required):
-          throw MosaicError.insufficientDiskSpace(folder, availableBytes: available, requiredBytes: required)
+          throw MosaicError.insufficientDiskSpace(
+            folder, availableBytes: available, requiredBytes: required)
         }
       }
     }
@@ -129,11 +133,14 @@ extension PreviewConfiguration {
   internal func preflight(directories: [URL]) throws {
     var seen = Set<String>()
     for directory in directories where seen.insert(directory.standardizedFileURL.path).inserted {
-      for finding in OutputPreflight.inspect(directory: directory, minimumFreeSpace: effectiveMinimumFreeSpace) {
+      let findings = OutputPreflight.inspect(
+        directory: directory, minimumFreeSpace: effectiveMinimumFreeSpace)
+      for finding in findings {
         switch finding {
         case .notWritable(let folder): throw PreviewError.outputNotWritable(folder)
         case .lowFreeSpace(let folder, let available, let required):
-          throw PreviewError.insufficientDiskSpace(folder, availableBytes: available, requiredBytes: required)
+          throw PreviewError.insufficientDiskSpace(
+            folder, availableBytes: available, requiredBytes: required)
         }
       }
     }

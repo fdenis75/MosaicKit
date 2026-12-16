@@ -621,7 +621,8 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
     let config = resolved.withRunDate().withBatch(videos)
     logger.debug("🎬 Starting mosaic generation for \(videos.count) videos")
     // Videos that would write the file of an earlier video of the batch fail instead (2.3.0).
-    let epoch = batchEpoch  // before any suspension: a cancel during the sweep must still stop this batch
+    // Before any suspension: a cancel during the sweep must still stop this batch.
+    let epoch = batchEpoch
     let plan = config.planOutputs(for: videos, runDate: nil, inspectDisk: false)
     let blocked = plan.blockedVideos()
     // What interrupted runs left behind in these folders (2.5.0, I-79).

@@ -200,7 +200,9 @@ public struct AnimatedGifGenerator: Sendable {
   }
 
   /// `loopCount` 0 is forever, as ImageIO's loop count is.
-  private static func containerProperties(for format: AnimatedFormat, loopCount: Int) -> [String: Any] {
+  private static func containerProperties(for format: AnimatedFormat, loopCount: Int) -> [String:
+    Any]
+  {
     switch format {
     case .gif:
       return [

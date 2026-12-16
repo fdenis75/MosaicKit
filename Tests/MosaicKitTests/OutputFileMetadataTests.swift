@@ -48,9 +48,15 @@ struct OutputFileMetadataTests {
       let metadata = CGImageSourceCopyMetadataAtIndex(imageSource, 0, nil)
     else { return (nil, nil) }
     func value(_ prefix: String, _ name: String) -> String? {
-      CGImageMetadataCopyStringValueWithPath(metadata, nil, "\(prefix):\(name)" as CFString) as String?
+      CGImageMetadataCopyStringValueWithPath(metadata, nil, "\(prefix):\(name)" as CFString)
+        as String?
     }
     return (value("xmp", "CreatorTool"), value("dc", "source"))
+  }
+
+  private static func isSourceInfoWarning(_ warning: OutputWarning) -> Bool {
+    if case .sourceInfoNotEmbedded = warning { return true }
+    return false
   }
 
   // MARK: Defaults and Codable
@@ -124,7 +130,7 @@ struct OutputFileMetadataTests {
 
     let webp = stillConfig(in: directory, format: .webp, metadata: ask)
     let webpEntry = try #require(webp.planOutputs(for: [clip]).entries.first)
-    #expect(webpEntry.warnings.contains { if case .sourceInfoNotEmbedded = $0 { true } else { false } })
+    #expect(webpEntry.warnings.contains(where: Self.isSourceInfoWarning))
     #expect(!webpEntry.primary.metadata.contains(.sourceInfo))
 
     for format in [AnimatedFormat.heic, .webp] {
@@ -133,7 +139,7 @@ struct OutputFileMetadataTests {
       animated.animatedFormat = format
       let entry = try #require(animated.planOutputs(for: [clip]).entries.first)
       #expect(
-        entry.warnings.contains { if case .sourceInfoNotEmbedded = $0 { true } else { false } },
+        entry.warnings.contains(where: Self.isSourceInfoWarning),
         "\(format)")
     }
   }
@@ -170,7 +176,8 @@ struct OutputFileMetadataTests {
     let config = stillConfig(
       in: directory, format: .jpeg,
       metadata: OutputFileMetadata(embedSourceInfo: true, includeSourcePath: true))
-    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(for: clip, config: config)
+    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(
+      for: clip, config: config)
     #expect(xmpTags(of: outcome.url).source == clip.url.path)
   }
 
@@ -184,7 +191,8 @@ struct OutputFileMetadataTests {
     let config = stillConfig(
       in: directory.appendingPathComponent("out"), format: .jpeg,
       metadata: OutputFileMetadata(copySourceDates: true))
-    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(for: clip, config: config)
+    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(
+      for: clip, config: config)
     let attributes = try FileManager.default.attributesOfItem(atPath: outcome.url.path)
     #expect((attributes[.modificationDate] as? Date)?.timeIntervalSince1970 == 1_650_000_000)
     #expect((attributes[.creationDate] as? Date)?.timeIntervalSince1970 == 1_600_000_000)
@@ -198,7 +206,8 @@ struct OutputFileMetadataTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let (_, clip) = try await fixtureClip()
     let config = stillConfig(in: directory, format: .jpeg, metadata: .none)
-    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(for: clip, config: config)
+    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(
+      for: clip, config: config)
     #expect(xmpTags(of: outcome.url).creator == nil)
     let manifest = try #require(try OutputManifestStore.read(forOutput: outcome.url))
     #expect(manifest.outputs.allSatisfy { $0.metadata.isEmpty })
@@ -211,16 +220,19 @@ struct OutputFileMetadataTests {
     let (source, _) = try await fixtureClip()
     let dated = try datedCopy(of: source, in: directory)
     let clip = try await VideoInput(from: dated)
-    var config = stillConfig(in: directory.appendingPathComponent("out"), format: .jpeg, metadata: .none)
+    var config = stillConfig(
+      in: directory.appendingPathComponent("out"), format: .jpeg, metadata: .none)
     let generator = try MetalMosaicGenerator()
     let first = try await generator.generateReportingOutcome(for: clip, config: config)
-    let before = try FileManager.default.attributesOfItem(atPath: first.url.path)[.modificationDate] as? Date
+    let before =
+      try FileManager.default.attributesOfItem(atPath: first.url.path)[.modificationDate] as? Date
 
     config.existingOutputPolicy = .skip
     config.fileMetadata = OutputFileMetadata(copySourceDates: true, finderTags: ["x"])
     let second = try await generator.generateReportingOutcome(for: clip, config: config)
     #expect(second.disposition == .skipped)
-    let after = try FileManager.default.attributesOfItem(atPath: second.url.path)[.modificationDate] as? Date
+    let after =
+      try FileManager.default.attributesOfItem(atPath: second.url.path)[.modificationDate] as? Date
     #expect(before == after)
   }
 
@@ -231,8 +243,10 @@ struct OutputFileMetadataTests {
       defer { try? FileManager.default.removeItem(at: directory) }
       let (_, clip) = try await fixtureClip()
       let config = stillConfig(
-        in: directory, format: .jpeg, metadata: OutputFileMetadata(finderTags: ["MosaicKit", "Test"]))
-      let outcome = try await MetalMosaicGenerator().generateReportingOutcome(for: clip, config: config)
+        in: directory, format: .jpeg,
+        metadata: OutputFileMetadata(finderTags: ["MosaicKit", "Test"]))
+      let outcome = try await MetalMosaicGenerator().generateReportingOutcome(
+        for: clip, config: config)
       let tags = try outcome.url.resourceValues(forKeys: [.tagNamesKey]).tagNames ?? []
       #expect(Set(tags) == ["MosaicKit", "Test"])
       let manifest = try #require(try OutputManifestStore.read(forOutput: outcome.url))
@@ -250,11 +264,14 @@ struct OutputFileMetadataTests {
     config.gifMode = .gifOnly
     config.animatedFormat = .gif
     config.gifSize = .small
-    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(for: clip, config: config)
+    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(
+      for: clip, config: config)
     #expect(outcome.url.pathExtension == "gif")
     #expect(xmpTags(of: outcome.url).creator == "MosaicKit \(MosaicKitInfo.version)")
   }
 
+  // One preview export covers the movie metadata, the manifest and a bookmarked output folder:
+  // exports running in parallel with the rest of the suite stall easily (I-26), so there is one.
   @Test("A preview movie carries the software and source items")
   func previewMovieMetadata() async throws {
     let directory = try scratch()
@@ -262,17 +279,22 @@ struct OutputFileMetadataTests {
     let (_, clip) = try await fixtureClip()
     var config = PreviewConfiguration(
       targetDuration: 5, density: .xxl, format: .mp4, includeAudio: false,
-      outputDirectory: directory, enableAppLifecycleMonitor: false, enableExportRetry: false)
+      enableAppLifecycleMonitor: false, enableExportRetry: false)
+    config.outputLocation = try OutputLocation.bookmarking(directory)
     config.fileMetadata = OutputFileMetadata(copySourceDates: true, embedSourceInfo: true)
     config.writeManifest = true
     ProcessScheduling.leaveBackground()
     let url = try await PreviewVideoGenerator().generate(for: clip, config: config)
+    #expect(
+      url.deletingLastPathComponent().resolvingSymlinksInPath().path
+        == directory.resolvingSymlinksInPath().path)
     let items = try await AVURLAsset(url: url).load(.metadata)
     var values: [String] = []
     for item in items { if let v = try await item.load(.stringValue) { values.append(v) } }
     #expect(values.contains("MosaicKit \(MosaicKitInfo.version)"))
     #expect(values.contains { $0.contains(clip.url.lastPathComponent) }, "\(values)")
     let manifest = try #require(try OutputManifestStore.read(forOutput: url))
-    #expect(manifest.outputs.first { $0.role == "preview" }?.metadata.contains("sourceInfo") == true)
+    let entry = manifest.outputs.first { $0.role == "preview" }
+    #expect(entry?.metadata.contains("sourceInfo") == true)
   }
 }

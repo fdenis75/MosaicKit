@@ -73,7 +73,8 @@ public struct OutputFileMetadata: Codable, Sendable, Hashable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     copySourceDates = try container.decodeIfPresent(Bool.self, forKey: .copySourceDates) ?? false
     embedSourceInfo = try container.decodeIfPresent(Bool.self, forKey: .embedSourceInfo) ?? false
-    includeSourcePath = try container.decodeIfPresent(Bool.self, forKey: .includeSourcePath) ?? false
+    includeSourcePath =
+      try container.decodeIfPresent(Bool.self, forKey: .includeSourcePath) ?? false
     finderTags = try container.decodeIfPresent([String].self, forKey: .finderTags) ?? []
   }
 }

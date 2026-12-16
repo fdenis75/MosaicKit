@@ -187,7 +187,8 @@ struct OutputPathCorrectionTests {
     config.outputDirectory = root
     config.outputDirectoryTemplate = "{root}/{date}/{time}"
     let clip = video("/Movies/film.mp4")
-    #expect(config.generateOutputDirectory(for: clip).path == "/Volumes/Out/Lib/2026-12-16/01-10-36")
+    #expect(
+      config.generateOutputDirectory(for: clip).path == "/Volumes/Out/Lib/2026-12-16/01-10-36")
     let other = runDate.addingTimeInterval(3600)
     #expect(
       config.generateOutputDirectory(for: clip, referenceDate: other).path

@@ -93,7 +93,8 @@ public enum OutputMaintenance {
         if let enumerator = fileManager.enumerator(
           at: directory, includingPropertiesForKeys: keys, options: [])
         {
-          for case let url as URL in enumerator where url.lastPathComponent.hasPrefix(OutputStaging.prefix) {
+          for case let url as URL in enumerator
+          where url.lastPathComponent.hasPrefix(OutputStaging.prefix) {
             candidates.append(url)
           }
         }

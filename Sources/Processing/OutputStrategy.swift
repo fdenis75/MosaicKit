@@ -141,7 +141,9 @@ internal enum OutputStaging {
   private static let live = Mutex<Set<String>>([])
 
   static func register(_ url: URL) { live.withLock { _ = $0.insert(url.standardizedFileURL.path) } }
-  static func unregister(_ url: URL) { live.withLock { _ = $0.remove(url.standardizedFileURL.path) } }
+  static func unregister(_ url: URL) {
+    live.withLock { _ = $0.remove(url.standardizedFileURL.path) }
+  }
   static func isLive(_ url: URL) -> Bool {
     live.withLock { $0.contains(url.standardizedFileURL.path) }
   }

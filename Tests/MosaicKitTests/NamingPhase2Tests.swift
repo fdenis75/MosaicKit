@@ -285,7 +285,8 @@ struct NamingPhase2MirrorTests {
     var plan = config.planOutputs(for: [clip], runDate: Fixture.runDate)
     #expect(plan.entries[0].directory.path == "/Volumes/Out/Lib/Ep_2")
     // `/Volumes/Out` is not a real volume: the plan (2.5.0) says its folder can't be written to.
-    #expect(plan.warnings.filter { if case .folderNotWritable = $0 { false } else { true } }.isEmpty)
+    #expect(
+      plan.warnings.filter { if case .folderNotWritable = $0 { false } else { true } }.isEmpty)
 
     // `createOutputSubdirectory = false` no longer overrides an explicit layout.
     config.createOutputSubdirectory = false
@@ -350,7 +351,9 @@ struct NamingPhase2SanitizationTests {
   func levels() {
     #expect(NameSanitization.strict.apply(to: sample) == "My_Movie___2020___é__a_b_c")
     #expect(NameSanitization.standard.apply(to: sample) == "My_Movie___2020___é__a-b.c")
-    #expect(NameSanitization.minimal.apply(to: "a/b:c*d?e\"f<g>h|i\\j k (1)") == "a_b_c_d_e_f_g_h_i_j k (1)")
+    #expect(
+      NameSanitization.minimal.apply(to: "a/b:c*d?e\"f<g>h|i\\j k (1)")
+        == "a_b_c_d_e_f_g_h_i_j k (1)")
     #expect(NameSanitization.none.apply(to: "a/b c:d\u{0}e") == "a_b c:d_e")
   }
 
@@ -408,7 +411,8 @@ struct NamingPhase2SanitizationTests {
     var mosaic = Fixture.mosaic()
     mosaic.nameSanitization = .minimal
     let data = try JSONEncoder().encode(mosaic)
-    #expect(try JSONDecoder().decode(MosaicConfiguration.self, from: data).nameSanitization == .minimal)
+    #expect(
+      try JSONDecoder().decode(MosaicConfiguration.self, from: data).nameSanitization == .minimal)
 
     var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     object.removeValue(forKey: "nameSanitization")
@@ -654,7 +658,8 @@ struct NamingPhase2IdentityTests {
     config.filenameTemplate = "{configId}-{name}"
     let clip = Fixture.video("/Movies/a.mp4")
     #expect(
-      config.generateFilename(originalFilename: "a", videoInput: clip) == "\(config.configId)-a.heic")
+      config.generateFilename(originalFilename: "a", videoInput: clip)
+        == "\(config.configId)-a.heic")
   }
 
   /// A configuration that breaks the rule `id`, for each listed rule.
@@ -843,7 +848,8 @@ struct NamingPhase2ManifestTests {
 
   @Test("Only the identity keys are required; unknown keys are ignored")
   func backwardCompatible() throws {
-    let minimal = Data(#"{"formatVersion":1,"kind":"mosaic","configId":"00ff00ff","future":{"x":1}}"#.utf8)
+    let minimal = Data(
+      #"{"formatVersion":1,"kind":"mosaic","configId":"00ff00ff","future":{"x":1}}"#.utf8)
     let manifest = try OutputManifestStore.decode(minimal)
     #expect(manifest.configId == "00ff00ff")
     #expect(manifest.kitVersion == "")

@@ -205,7 +205,8 @@ public struct OutputManifest: Codable, Sendable {
     source = try c.decodeIfPresent(Source.self, forKey: .source) ?? Source(name: "", path: "")
     outputs = try c.decodeIfPresent([Output].self, forKey: .outputs) ?? []
     // The configuration is for reading back; an identity that matched must never fail on it.
-    mosaicConfiguration = try? c.decodeIfPresent(MosaicConfiguration.self, forKey: .mosaicConfiguration)
+    mosaicConfiguration = try? c.decodeIfPresent(
+      MosaicConfiguration.self, forKey: .mosaicConfiguration)
     previewConfiguration = try? c.decodeIfPresent(
       PreviewConfiguration.self, forKey: .previewConfiguration)
   }
@@ -303,7 +304,8 @@ extension MosaicConfiguration {
     guard writeManifest, let primary = files.first else { return }
     var files = files
     if scenes.mode == .on, scenes.writeSidecar {
-      files.append(PublishedOutput(role: .sceneSidecar, url: SceneSidecarStore.url(forOutput: primary.url)))
+      files.append(
+        PublishedOutput(role: .sceneSidecar, url: SceneSidecarStore.url(forOutput: primary.url)))
     }
     await OutputManifestStore.record(
       OutputManifest(
@@ -319,7 +321,8 @@ extension PreviewConfiguration {
     guard writeManifest else { return }
     var files = [output]
     if scenes.mode == .on, scenes.writeSidecar {
-      files.append(PublishedOutput(role: .sceneSidecar, url: SceneSidecarStore.url(forOutput: output.url)))
+      files.append(
+        PublishedOutput(role: .sceneSidecar, url: SceneSidecarStore.url(forOutput: output.url)))
     }
     await OutputManifestStore.record(
       OutputManifest(

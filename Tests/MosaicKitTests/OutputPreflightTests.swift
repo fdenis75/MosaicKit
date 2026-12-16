@@ -221,10 +221,14 @@ struct OutputPreflightTests {
     preview.minimumFreeSpace = -5
     #expect(throws: PreviewError.self) { try preview.validate() }
 
-    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(MosaicConfiguration())) as! [String: Any]
+    var json = try #require(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(MosaicConfiguration()))
+        as? [String: Any])
     json.removeValue(forKey: "minimumFreeSpace")
     #expect(
-      try JSONDecoder().decode(MosaicConfiguration.self, from: JSONSerialization.data(withJSONObject: json))
-        .minimumFreeSpace == nil)
+      try JSONDecoder().decode(
+        MosaicConfiguration.self, from: JSONSerialization.data(withJSONObject: json)
+      )
+      .minimumFreeSpace == nil)
   }
 }

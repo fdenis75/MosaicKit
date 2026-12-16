@@ -67,7 +67,8 @@ struct OutputMaintenanceTests {
     #expect(names(in: directory) == [".mosaickit-fresh.mov"])
 
     try file(".mosaickit-hour2.mov", in: directory, age: 3_600)
-    #expect(OutputMaintenance.removeStaleStaging(in: directory, olderThan: 2 * 3_600).removedCount == 0)
+    #expect(
+      OutputMaintenance.removeStaleStaging(in: directory, olderThan: 2 * 3_600).removedCount == 0)
   }
 
   @Test("A staging file of a running transaction is never swept, however old it looks")
@@ -144,23 +145,33 @@ struct OutputMaintenanceTests {
 
     var off = MosaicConfiguration()
     off.staleStagingMaxAge = nil
-    #expect(try JSONDecoder().decode(MosaicConfiguration.self, from: JSONEncoder().encode(off)).staleStagingMaxAge == nil)
+    #expect(
+      try JSONDecoder().decode(MosaicConfiguration.self, from: JSONEncoder().encode(off))
+        .staleStagingMaxAge == nil)
     var offPreview = PreviewConfiguration()
     offPreview.staleStagingMaxAge = nil
     #expect(
       try JSONDecoder().decode(PreviewConfiguration.self, from: JSONEncoder().encode(offPreview))
         .staleStagingMaxAge == nil)
 
-    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(MosaicConfiguration())) as! [String: Any]
+    var json = try #require(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(MosaicConfiguration()))
+        as? [String: Any])
     json.removeValue(forKey: "staleStagingMaxAge")
     #expect(
-      try JSONDecoder().decode(MosaicConfiguration.self, from: JSONSerialization.data(withJSONObject: json))
-        .staleStagingMaxAge == 86_400)
-    var previewJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(PreviewConfiguration())) as! [String: Any]
+      try JSONDecoder().decode(
+        MosaicConfiguration.self, from: JSONSerialization.data(withJSONObject: json)
+      )
+      .staleStagingMaxAge == 86_400)
+    var previewJSON = try #require(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(PreviewConfiguration()))
+        as? [String: Any])
     previewJSON.removeValue(forKey: "staleStagingMaxAge")
     #expect(
-      try JSONDecoder().decode(PreviewConfiguration.self, from: JSONSerialization.data(withJSONObject: previewJSON))
-        .staleStagingMaxAge == 86_400)
+      try JSONDecoder().decode(
+        PreviewConfiguration.self, from: JSONSerialization.data(withJSONObject: previewJSON)
+      )
+      .staleStagingMaxAge == 86_400)
   }
 
   @Test("A batch sweeps the folders it writes to before it starts, unless switched off")
@@ -176,11 +187,13 @@ struct OutputMaintenanceTests {
     var disabled = config
     disabled.staleStagingMaxAge = nil
     await disabled.sweepStaleStaging(
-      directories: disabled.planOutputs(for: [video], runDate: nil, inspectDisk: false).entries.map(\.directory))
+      directories: disabled.planOutputs(for: [video], runDate: nil, inspectDisk: false).entries.map(
+        \.directory))
     #expect(FileManager.default.fileExists(atPath: stale.path))
 
     await config.sweepStaleStaging(
-      directories: config.planOutputs(for: [video], runDate: nil, inspectDisk: false).entries.map(\.directory))
+      directories: config.planOutputs(for: [video], runDate: nil, inspectDisk: false).entries.map(
+        \.directory))
     #expect(!FileManager.default.fileExists(atPath: stale.path))
 
     // The coordinators call it first thing; an empty batch is enough to see it run.

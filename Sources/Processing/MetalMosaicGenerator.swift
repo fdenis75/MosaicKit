@@ -219,7 +219,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           guard duration.isFinite, duration > 0 else {
             throw MosaicError.invalidVideo("Invalid duration")
           }
-          try await config.preflightOffActor(directories: [animation.url.deletingLastPathComponent()])
+          try await config.preflightOffActor(directories: [
+            animation.url.deletingLastPathComponent()
+          ])
           // The same layout `planMosaic` computes (P2): one shared helper.
           let (_, layout) = try makeLayout(
             for: video, duration: duration, config: config,
@@ -1158,7 +1160,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
     let mosaicURL = try await transaction.commitAsync()
     // After the output is in place, inside the folder's access grant; a failure is logged only.
-    await SceneSidecarStore.record(options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
+    await SceneSidecarStore.record(
+      options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
     return await config.finishOutput(mosaicURL, role: .mosaic, video: video)
   }
 

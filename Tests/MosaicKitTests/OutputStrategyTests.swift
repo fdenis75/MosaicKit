@@ -42,7 +42,8 @@ struct OutputStrategyTests {
   @Test("The no-clobber method falls back from exclusive rename to hard link to a claim")
   func noClobberTable() {
     #expect(NoClobberMethod.choose(VolumeCapabilities()) == .exclusiveRename)
-    #expect(NoClobberMethod.choose(VolumeCapabilities(supportsExclusiveRenaming: nil)) == .exclusiveRename)
+    let unknown = VolumeCapabilities(supportsExclusiveRenaming: nil)
+    #expect(NoClobberMethod.choose(unknown) == .exclusiveRename)
     #expect(
       NoClobberMethod.choose(
         VolumeCapabilities(supportsExclusiveRenaming: false, supportsHardLinks: true)) == .hardLink)
@@ -64,8 +65,8 @@ struct OutputStrategyTests {
       finalURL: directory.appendingPathComponent("out.txt"), overwrite: false)
     defer { transaction.discard() }
     #expect(transaction.strategy == .localAtomic)
-    #expect(transaction.stagingURL.deletingLastPathComponent().standardizedFileURL.path
-      == directory.standardizedFileURL.path)
+    let stagingFolder = transaction.stagingURL.deletingLastPathComponent()
+    #expect(stagingFolder.standardizedFileURL.path == directory.standardizedFileURL.path)
   }
 
   // MARK: Local atomic
@@ -136,7 +137,7 @@ struct OutputStrategyTests {
 
   // MARK: Remote staged
 
-  @Test("Remote staging: the encoder writes locally, the copy lands under a hidden name, then renames")
+  @Test("Remote staging: encoded locally, copied under a hidden name, then renamed")
   func remoteStaged() throws {
     let directory = try scratch()
     defer { try? FileManager.default.removeItem(at: directory) }

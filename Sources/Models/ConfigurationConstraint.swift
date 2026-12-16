@@ -157,7 +157,8 @@ extension PreviewConfiguration {
       "preview.ffmpeg.crf", .range, fields: ["ffmpegEncodingOptions"], minimum: 0, maximum: 51,
       message: "FFmpeg CRF must be between zero and 51 (macOS only)"),
     .init(
-      "preview.ffmpeg-showTimestampOverlay", .exclusive, fields: ["exportMode", "showTimestampOverlay"],
+      "preview.ffmpeg-showTimestampOverlay", .exclusive,
+      fields: ["exportMode", "showTimestampOverlay"],
       message: "Timestamp overlays are not supported by the FFmpeg exporter (macOS only)"),
   ]
 }

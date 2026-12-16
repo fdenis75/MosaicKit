@@ -305,7 +305,9 @@ public struct MosaicConfiguration: Codable, Sendable {
   }
 
   /// A copy that knows the batch's order, so `{index}` reads the same in the plan and in the run.
-  func withBatch(_ videos: [VideoInput]) -> MosaicConfiguration { withBatch(sources: videos.map(\.url)) }
+  func withBatch(_ videos: [VideoInput]) -> MosaicConfiguration {
+    withBatch(sources: videos.map(\.url))
+  }
 
   func withBatch(sources: [URL]) -> MosaicConfiguration {
     var copy = self

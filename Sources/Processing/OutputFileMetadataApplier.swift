@@ -49,7 +49,10 @@ internal struct SourceStamp: Sendable, Equatable {
       item.extendedLanguageTag = "und"
       return item
     }
-    return [item(.commonIdentifierSoftware, tool), item(.commonIdentifierDescription, "Source: \(source)")]
+    return [
+      item(.commonIdentifierSoftware, tool),
+      item(.commonIdentifierDescription, "Source: \(source)"),
+    ]
   }
 
   /// `-metadata` arguments for ffmpeg: the container's `comment` carries both facts (ffmpeg
@@ -97,7 +100,11 @@ extension OutputFileMetadata {
     var kinds: [OutputMetadataKind] = []
     var warnings: [OutputWarning] = []
     if copySourceDates {
-      if video.url.isFileURL { kinds.append(.sourceDates) } else { warnings.append(.sourceDatesUnavailable) }
+      if video.url.isFileURL {
+        kinds.append(.sourceDates)
+      } else {
+        warnings.append(.sourceDatesUnavailable)
+      }
     }
     if embedSourceInfo {
       if Self.canEmbed(in: target) {
@@ -172,13 +179,16 @@ internal struct PublishedOutput: Sendable {
 extension MosaicConfiguration {
   /// The stamp to write inside an output of `target`, when it is asked for and the format takes it.
   func sourceStamp(for video: VideoInput, target: OutputFileMetadata.Target) -> SourceStamp? {
-    OutputFileMetadata.canEmbed(in: target) ? SourceStamp(video: video, metadata: fileMetadata) : nil
+    guard OutputFileMetadata.canEmbed(in: target) else { return nil }
+    return SourceStamp(video: video, metadata: fileMetadata)
   }
 
   /// Sets the source's dates and the Finder tags on a published mosaic or animation, and returns
   /// what the file now carries (2.5.0, I-81).
   @concurrent
-  func finishOutput(_ url: URL, role: PlannedOutput.Role, video: VideoInput) async -> PublishedOutput {
+  func finishOutput(
+    _ url: URL, role: PlannedOutput.Role, video: VideoInput
+  ) async -> PublishedOutput {
     let target: OutputFileMetadata.Target
     switch role {
     case .mosaic: target = .still(format)

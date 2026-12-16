@@ -54,7 +54,8 @@ enum ImageFileWriter {
 
     if let stamp {
       options.merge(stamp.tiffProperties) { current, _ in current }
-      CGImageDestinationAddImageAndMetadata(destination, image, stamp.xmp(), options as CFDictionary)
+      CGImageDestinationAddImageAndMetadata(
+        destination, image, stamp.xmp(), options as CFDictionary)
     } else {
       CGImageDestinationAddImage(destination, image, options as CFDictionary)
     }

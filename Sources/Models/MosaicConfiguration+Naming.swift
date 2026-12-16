@@ -81,7 +81,8 @@ extension MosaicConfiguration {
     let suffix = "\(gifSize.name)_\(Self.tokenNumber(gifFps))fps"
     let name: String
     if let parsed = OutputNaming.DefaultName(mosaicFilename), parsed.marker == "_mosaic_" {
-      name = "\(parsed.stem)_\(suffix)_\(parsed.timestamp)" + (parsed.counter.map { "_\($0)" } ?? "")
+      name =
+        "\(parsed.stem)_\(suffix)_\(parsed.timestamp)" + (parsed.counter.map { "_\($0)" } ?? "")
     } else {
       name = "\((mosaicFilename as NSString).deletingPathExtension)_\(suffix)"
     }
@@ -168,7 +169,9 @@ extension MosaicConfiguration {
       }
       return (outputDirectoryTemplate == nil ? .configurationSubfolder : .template, nil)
     case .baseFolder:
-      return (.baseFolder, outputDirectoryTemplate == nil ? nil : "outputFolderLayout is baseFolder")
+      return (
+        .baseFolder, outputDirectoryTemplate == nil ? nil : "outputFolderLayout is baseFolder"
+      )
     case .configurationSubfolder:
       return (
         .configurationSubfolder,
@@ -387,5 +390,7 @@ extension MosaicConfiguration {
 }
 
 extension Int {
-  fileprivate func clamped(_ lower: Int, _ upper: Int) -> Int { Swift.min(Swift.max(self, lower), upper) }
+  fileprivate func clamped(_ lower: Int, _ upper: Int) -> Int {
+    Swift.min(Swift.max(self, lower), upper)
+  }
 }

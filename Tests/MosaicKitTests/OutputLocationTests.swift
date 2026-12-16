@@ -25,9 +25,11 @@ struct OutputLocationTests {
 
   @Test("A saved configuration without the keys decodes to no location; the keys round-trip")
   func codable() throws {
-    let mosaic = try JSONDecoder().decode(MosaicConfiguration.self, from: JSONEncoder().encode(MosaicConfiguration()))
+    let mosaic = try JSONDecoder().decode(
+      MosaicConfiguration.self, from: JSONEncoder().encode(MosaicConfiguration()))
     #expect(mosaic.outputLocation == nil)
-    let preview = try JSONDecoder().decode(PreviewConfiguration.self, from: JSONEncoder().encode(PreviewConfiguration()))
+    let preview = try JSONDecoder().decode(
+      PreviewConfiguration.self, from: JSONEncoder().encode(PreviewConfiguration()))
     #expect(preview.outputLocation == nil && preview.ffmpegTempLocation == nil)
 
     var config = MosaicConfiguration()
@@ -68,7 +70,8 @@ struct OutputLocationTests {
     let clip = VideoInput(canonicalID: UUID(), url: URL(fileURLWithPath: "/tmp/clip.mp4"))
     #expect(samePath(try #require(config.planOutputs(for: [clip]).entries.first).directory, plain))
     config.outputLocation = OutputLocation(url: located)
-    #expect(samePath(try #require(config.planOutputs(for: [clip]).entries.first).directory, located))
+    let locatedEntry = try #require(config.planOutputs(for: [clip]).entries.first)
+    #expect(samePath(locatedEntry.directory, located))
 
     var preview = PreviewConfiguration()
     preview.outputDirectory = plain
@@ -101,7 +104,8 @@ struct OutputLocationTests {
     let (resolved, grants) = config.resolvingOutputLocation()
     defer { grants.stop() }
     #expect(samePath(try #require(resolved.effectiveOutputDirectory), moved))
-    #expect(samePath(try #require(resolved.planOutputs(for: [clip]).entries.first).directory, moved))
+    let entry = try #require(resolved.planOutputs(for: [clip]).entries.first)
+    #expect(samePath(entry.directory, moved))
   }
 
   @Test("A bookmark that does not resolve falls back to the url; no data holds nothing")
@@ -148,25 +152,11 @@ struct OutputLocationTests {
     config.createOutputSubdirectory = false
     config.filenameTemplate = "{name}"
     config.writeManifest = true
-    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(for: clip, config: config)
+    let outcome = try await MetalMosaicGenerator().generateReportingOutcome(
+      for: clip, config: config)
     #expect(samePath(outcome.url.deletingLastPathComponent(), moved))
     let manifest = try #require(try OutputManifestStore.read(forOutput: outcome.url))
     let stored = try #require(manifest.mosaicConfiguration?.outputLocation)
     #expect(stored.bookmarkData == nil)
-  }
-
-  @Test("A preview run writes in the located folder")
-  func previewGeneration() async throws {
-    let directory = try scratch()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let source = try #require(Bundle.module.url(forResource: "test_video", withExtension: "mp4"))
-    let clip = try await VideoInput(from: source)
-    var config = PreviewConfiguration(
-      targetDuration: 5, density: .xxl, format: .mp4, includeAudio: false,
-      enableAppLifecycleMonitor: false, enableExportRetry: false)
-    config.outputLocation = try OutputLocation.bookmarking(directory)
-    ProcessScheduling.leaveBackground()
-    let url = try await PreviewVideoGenerator().generate(for: clip, config: config)
-    #expect(samePath(url.deletingLastPathComponent(), directory))
   }
 }

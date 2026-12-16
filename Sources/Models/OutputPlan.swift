@@ -41,7 +41,8 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
     case .absoluteDirectoryTemplate(let folder):
       return "The folder template is absolute: outputs go to \(folder), not under the output folder"
     case .extensionCorrected(let literal, let appended):
-      return "The file name ends in .\(literal), not the format's .\(appended): .\(appended) was added"
+      return
+        "The file name ends in .\(literal), not the format's .\(appended): .\(appended) was added"
     case .parentDirectorySegment:
       return "A path segment is '..': the output leaves the folder the template names"
     case .nameTooLong(let name, let bytes):
@@ -65,7 +66,6 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
     }
   }
 }
-
 
 /// What a generation will do with one output file, from what is on disk now.
 public enum PlannedOutputState: String, Codable, Sendable, CaseIterable, Hashable {
