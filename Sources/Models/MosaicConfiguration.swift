@@ -230,6 +230,13 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// the outputs. It is what ``ExistingOutputPolicy/skipIfUnchanged`` compares. Off by default.
   public var writeManifest: Bool = false
 
+  /// How old a hidden `.mosaickit-*` staging file must be before a batch deletes it (2.5.0, I-79):
+  /// the coordinator batch methods sweep the folders they write to, and the local staging folder,
+  /// before they start. Seconds since the file was last modified; never less than
+  /// ``OutputMaintenance/minimumStagingAge``, and never a file a run of this process holds. `nil`
+  /// turns the automatic sweep off. Default 24 hours. See ``OutputMaintenance``.
+  public var staleStagingMaxAge: TimeInterval? = OutputMaintenance.defaultStagingAge
+
   /// `outputdirectory` under the spelling `PreviewConfiguration` uses. The saved key is still
   /// `outputdirectory`.
   public var outputDirectory: URL? {
@@ -303,7 +310,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       reduceSourceReads, scenes, sceneMarking, existingOutputPolicy,
       sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization,
       animationFilenameTemplate, animationOutputDirectoryTemplate, animationLoopCount,
-      writeManifest
+      writeManifest, staleStagingMaxAge
   }
 
   public init(from decoder: Decoder) throws {
@@ -371,6 +378,11 @@ public struct MosaicConfiguration: Codable, Sendable {
       try container.decodeIfPresent(Int.self, forKey: .animationLoopCount)
       ?? MissingKeyDefault.animationLoopCount
     writeManifest = try container.decodeIfPresent(Bool.self, forKey: .writeManifest) ?? false
+    // Keys added in 2.5.0. A saved `null` (sweep off) is told from a missing key (the default).
+    staleStagingMaxAge =
+      container.contains(.staleStagingMaxAge)
+      ? try container.decodeIfPresent(TimeInterval.self, forKey: .staleStagingMaxAge)
+      : OutputMaintenance.defaultStagingAge
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -408,6 +420,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       animationOutputDirectoryTemplate, forKey: .animationOutputDirectoryTemplate)
     try container.encode(animationLoopCount, forKey: .animationLoopCount)
     try container.encode(writeManifest, forKey: .writeManifest)
+    try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
   }
 
   // MARK: - Initialization

@@ -193,8 +193,10 @@ public actor PreviewGeneratorCoordinator {
     logger.info("Starting batch preview generation for \(videos.count) videos")
     let epoch = batchEpoch
     // Videos that would write the file of an earlier video of the batch fail instead (2.3.0).
-    let blocked = config.planOutputs(for: videos, runDate: nil, inspectDisk: false)
-      .blockedVideos()
+    let plan = config.planOutputs(for: videos, runDate: nil, inspectDisk: false)
+    let blocked = plan.blockedVideos()
+    // What interrupted runs left behind in these folders (2.5.0, I-79).
+    await config.sweepStaleStaging(directories: plan.entries.map(\.directory))
     return try await runBatch(
       videos, kind: "generation", epoch: epoch, priority: .medium,
       progressHandler: progressHandler, isSuccess: { $0.isSuccess },

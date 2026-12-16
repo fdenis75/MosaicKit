@@ -210,6 +210,13 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// ``MosaicConfiguration/writeManifest``. Off by default.
   public var writeManifest: Bool = false
 
+  /// How old a hidden `.mosaickit-*` staging file must be before a batch deletes it (2.5.0, I-79):
+  /// the coordinator batch methods sweep the folders they write to, and the local staging folder,
+  /// before they start. Seconds since the file was last modified; never less than
+  /// ``OutputMaintenance/minimumStagingAge``, and never a file a run of this process holds. `nil`
+  /// turns the automatic sweep off. Default 24 hours. See ``OutputMaintenance``.
+  public var staleStagingMaxAge: TimeInterval? = OutputMaintenance.defaultStagingAge
+
   /// Scene-aware sampling: where the extracts come from. Off by default; off changes no output.
   /// The default file name is the same either way; `{scenes}` in `filenameTemplate` resolves to
   /// `scenes` or `noscenes`.
@@ -285,6 +292,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     case enableResumableExport, resumableExportDirectory
     case scenes
     case sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization, writeManifest
+    case staleStagingMaxAge
   }
 
   // MARK: - Initialization
@@ -484,6 +492,11 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     nameSanitization =
       try container.decodeIfPresent(NameSanitization.self, forKey: .nameSanitization) ?? .strict
     writeManifest = try container.decodeIfPresent(Bool.self, forKey: .writeManifest) ?? false
+    // Keys added in 2.5.0. A saved `null` (sweep off) is told from a missing key (the default).
+    staleStagingMaxAge =
+      container.contains(.staleStagingMaxAge)
+      ? try container.decodeIfPresent(TimeInterval.self, forKey: .staleStagingMaxAge)
+      : OutputMaintenance.defaultStagingAge
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -519,6 +532,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encode(outputFolderLayout, forKey: .outputFolderLayout)
     try container.encode(nameSanitization, forKey: .nameSanitization)
     try container.encode(writeManifest, forKey: .writeManifest)
+    try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
   }
 
   // MARK: - Extract Calculation
