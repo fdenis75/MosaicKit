@@ -141,7 +141,7 @@ MosaicKit/
 | `MosaicPalette` | `Processing/MosaicPalette.swift` | Background colors and mesh gradient (internal, pure) |
 | `OverlayProcessor` | `Processing/OverlayProcessor.swift` | Header, labels, watermark, ColorDNA |
 | `AnimatedGifGenerator` | `Processing/AnimatedGifGenerator.swift` | GIF / HEICS / WebP export |
-| `OutputTransaction` | `Processing/OutputTransaction.swift` | Staged output publication (shared by 6 features) |
+| `OutputTransaction` | `Processing/OutputTransaction.swift` | Staged output publication, a strategy per destination since 2.5.0 (shared by 8 producers: mosaic, animation, thumbnails, 3 preview exporters, manifest, scene sidecar) |
 | `VideoMetadataExtractor` | `Processing/VideoMetadataExtractor.swift` | AVFoundation metadata |
 | `RemoteVideoSupport`, `ContainerSniffer` | `Processing/RemoteVideoSupport.swift`, `Processing/ContainerSniffer.swift` | Asset creation: MIME override for sources without a known extension, sniffed from their first 1 KB (I-30, I-38) |
 | `FFmpegFallback`, `SourceRouter`, `FFmpegFrames`, `FFmpegExtracts`, `RemuxJobs` | `Processing/FFmpeg/` | Opt-in ffmpeg fallback (macOS) for sources AVFoundation can't read: native, stream copy to MP4, or ffmpeg-decoded frames and extracts. Off by default; native code paths branch before it (I-38) |
