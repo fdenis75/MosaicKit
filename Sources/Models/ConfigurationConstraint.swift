@@ -93,6 +93,12 @@ extension MosaicConfiguration {
       fields: ["existingOutputPolicy", "writeManifest"],
       message: "The skipIfUnchanged policy compares manifests: set writeManifest"),
     .init(
+      "mosaic.minimumFreeSpace", .range, fields: ["minimumFreeSpace"], minimum: 0,
+      message: "minimumFreeSpace must not be negative"),
+    .init(
+      "mosaic.staleStagingMaxAge", .range, fields: ["staleStagingMaxAge"], minimum: 0,
+      message: "staleStagingMaxAge must be finite and not negative"),
+    .init(
       "mosaic.grid.cells", .maximum, fields: ["layout"],
       maximum: Double(GridSpecification.maximumCellCount),
       message: "A grid may have at most \(GridSpecification.maximumCellCount) cells"),
@@ -134,6 +140,12 @@ extension PreviewConfiguration {
       "preview.skipIfUnchanged-writeManifest", .requires,
       fields: ["existingOutputPolicy", "writeManifest"],
       message: "The skipIfUnchanged policy compares manifests: set writeManifest"),
+    .init(
+      "preview.minimumFreeSpace", .range, fields: ["minimumFreeSpace"], minimum: 0,
+      message: "minimumFreeSpace must not be negative"),
+    .init(
+      "preview.staleStagingMaxAge", .range, fields: ["staleStagingMaxAge"], minimum: 0,
+      message: "staleStagingMaxAge must be finite and not negative"),
     .init(
       "preview.passthrough-showTimestampOverlay", .exclusive,
       fields: ["exportPresetName", "showTimestampOverlay"],

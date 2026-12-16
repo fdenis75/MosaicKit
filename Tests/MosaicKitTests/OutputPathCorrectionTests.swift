@@ -76,12 +76,14 @@ struct OutputPathCorrectionTests {
     var config = mosaic()
     #expect(throws: MosaicError.self) { try config.validateOutputLocation(for: remote) }
     config.outputDirectoryTemplate = "/Volumes/Exports/{hash}"
-    try config.validateOutputLocation(for: remote)
+    // The names and the folder rule only: `/Volumes/Exports` is not a real folder, and the public
+    // method also checks, since 2.5.0, that the folder can be written to (`OutputPreflightTests`).
+    try config.validateOutputPaths(for: remote)
 
     var previewConfig = preview()
     #expect(throws: PreviewError.self) { try previewConfig.validateOutputLocation(for: remote) }
     previewConfig.outputDirectoryTemplate = "/Volumes/Exports/{duration}"
-    try previewConfig.validateOutputLocation(for: remote)
+    try previewConfig.validateOutputPaths(for: remote)
   }
 
   // MARK: I-64 extension
@@ -240,6 +242,6 @@ struct OutputPathCorrectionTests {
 
     // A '..' segment stays a warning: it works, and some libraries mean it.
     mosaicConfig.outputDirectoryTemplate = "{root}/../shared"
-    try mosaicConfig.validateOutputLocation(for: video("/Movies/film.mp4"))
+    try mosaicConfig.validateOutputPaths(for: video("/Movies/film.mp4"))
   }
 }

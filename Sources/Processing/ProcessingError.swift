@@ -22,6 +22,13 @@ public enum MosaicError: LocalizedError {
   /// coordinators fail the second and later videos with it instead of letting them overwrite
   /// the first one's output or be handed it as their own. `firstSource` is the video that runs.
   case outputCollision(URL, firstSource: URL)
+  /// The output folder, or the nearest existing folder that would hold it, can't be written to
+  /// (2.5.0, I-80). Thrown before any decoding. A read-only volume or folder; for a sandboxed app,
+  /// a folder the app has no access to (see ``OutputLocation``).
+  case outputNotWritable(URL)
+  /// The volume of the output folder has less free space than ``MosaicConfiguration/minimumFreeSpace``
+  /// asks for (2.5.0, I-80). Thrown before any decoding. Both figures are in bytes.
+  case insufficientDiskSpace(URL, availableBytes: Int64, requiredBytes: Int64)
   /// Creating the Core Graphics or Core Image context failed.
   case contextCreationFailed
   /// Creating the final image destination failed.
@@ -54,6 +61,11 @@ public enum MosaicError: LocalizedError {
     case .outputCollision(let url, let firstSource):
       return
         "Output \(url.path) is also the output of \(firstSource.lastPathComponent) in this batch; give the videos distinct folders or names, or use the uniqueSuffix policy"
+    case .outputNotWritable(let url):
+      return "The output folder \(url.path) is not writable"
+    case .insufficientDiskSpace(let url, let available, let required):
+      return
+        "Not enough free space for the output at \(url.path): \(available / 1_048_576) MB available, \(required / 1_048_576) MB required"
     case .contextCreationFailed:
       return "Failed to create graphics context"
     case .imageCreationFailed:

@@ -43,19 +43,21 @@ enum FFmpegEncoder {
 
   // MARK: - Disk space preflight
 
-  /// Rough check: available space on the temp volume must be at least `minimumMB` MB.
+  /// Rough check: available space on the volume of `url` must be at least `minimumMB` MB.
+  /// Throws ``PreviewError/insufficientDiskSpace(_:availableBytes:requiredBytes:)`` (2.5.0; it
+  /// was `invalidConfiguration`). A volume that reports nothing passes.
   static func checkTempDiskSpace(at url: URL, minimumMB: Int = 500) throws {
-    guard
-      let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-      let available = values.volumeAvailableCapacityForImportantUsage
-    else {
-      return  // can't determine; proceed optimistically
+    try checkFreeSpace(at: url, minimumBytes: Int64(minimumMB) * 1_048_576)
+  }
+
+  /// The same check in bytes; `0` (or less) checks nothing.
+  static func checkFreeSpace(at url: URL, minimumBytes: Int64) throws {
+    guard minimumBytes > 0, let available = OutputPreflight.availableSpace(at: url) else {
+      return  // off, or the volume can't say: proceed optimistically
     }
-    let requiredBytes = Int64(minimumMB) * 1_048_576
-    guard available >= requiredBytes else {
-      throw PreviewError.invalidConfiguration(
-        "Insufficient disk space in temp folder: \(available / 1_048_576) MB available, \(minimumMB) MB required"
-      )
+    guard available >= minimumBytes else {
+      throw PreviewError.insufficientDiskSpace(
+        url, availableBytes: available, requiredBytes: minimumBytes)
     }
   }
 
@@ -94,7 +96,7 @@ enum FFmpegEncoder {
       let tempURL = tempDir.appendingPathComponent("\(UUID().uuidString)_passthrough.mov")
 
       // Disk space preflight on the temp volume
-      try checkTempDiskSpace(at: tempDir)
+      try checkFreeSpace(at: tempDir, minimumBytes: config.effectiveMinimumFreeSpace ?? 0)
 
       // Determine final output URL
       let finalURL = try PreviewGenerationLogic.prepareOutputURL(config: config, video: video)

@@ -171,7 +171,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     let intervalState = signposter.beginInterval("generate")
     defer { signposter.endInterval("generate", intervalState) }
     try config.validate()
-    try config.validateOutputLocation(for: video)
+    try config.validateOutputPaths(for: video)
     let config = Self.pinningScreen(config)
     let videoID = video.id
 
@@ -216,6 +216,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           guard duration.isFinite, duration > 0 else {
             throw MosaicError.invalidVideo("Invalid duration")
           }
+          try config.preflight(directories: [animation.url.deletingLastPathComponent()])
           // The same layout `planMosaic` computes (P2): one shared helper.
           let (_, layout) = try makeLayout(
             for: video, duration: duration, config: config,
@@ -226,6 +227,13 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         }
         return MosaicGenerationOutcome(url: primary.url, disposition: .skipped)
       }
+
+      // Something will be written: fail now if the folder can't be written to or the volume is
+      // full, not after the decoding (2.5.0, I-80).
+      try config.preflight(
+        directories: entry.outputs.filter { $0.state != .willSkip }.map {
+          $0.url.deletingLastPathComponent()
+        })
 
       let plan = try await planMosaic(
         for: video, config: config, forIphone: forIphone,

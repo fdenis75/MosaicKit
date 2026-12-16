@@ -217,6 +217,14 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// turns the automatic sweep off. Default 24 hours. See ``OutputMaintenance``.
   public var staleStagingMaxAge: TimeInterval? = OutputMaintenance.defaultStagingAge
 
+  /// Free bytes the output volume must have before a preview starts (2.5.0, I-80); also the
+  /// room the ffmpeg temporary folder needs. `nil` means 500 MB, the figure the ffmpeg path
+  /// always used; `0` turns the free-space check off. A folder that is not writable fails with
+  /// ``PreviewError/outputNotWritable(_:)``, a volume with less room with
+  /// ``PreviewError/insufficientDiskSpace(_:availableBytes:requiredBytes:)``;
+  /// ``planOutputs(for:runDate:)`` reports the same as warnings.
+  public var minimumFreeSpace: Int64?
+
   /// Scene-aware sampling: where the extracts come from. Off by default; off changes no output.
   /// The default file name is the same either way; `{scenes}` in `filenameTemplate` resolves to
   /// `scenes` or `noscenes`.
@@ -292,7 +300,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     case enableResumableExport, resumableExportDirectory
     case scenes
     case sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization, writeManifest
-    case staleStagingMaxAge
+    case staleStagingMaxAge, minimumFreeSpace
   }
 
   // MARK: - Initialization
@@ -497,6 +505,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
       container.contains(.staleStagingMaxAge)
       ? try container.decodeIfPresent(TimeInterval.self, forKey: .staleStagingMaxAge)
       : OutputMaintenance.defaultStagingAge
+    minimumFreeSpace = try container.decodeIfPresent(Int64.self, forKey: .minimumFreeSpace)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -533,6 +542,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encode(nameSanitization, forKey: .nameSanitization)
     try container.encode(writeManifest, forKey: .writeManifest)
     try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
+    try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
   }
 
   // MARK: - Extract Calculation

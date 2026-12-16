@@ -101,6 +101,22 @@ private func merged(_ lists: [OutputWarning]...) -> [OutputWarning] {
   return result
 }
 
+/// What the folders of the outputs that will be written say about writing there (2.5.0, I-80):
+/// not writable, or less free space than `minimumFreeSpace`. Outputs that are skipped need neither.
+private func preflightWarnings(for outputs: [PlannedOutput], minimumFreeSpace: Int64?)
+  -> [OutputWarning]
+{
+  var warnings: [OutputWarning] = []
+  var seen = Set<String>()
+  for output in outputs where output.state != .willSkip {
+    let folder = output.url.deletingLastPathComponent()
+    guard seen.insert(folder.standardizedFileURL.path).inserted else { continue }
+    warnings += OutputPreflight.warnings(
+      for: OutputPreflight.inspect(directory: folder, minimumFreeSpace: minimumFreeSpace))
+  }
+  return warnings
+}
+
 // MARK: - Mosaic
 
 extension MosaicConfiguration {
@@ -218,6 +234,10 @@ extension MosaicConfiguration {
       }
       if writeManifest { outputs.append(manifest(for: primary, inspectDisk: inspectDisk)) }
     }
+    if inspectDisk {
+      warnings = merged(
+        warnings, preflightWarnings(for: outputs, minimumFreeSpace: effectiveMinimumFreeSpace))
+    }
     return OutputPlanEntry(
       video: video, directory: directory.url, outputs: outputs, warnings: warnings)
   }
@@ -281,9 +301,13 @@ extension PreviewConfiguration {
       outputs.append(sidecar(for: primary, inspectDisk: inspectDisk))
     }
     if writeManifest { outputs.append(manifest(for: primary, inspectDisk: inspectDisk)) }
+    var warnings = merged(directory.warnings, name.warnings)
+    if inspectDisk {
+      warnings = merged(
+        warnings, preflightWarnings(for: outputs, minimumFreeSpace: effectiveMinimumFreeSpace))
+    }
     return OutputPlanEntry(
-      video: video, directory: directory.url, outputs: outputs,
-      warnings: merged(directory.warnings, name.warnings))
+      video: video, directory: directory.url, outputs: outputs, warnings: warnings)
   }
 }
 

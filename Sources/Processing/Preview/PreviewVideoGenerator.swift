@@ -130,7 +130,7 @@ public actor PreviewVideoGenerator {
     let handler: (@Sendable (PreviewGenerationProgress) -> Void)? = { delivery.send($0) }
     defer { delivery.finish() }
     try config.validate()
-    try config.validateOutputLocation(for: video)
+    try config.validateOutputPaths(for: video)
     try Task.checkCancellation()
     logger.info("Starting preview generation for \(video.title)")
 
@@ -150,6 +150,10 @@ public actor PreviewVideoGenerator {
           video: video, progress: 1, status: .completed, outputURL: planned.url))
       return PreviewOutcome(url: planned.url, disposition: .skipped)
     }
+
+    // The preview will be written: fail now if the folder can't be written to or the volume is
+    // full, not after the composition and export (2.5.0, I-80).
+    try config.preflight(directories: [planned.url.deletingLastPathComponent()])
 
     // Create cancellation token
     let token = CancellationToken()

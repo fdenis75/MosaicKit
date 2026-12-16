@@ -237,6 +237,13 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// turns the automatic sweep off. Default 24 hours. See ``OutputMaintenance``.
   public var staleStagingMaxAge: TimeInterval? = OutputMaintenance.defaultStagingAge
 
+  /// Free bytes the output volume must have before a generation starts (2.5.0, I-80). A folder
+  /// that is not writable, or a volume with less room, fails in a moment with
+  /// ``MosaicError/outputNotWritable(_:)`` or ``MosaicError/insufficientDiskSpace(_:availableBytes:requiredBytes:)``
+  /// instead of after the work; ``planOutputs(for:runDate:)`` reports the same as warnings. `nil`
+  /// (the default) checks only that the folder is writable.
+  public var minimumFreeSpace: Int64?
+
   /// `outputdirectory` under the spelling `PreviewConfiguration` uses. The saved key is still
   /// `outputdirectory`.
   public var outputDirectory: URL? {
@@ -310,7 +317,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       reduceSourceReads, scenes, sceneMarking, existingOutputPolicy,
       sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization,
       animationFilenameTemplate, animationOutputDirectoryTemplate, animationLoopCount,
-      writeManifest, staleStagingMaxAge
+      writeManifest, staleStagingMaxAge, minimumFreeSpace
   }
 
   public init(from decoder: Decoder) throws {
@@ -383,6 +390,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       container.contains(.staleStagingMaxAge)
       ? try container.decodeIfPresent(TimeInterval.self, forKey: .staleStagingMaxAge)
       : OutputMaintenance.defaultStagingAge
+    minimumFreeSpace = try container.decodeIfPresent(Int64.self, forKey: .minimumFreeSpace)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -421,6 +429,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encode(animationLoopCount, forKey: .animationLoopCount)
     try container.encode(writeManifest, forKey: .writeManifest)
     try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
+    try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
   }
 
   // MARK: - Initialization

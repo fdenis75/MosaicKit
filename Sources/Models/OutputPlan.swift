@@ -21,6 +21,12 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
   /// `mirrorSourceTree` is on but the video has no folder below a source root: no `sourceRoot`
   /// is set or recorded, the source is remote, or it is outside the root. The tree is not mirrored.
   case sourceRootUnavailable
+  /// The folder, or the nearest existing folder that would hold it, can't be written to (2.5.0,
+  /// I-80). The generation would fail with ``MosaicError/outputNotWritable(_:)``.
+  case folderNotWritable(URL)
+  /// The volume has less free space than ``MosaicConfiguration/minimumFreeSpace`` (or a preview's
+  /// default) asks for (2.5.0, I-80). Both figures are in bytes.
+  case lowFreeSpace(folder: URL, availableBytes: Int64, requiredBytes: Int64)
 
   public var description: String {
     switch self {
@@ -37,6 +43,11 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
     case .sourceRootUnavailable:
       return
         "mirrorSourceTree needs the video to be inside a source root (sourceRoot, or the folder a scan started from)"
+    case .folderNotWritable(let folder):
+      return "The output folder \(folder.path) is not writable"
+    case .lowFreeSpace(let folder, let available, let required):
+      return
+        "\(folder.path) has \(available / 1_048_576) MB free; \(required / 1_048_576) MB are required"
     }
   }
 }

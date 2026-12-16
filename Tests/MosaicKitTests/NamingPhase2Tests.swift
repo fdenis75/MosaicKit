@@ -284,7 +284,8 @@ struct NamingPhase2MirrorTests {
     config.outputFolderLayout = .template
     var plan = config.planOutputs(for: [clip], runDate: Fixture.runDate)
     #expect(plan.entries[0].directory.path == "/Volumes/Out/Lib/Ep_2")
-    #expect(plan.warnings.isEmpty)
+    // `/Volumes/Out` is not a real volume: the plan (2.5.0) says its folder can't be written to.
+    #expect(plan.warnings.filter { if case .folderNotWritable = $0 { false } else { true } }.isEmpty)
 
     // `createOutputSubdirectory = false` no longer overrides an explicit layout.
     config.createOutputSubdirectory = false
@@ -674,6 +675,8 @@ struct NamingPhase2IdentityTests {
       config.fullPathInName = true
       config.mirrorSourceTree = true
     case "mosaic.animationLoopCount": config.animationLoopCount = 70_000
+    case "mosaic.minimumFreeSpace": config.minimumFreeSpace = -1
+    case "mosaic.staleStagingMaxAge": config.staleStagingMaxAge = -1
     case "mosaic.outputFolderLayout-template": config.outputFolderLayout = .template
     case "mosaic.skipIfUnchanged-writeManifest": config.existingOutputPolicy = .skipIfUnchanged
     case "mosaic.grid.cells":
@@ -705,6 +708,8 @@ struct NamingPhase2IdentityTests {
     var config = PreviewConfiguration()
     switch id {
     case "preview.targetDuration": config.targetDuration = 0
+    case "preview.minimumFreeSpace": config.minimumFreeSpace = -1
+    case "preview.staleStagingMaxAge": config.staleStagingMaxAge = -1
     case "preview.minimumExtractDuration": config.minimumExtractDuration = -1
     case "preview.maximumPlaybackSpeed": config.maximumPlaybackSpeed = 0.5
     case "preview.compressionQuality": config.compressionQuality = 2
