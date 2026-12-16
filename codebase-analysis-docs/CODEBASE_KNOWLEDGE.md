@@ -39,7 +39,7 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
   `GenerationJobController` (job and attempt IDs) was removed in 2.0.
 - Since 2.0, an opt-in macOS `FFmpegFallback` reads sources AVFoundation can't (§F2, I-38).
 - Every output is published through `OutputTransaction` (staging file + rename), with a strategy chosen per
-  destination since 2.5.0: local, network share or iCloud folder (I-4).
+  destination since 2.5.0: local, network share, or (opt-in since 2.5.1, I-83) iCloud folder (I-4).
 - There is no database. The only network access is reading a remote (`https`) source and,
   for its file size, one range request (I-30). The only persistent "schema" is the Codable
   model graph (§5.3).
@@ -54,9 +54,11 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
    `OutputStrategy` once per folder. On a local volume the staging file sits in the folder, `.overwrite` is
    `rename(2)` and the no-overwrite policies are atomic `renamex_np(RENAME_EXCL)`, falling back to `link(2)` and,
    where both fail (SMB), to the `fopen("wx")` claim of 2.3.0 (an empty claim counts as absent and is removed if the
-   rename fails). A network share is encoded in a local temp folder and copied to a hidden name, then renamed; an
-   iCloud or File Provider folder is published inside an `NSFileCoordinator` write. **The share and iCloud paths are
-   not measured on real volumes (Q14, §F12 manual protocol).** Before any work a preflight checks that the folder is
+   rename fails). A network share is encoded in a local temp folder and copied to a hidden name, then renamed. An
+   iCloud or File Provider folder is published as in 2.4 (staged in the folder, then renamed) **unless
+   `coordinatedPublication` is on** (2.5.1, I-83, default `false`): then it is published inside an `NSFileCoordinator`
+   write. **The share and iCloud paths are not measured on real volumes (Q14, §F12 manual protocol); the iCloud one
+   stays opt-in until it is.** Before any work a preflight checks that the folder is
    writable and, with `minimumFreeSpace`, that the volume has room (I-80); batches sweep stale `.mosaickit-*` staging
    files (I-79); opt-in `fileMetadata` and `OutputLocation` bookmarks arrive with 2.5.0 (I-81, I-82). Existing outputs are decided
    by `ExistingOutputPolicy` (default `.skip`, which resumes a batch by name pattern) and can be
@@ -72,7 +74,7 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
 | High | ~~**I-1** rotated/portrait sources are stretched~~ (fixed in F-1) |
 | High | ~~**I-2** the ffmpeg scale filter distorts non-16:9 and portrait video~~ (fixed in F-2) |
 | Medium | ~~**I-3** ffmpeg HEVC forced to 30 fps~~ (fixed in F-2) |
-| Medium | ~~**I-4** no-overwrite placeholder race~~ (fixed in 2.5.0, unreleased: destination-aware publication; the SMB and iCloud paths are not measured, Q14) |
+| Medium | ~~**I-4** no-overwrite placeholder race~~ (fixed in 2.5.0: destination-aware publication; the SMB path is not measured, and the iCloud path is opt-in since 2.5.1, I-83; Q14) |
 | Medium | ~~**I-8** `.dynamic` layout overlaps and clips cells~~ (deprecated in F-7; removed in 2.0) |
 | Medium | ~~**I-12** preview skip-if-exists never matches~~ (fixed in F-3) |
 | Medium | **I-16** slow ffmpeg cancellation (fix in #34) |
@@ -105,6 +107,7 @@ AVAssetExportSession, SJS, or an external ffmpeg for encoding.
 | Medium | ~~**I-80** no up-front check that the output folder is writable or the disk has room~~ (fixed in 2.5.0, unreleased: preflight, `minimumFreeSpace`, typed errors) |
 | Low-Medium | ~~**I-81** outputs carried no source dates, source name or Finder tags~~ (fixed in 2.5.0, unreleased: opt-in `OutputFileMetadata`) |
 | Medium | ~~**I-82** an output folder saved as a plain `URL` loses its sandbox grant between launches~~ (fixed in 2.5.0, unreleased: `OutputLocation` bookmarks) |
+| Medium | ~~**I-83** the unmeasured iCloud / File Provider publication (`.coordinated`) was active by default in 2.5.0~~ (fixed in 2.5.1, unreleased: opt-in `coordinatedPublication`, default `false`; such folders are published as in 2.4) |
 
 **Most valuable platform addition:** iOS/macOS 27
 `AVAssetExportSession.configureForResumableExport()`, which lets interrupted preview exports
@@ -528,13 +531,13 @@ register:
 2. **Mosaic output-dimension limit.** `MetalMosaicGenerator` rejects `config.width > 16_384`
    inside generation (not in `validate()`) and videos shorter than 5 s, both as
    `MosaicError.invalidVideo`.
-   [[F:Sources/Processing/MetalMosaicGenerator.swift#456-462#d5932493]]
+   [[F:Sources/Processing/MetalMosaicGenerator.swift#456-462#594f7cc0]]
 3. **Preview skip-if-exists never matches in default naming mode.** With `fullPathInName ==
    false` and no `filenameTemplate`, `PreviewConfiguration.generateFilename` embeds a
    run-time timestamp (`yyyy-MM-dd_HH-mm-ss`). As a result, `overwrite == false` never finds an
    existing file, and each run writes a new preview. *(Fixed in F-3, I-12: the default name no
    longer has the timestamp; it is an opt-in `{time}` token. Reversed on purpose in 2.0.6: the default name is `<name>_preview_<timestamp>` like mosaics. Since 2.3.0, `.skip` finds an earlier `<name>_preview_*` by pattern again, I-67.)*
-   [[F:Sources/Models/PreviewConfiguration.swift#730-764#e64a9674]]
+   [[F:Sources/Models/PreviewConfiguration.swift#740-774#b433756d]]
 4. **Preview max-resolution default mismatch.** `_exportMaxResolutionRaw` defaults to `"1080p"`
    (the declaration, the decoder fallback, and the `init(…maxResolution:)` fallback all agree).
    Comments in two initializers say "defaults to 4K", and the README says 4K. *(Fixed in S-5:
@@ -711,9 +714,9 @@ Full sequence including the coordinator: `codebase-analysis-docs/assets/mosaic-s
 #### Stage-by-stage table
 
 The stage body is `MetalMosaicGenerator.generate`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#150-338#d5932493]]. Since S-2, stages 2–5 run in
+[[F:Sources/Processing/MetalMosaicGenerator.swift#150-338#594f7cc0]]. Since S-2, stages 2–5 run in
 `planMosaic`, stages 6–12 in `composeMosaic` and stage 14 in `exportAnimation`
-[[F:Sources/Processing/MetalMosaicGenerator.swift#420-1029#d5932493]]. `generateMosaicImage` calls
+[[F:Sources/Processing/MetalMosaicGenerator.swift#420-1030#594f7cc0]]. `generateMosaicImage` calls
 the same `planMosaic` + `composeMosaic`, so both entry points compose the same image.
 
 | # | Stage | Code | Runs on | Key facts |
@@ -731,7 +734,7 @@ the same `planMosaic` + `composeMosaic`, so both entry points compose the same i
 | 10 | Compositing | `renderMosaic` (behind `generateMosaicStream`), `processBatch`, `renderFrame` | nonisolated async | One setup command buffer (canvas fill: transparent with movie colors; otherwise `backgroundColor` + header), awaited. Frames are then rendered in **20-frame command buffers**, committed without waiting. Each frame: `createTexture(from: CGImage)`, `scaleTexture` if the size differs, `compositeTexture`, optional `addBorder`. The shadow path draws a CPU `CGContext` shadow and composites that. Duplicate or out-of-range indices throw. **All** positions must be filled, or it throws "Missing mosaic frames". |
 | 11 | GPU sync + readback | `synchronizeGPU` @L930, `createCGImage(from:)` | nonisolated | An empty barrier command buffer is committed last and awaited. GPU errors from completion handlers are collected in `CommandBufferErrorState` and rethrown as `MetalProcessorError.commandBufferExecutionFailed`. |
 | 12 | Have the macOS stall retry wait until the app is active again, as iOS waits for foreground, and document background exporting for apps. Done: mechanism reproduced (background scheduling, background QoS cap; #46), CI attributed to the runner VM (known issue there, #47) | I-26 | A stalled export fails after 120 s and retries while still throttled | S |
-| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#1138-1165#d5932493]] | generator actor (synchronous CPU) | Output path = the one the output plan resolved before decoding (`plannedEntry`, which calls `OutputPathResolver`; 2.3.0), published through `OutputTransaction` under the config's `ExistingOutputPolicy`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file (with `fileMetadata.embedSourceInfo`, plus the XMP and TIFF stamp, 2.5.0, I-81). Then `OutputTransaction.commitAsync()` (2.5.0: a network share or iCloud publication runs off the actor), then the scene sidecar (`SceneSidecarStore.record`, `@concurrent`) and `finishOutput` (`@concurrent`: source dates and Finder tags on the published file). The manifest (`writeManifest`, 2.4.0, I-78) is written by `generate` after the mosaic and the animation are published, not inside `saveMosaic` (`recordManifest`; a failure is logged and swallowed). |
+| 13 | Encode + commit | `saveMosaic` [[F:Sources/Processing/MetalMosaicGenerator.swift#1139-1168#594f7cc0]] | generator actor (synchronous CPU) | Output path = the one the output plan resolved before decoding (`plannedEntry`, which calls `OutputPathResolver`; 2.3.0), published through `OutputTransaction` under the config's `ExistingOutputPolicy`. Encodes through `ImageFileWriter.write` (shared with thumbnail export): `CGImageDestination` (HEIF embeds a thumbnail, `HasAlpha = false`), or the injected WebP encoder, into the staging file (with `fileMetadata.embedSourceInfo`, plus the XMP and TIFF stamp, 2.5.0, I-81). Then `OutputTransaction.commitAsync()` (2.5.0: a network share or an opted-in iCloud publication runs off the actor), then the scene sidecar (`SceneSidecarStore.record`, `@concurrent`) and `finishOutput` (`@concurrent`: source dates and Finder tags on the published file). The manifest (`writeManifest`, 2.4.0, I-78) is written by `generate` after the mosaic and the animation are published, not inside `saveMosaic` (`recordManifest`; a failure is logged and swallowed). |
 | 14 | Animation | `exportAnimation` (`extractFramesForGif` + `AnimatedGifGenerator.save`), shared by the `.gifOnly`, `.withMosaic` and skip-if-exists backfill sites | generator actor → global | This is a **second, full decode pass** with a separate generator (`ThumbnailProcessor.forEachFrame`, shared with the public thumbnail extraction): `.large` caps at 1280×720, `.small` at 960×540. Any failed frame throws. `frameDelay = 1 / gifFps`. 2.4.0: passes `loopCount: config.animationLoopCount` to the writer (I-76); the file name comes from `resolvedAnimation` (default `<name>_<gifSize>_<fps>fps_<timestamp>.<ext>`). |
 
 **Progress reported to handlers** (`MosaicGenerationProgress.progress`):
@@ -771,7 +774,7 @@ Full sequence including the coordinator retry: `codebase-analysis-docs/assets/pr
 #### Stage-by-stage table
 
 The body is `PreviewGenerationLogic.generate`
-[[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#330-493#617bb806]].
+[[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#330-494#8e1973a8]].
 
 | # | Stage | Code | Key facts |
 |---|---|---|---|
@@ -781,12 +784,12 @@ The body is `PreviewGenerationLogic.generate`
 | 3 | Parameters | `PreviewConfiguration.extractCount(forVideoDuration:)` / `calculateExtractParameters` | `count = base(density) + k·ln(duration)`, with k = 8 if duration > 30 min, else 4. Base counts: XXL 4, XL 8, L 12, **M 16**, S 24, XS 32, XXS 48; custom = 16 × factor. `extractDuration = targetDuration / count`. If `minimumExtractDuration` is set and not met, playback speeds up (capped by `maximumPlaybackSpeed`). |
 | 4 | Timestamps | `calculateExtractTimestamps` | Same 20/60/20 weighting over 5–95 % as mosaics. Starts are clamped so each extract fits. Near-duplicates (< 10 ms apart) are removed, so the actual count can be **lower** than planned. |
 | 5 | ffmpeg preflight | `FFmpegEncoder.validate(binaryPath:)` | Resolves symlinks, then checks the file exists and is executable. Runs **before** composition. |
-| 6 | Compose | `composeVideoSegments` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#900-1083#617bb806]] | One composition video track (source `preferredTransform` copied) plus an optional audio track. For each segment: insert video, then audio, then `composition.scaleTimeRange` if speed ≠ 1. Segments are validated. Audio mix uses `.timeDomain` pitch correction only when speed ≠ 1. Overlay cues (first ≤ 1 s of each extract) are collected. |
-| 7 | Video composition | `buildVideoComposition` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1108-1200#617bb806]] | Target size = the preset's forced size (native) or the ffmpeg `maxResolution`; otherwise the `exportMaxResolution` cap, swapped for portrait. Only downscales. Returns **`nil`** when no scaling and no overlays are needed, so no render pass happens. Always uses the legacy `AVMutableVideoComposition` path on purpose (the code comment explains that the new Configuration API drops the scale transform). |
-| 8a | Export `.native` | `exportWithNativeSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1710-1926#617bb806]] — **`@MainActor`** | `AVAssetExportSession(preset: effectiveExportPreset)`, `allowsParallelizedExport` (macOS), `shouldOptimizeForNetworkUse`. Progress comes from `states(updateInterval: 5)`. The export itself runs in `Task.detached(priority: .userInitiated)`. |
-| 8b | Export `.sjs` | `exportWithSJSSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1473-1661#617bb806]] | `SJSAssetExportSession.ExportSession`. The codec comes from the `SjSExportPreset` or, when it is `nil`, from `PreviewQualityTier(quality:)` (`videoSettings(for:presetname:renderSize:)`); the audio bitrate is a fixed 128 kbps. The render size is capped by `exportMaxResolution`. Runs as a **stored** detached task so it can be cancelled (SJS has no `cancelExport`). |
+| 6 | Compose | `composeVideoSegments` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#901-1084#8e1973a8]] | One composition video track (source `preferredTransform` copied) plus an optional audio track. For each segment: insert video, then audio, then `composition.scaleTimeRange` if speed ≠ 1. Segments are validated. Audio mix uses `.timeDomain` pitch correction only when speed ≠ 1. Overlay cues (first ≤ 1 s of each extract) are collected. |
+| 7 | Video composition | `buildVideoComposition` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1109-1201#8e1973a8]] | Target size = the preset's forced size (native) or the ffmpeg `maxResolution`; otherwise the `exportMaxResolution` cap, swapped for portrait. Only downscales. Returns **`nil`** when no scaling and no overlays are needed, so no render pass happens. Always uses the legacy `AVMutableVideoComposition` path on purpose (the code comment explains that the new Configuration API drops the scale transform). |
+| 8a | Export `.native` | `exportWithNativeSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1713-1931#8e1973a8]] — **`@MainActor`** | `AVAssetExportSession(preset: effectiveExportPreset)`, `allowsParallelizedExport` (macOS), `shouldOptimizeForNetworkUse`. Progress comes from `states(updateInterval: 5)`. The export itself runs in `Task.detached(priority: .userInitiated)`. |
+| 8b | Export `.sjs` | `exportWithSJSSession` [[F:Sources/Processing/Preview/PreviewVideoGenerator.swift#1474-1664#8e1973a8]] | `SJSAssetExportSession.ExportSession`. The codec comes from the `SjSExportPreset` or, when it is `nil`, from `PreviewQualityTier(quality:)` (`videoSettings(for:presetname:renderSize:)`); the audio bitrate is a fixed 128 kbps. The render size is capped by `exportMaxResolution`. Runs as a **stored** detached task so it can be cancelled (SJS has no `cancelExport`). |
 | 8c | Export `.ffmpeg` | `FFmpegEncoder.encode` (`@MainActor`) → `exportPassthrough` → `runFFmpeg` | Temp dir: `ffmpegTempFolder`, or `$TMPDIR/MosaicKitFFmpeg/<UUID>/` (auto-deleted). Needs `minimumFreeSpace` (default **500 MiB**, `0` = off) free on the temp volume; since 2.5.0 a shortfall is `PreviewError.insufficientDiskSpace`, not `invalidConfiguration`. Stage 1 exports a `.mov` (Passthrough preset, or **HighestQuality when an audio mix exists**; the `videoComposition` is intentionally not applied). Stage 2 runs `Process` with the arguments from `FFmpegEncodingOptions.buildArguments` (no shell). Progress is parsed from `time=` in stderr; the last 8 KB of stderr is kept for errors. |
-| 9 | Commit | `OutputTransaction.commitAsync(isCancelled:)` (all three exporters) | 2.5.0: the strategy decides. `.localAtomic`: staging file next to the final file (same volume, so the rename is atomic). `.remoteStaged` / `.coordinated`: the export writes into `MosaicKitStaging`, and the copy or the file-coordinated publication runs off the main actor; the token's `cancellationCheck` stops a copy between 4 MiB chunks. |
+| 9 | Commit | `OutputTransaction.commitAsync(isCancelled:)` (all three exporters) | 2.5.0: the strategy decides. `.localAtomic`: staging file next to the final file (same volume, so the rename is atomic). `.remoteStaged` / `.coordinated` (the latter only with `coordinatedPublication`, 2.5.1, I-83; `OutputTransaction` gets `allowCoordinated: config.coordinatedPublication`): the export writes into `MosaicKitStaging`, and the copy or the file-coordinated publication runs off the main actor; the token's `cancellationCheck` stops a copy between 4 MiB chunks. |
 
 **Stall/cancel watchdogs** (these are the cause of `PreviewError.exportStalled`). Since S-4 the
 native, SJS and passthrough exports share `ExportWatchdog`: a `DispatchSourceTimer` on its own
@@ -1000,16 +1003,22 @@ graph LR
   (`strippingBookmarks()`). The grant itself is not covered by tests (they are not sandboxed).
 - *Space and writability (2.5.0, I-80):* `OutputPreflight` runs after a generator knows it will write (so `.skip`
   over a read-only folder of finished outputs still works), in `validateOutputLocation(for:)` and in `planOutputs`.
-- *Output publication (2.5.0 rewrite; the manifest and the scene sidecar are written the same way):* `OutputTransaction` [[F:Sources/Processing/OutputTransaction.swift#1-365#7fb16312]].
+- *Output publication (2.5.0 rewrite; the manifest and the scene sidecar are written the same way):* `OutputTransaction` [[F:Sources/Processing/OutputTransaction.swift#1-374#843838a2]].
   - **A strategy per destination** (`OutputStrategy`, I-4, decision D6): chosen once, in `OutputTransaction.init`,
     after the folder exists, from `URLResourceValues` (`volumeIsLocal`, `isUbiquitousItem`) and the path
-    (`Library/Mobile Documents`, `Library/CloudStorage`): iCloud or File Provider gives `.coordinated`, a non-local
-    volume `.remoteStaged`, anything else `.localAtomic`. The probe is cached per folder for 60 s.
+    (`Library/Mobile Documents`, `Library/CloudStorage`): a non-local volume gives `.remoteStaged`, anything else
+    `.localAtomic`. **An iCloud or File Provider folder gives `.coordinated` only when the caller asks**
+    (`coordinatedPublication`, default `false`, 2.5.1, I-83): `OutputStrategy.choose(_:allowCoordinated:)` returns
+    `.localAtomic` for it otherwise (even when `volumeIsLocal` is `false`), and with the option iCloud wins over
+    "remote". Every config-driven producer passes `config.coordinatedPublication` to the `OutputTransaction` init
+    (mosaic, animation through `AnimatedGifGenerator.save`/`saveAsync`, the three preview exporters, and the manifest
+    and scene sidecar writers). **Thumbnail export has no configuration, so it always publishes locally.** The probe is
+    cached per folder for 60 s.
   - Staging name: `.mosaickit-<UUID>.<ext>`. In the destination folder for `.localAtomic`; in
     `<temporary directory>/MosaicKitStaging` for the other two, so encoders never seek and rewrite over the network or
     inside a synced folder. `stagingURL` is where every producer writes.
   - Commit rejects empty files and returns the URL it published. `commit()` is synchronous (the right call for one
-    `rename`); `commitAsync()` runs the share and iCloud work off the caller's actor (`@concurrent`) and is what the
+    `rename`); `commitAsync()` runs the share and (opted-in) iCloud work off the caller's actor (`@concurrent`) and is what the
     mosaic, animation (`AnimatedGifGenerator.saveAsync`), the three preview exporters and thumbnail export use.
     `commitAsync(isCancelled:)` also polls a caller's cancellation closure between the copy chunks (the preview
     generator passes its `CancellationToken` check, because `cancel(for:)` does not cancel the task); a stop throws
@@ -1029,7 +1038,7 @@ graph LR
   - `.remoteStaged`: the finished file is copied in 4 MiB chunks (`FileHandle`, a cancellation check per chunk, a
     final `synchronize()`) to a hidden `.mosaickit-` name in the destination folder, then renamed by the same
     methods. The partial copy is removed when the copy or the rename fails.
-  - `.coordinated`: published inside `NSFileCoordinator(.forReplacing)`: `.replace` uses `replaceItemAt` (or
+  - `.coordinated` (opt-in, I-83): published inside `NSFileCoordinator(.forReplacing)`: `.replace` uses `replaceItemAt` (or
     `moveItem` when nothing is there); the other modes check and `moveItem` inside the coordination, so **no-overwrite
     is check-then-move there, not an atomic no-clobber**.
   - **Remaining non-atomic spot:** with the claim fallback an empty file is visible at the final path until the
@@ -1038,12 +1047,13 @@ graph LR
   - Hidden staging files left by a crash are swept by `OutputMaintenance` (I-79): the three coordinator batch
     methods do it before they start; see F12.
   - Tests force a strategy or a volume report with the `@TaskLocal`s `OutputStrategy.forced` and
-    `forcedCapabilities`; no test touches a real share or iCloud folder (Q14).
+    `forcedCapabilities`; no test touches a real share or iCloud folder (Q14). The opt-in is tested with
+    `OutputTransaction(finalURL:allowCoordinated:)` under a forced iCloud report (`coordinatedIsOptIn`).
 - *Process execution:* `.ffmpeg` runs whatever binary `ffmpegBinaryPath` points to. **Treat that
   path as trusted configuration.** Arguments are passed as an array (no shell), so there is no
   argument injection through filenames.
 - *No network access; no credentials; no user data leaves the device.*
-- *Temp data:* `.remoteStaged` and `.coordinated` outputs are encoded in `MosaicKitStaging` under the temporary
+- *Temp data:* `.remoteStaged` and (opted-in) `.coordinated` outputs are encoded in `MosaicKitStaging` under the temporary
   directory before they are copied (the preflight checks that volume too). The ffmpeg passthrough `.mov` can be as large as the preview at source bitrate.
   It is removed in `defer`; the auto-created UUID dir is removed too, but a user-supplied
   `ffmpegTempFolder` is kept.
@@ -2057,24 +2067,28 @@ kept so references stay valid.
   earlier animation name `<size> -<mosaic name>` is still recognized. Names from a `filenameTemplate` can't be recognized.
 - **Publication** (`OutputTransaction`, §2.9; a strategy per destination since 2.5.0, I-4): the staging file
   `.mosaickit-<UUID>.<ext>` is in the destination folder (`.localAtomic`) or in the local `MosaicKitStaging` folder
-  (`.remoteStaged`, `.coordinated`), then, by policy:
+  (`.remoteStaged`, and `.coordinated` when `coordinatedPublication` is on), then, by policy:
   - `.overwrite` and `.skipIfUnchanged`: `rename(2)`, which atomically replaces (`replaceItemAt` inside a file
-    coordination for iCloud);
+    coordination for an opted-in iCloud folder);
   - `.skip`/`.fail`: claim the name without clobbering (`renamex_np(RENAME_EXCL)` → `link(2)` → `fopen("wx")` claim
     + rename, falling down the list at runtime on `ENOTSUP`/`EINVAL`); a taken name is `fileExists`;
   - `.uniqueSuffix`: the same claim, retried with the next `_N` suffix (I-72); the publish call returns the
     published URL.
-  Strategy table (implemented in 2.5.0; the design note below is the earlier proposal):
+  Strategy table (implemented in 2.5.0, iCloud opt-in since 2.5.1; the design note below is the earlier proposal):
 
   | Destination | Detected by | Staging | Publish |
   |---|---|---|---|
-  | `.localAtomic` (APFS, HFS+, any local volume) | `volumeIsLocal != false` and not iCloud | destination folder | rename; no-overwrite by `renamex_np(RENAME_EXCL)`, else `link(2)`, else the placeholder claim |
+  | `.localAtomic` (APFS, HFS+, any local volume; **also an iCloud or File Provider folder unless `coordinatedPublication`**, as in 2.4) | `volumeIsLocal != false` and not iCloud, or iCloud without the option | destination folder | rename; no-overwrite by `renamex_np(RENAME_EXCL)`, else `link(2)`, else the placeholder claim |
   | `.remoteStaged` (SMB, AFP, NFS) | `volumeIsLocal == false` | local `MosaicKitStaging` | 4 MiB sequential copy + fsync to a hidden name in the folder, then rename as above (on SMB usually the claim); the claim is removed if the rename fails, the partial copy if the copy fails |
-  | `.coordinated` (iCloud Drive, File Provider) | `isUbiquitousItem`, or a path under `Library/Mobile Documents` or `Library/CloudStorage` | local `MosaicKitStaging` | `NSFileCoordinator(.forReplacing)`: `replaceItemAt`/`moveItem`; no-overwrite is check-then-move |
+  | `.coordinated` (iCloud Drive, File Provider; **opt-in: `coordinatedPublication = true`**, I-83) | `isUbiquitousItem`, or a path under `Library/Mobile Documents` or `Library/CloudStorage`, and the option on (it then wins over "remote") | local `MosaicKitStaging` | `NSFileCoordinator(.forReplacing)`: `replaceItemAt`/`moveItem`; no-overwrite is check-then-move |
 
   **Not atomic no-clobber:** only the claim fallback has a zero-byte window (I-4, 2.3.0 mitigation stays), and the
   coordinated no-overwrite path. **Not measured:** the `.coordinated` path and the SMB path have never run on a real
-  iCloud Drive or share (Q14); see "Manual test protocol" below.
+  iCloud Drive or share (Q14); see "Manual test protocol" below. That is why `.coordinated` is opt-in
+  (`coordinatedPublication`, default `false` on `MosaicConfiguration` and `PreviewConfiguration`, 2.5.1, I-83; Codable
+  with `decodeIfPresent`, always encoded; not in `configId` or `configurationHash`): the maintainer decided on
+  2026-12-16 that it stays off until the protocol has been run. Without it an iCloud folder behaves as in 2.4 (hidden
+  staging file in the folder, then rename). The SMB `.remoteStaged` path is unchanged and still automatic.
 - **Housekeeping and preflight (2.5.0, I-79, I-80).** `OutputMaintenance.removeStaleStaging(in:olderThan:recursive:)`
   (public) deletes `.mosaickit-*` regular files at least `age` old (`age` is raised to the 5-minute floor
   `minimumStagingAge`; default `defaultStagingAge`, 24 h) and returns a `StagingSweepResult` (`removed`,
@@ -2128,7 +2142,8 @@ kept so references stay valid.
 > **Status (2.5.0): implemented** as `OutputStrategy` (I-4, plan F-4); the table below is the earlier analysis and
 > the section "Publication" above is what the code does. Decision D6 deferred iCloud until Q14 is measured; the
 > `.coordinated` strategy was built anyway and is **not measured on a real iCloud volume**, nor is the SMB path
-> (**Q14 stays open**).
+> (**Q14 stays open**). *Correction (2.5.1, I-83):* `.coordinated` is opt-in (`coordinatedPublication`, default
+> `false`) until Q14 is measured, which is closer to what D6 decided.
 >
 > **Future feature (planned; now done in code, unmeasured):**
 > - publication should be **truly atomic when writing to local volumes**;
@@ -2143,13 +2158,14 @@ Analysis that supported that feature (written before 2.5.0; the code now follows
 |---|---|---|---|
 | **Local APFS/HFS+** | `URLResourceValues.volumeIsLocal == true` | *overwrite:* same-directory staging + `rename(2)` (as today), or `FileManager.replaceItemAt`. *no-overwrite:* same-directory staging + **`renamex_np(src, dst, RENAME_EXCL)`**, which is atomic no-clobber with **no placeholder**. Gate on `URLResourceValues.volumeSupportsExclusiveRenaming`. | Removes today's placeholder race locally. Falls back to `link(2)` where exclusive rename is unsupported but hard links are. |
 | **SMB / AFP / NFS mounts** | `volumeIsLocal == false`, `volumeSupportsExclusiveRenaming` probably false, `link` → `ENOTSUP` | 1) **Encode into a local temp dir**. Encoders like `CGImageDestination`, `AVAssetExportSession`, and ffmpeg do random-access writes (e.g. the MP4 `moov` atom with `+faststart`), which are slow and fragile over the network. 2) Copy the finished file sequentially to a hidden staging name *in the destination directory*. 3) Publish: *overwrite* → `rename` (atomic on the server for SMB2 same-share renames); *no-overwrite* → either accept a check-then-rename TOCTOU window (documented, non-atomic), or keep the `fopen("wx")` claim but **delete the placeholder if the rename fails**, and make skip-if-exists treat **zero-byte files as not done**. | Also removes the partial-file risk if the connection drops mid-encode. Costs local temp space (the ffmpeg path already needs ≥ 500 MB). |
-| **iCloud Drive / FileProvider folders** | `URLResourceValues.isUbiquitousItem == true` (or the path is inside a ubiquity container / `~/Library/Mobile Documents`) | Stage **outside** the synced folder (local temp), then publish inside an **`NSFileCoordinator`** write (`.forReplacing`) using `FileManager.replaceItemAt` / `moveItem`. | Risks with today's approach (plausible, unverified): (a) the sync daemon may pick up the hidden `.mosaickit-*` staging file or the zero-byte placeholder and upload them; (b) uncoordinated writes can race the daemon and produce conflict copies ("name 2.heic"), especially when several devices write the same path; (c) evicted (dataless) outputs still pass `fileExists`, which is correct for skip-if-exists. Needs testing on a real iCloud Drive folder. |
+| **iCloud Drive / FileProvider folders** (implemented as **opt-in**, `coordinatedPublication`, since 2.5.1) | `URLResourceValues.isUbiquitousItem == true` (or the path is inside a ubiquity container / `~/Library/Mobile Documents`) | Stage **outside** the synced folder (local temp), then publish inside an **`NSFileCoordinator`** write (`.forReplacing`) using `FileManager.replaceItemAt` / `moveItem`. | Risks with today's approach (plausible, unverified): (a) the sync daemon may pick up the hidden `.mosaickit-*` staging file or the zero-byte placeholder and upload them; (b) uncoordinated writes can race the daemon and produce conflict copies ("name 2.heic"), especially when several devices write the same path; (c) evicted (dataless) outputs still pass `fileExists`, which is correct for skip-if-exists. Needs testing on a real iCloud Drive folder. |
 
 Implementation notes for that work (all implemented in 2.5.0 unless marked):
 
 - `OutputTransaction` is the single choke point: mosaic, animation, the three preview
   exporters, thumbnails, the manifest and the scene sidecar use it. The strategy enum (`.localAtomic`, `.remoteStaged`,
-  `.coordinated`), chosen once per destination from `URLResourceValues`, covers all producers.
+  `.coordinated`, the last one only when `coordinatedPublication` is on), chosen once per destination from `URLResourceValues`,
+  covers every producer except thumbnail export, which has no configuration and always publishes locally.
 - It decides where the **staging file** lives *before* encoding starts (`OutputTransaction.init`); `stagingURL`
   is in the destination directory only for `.localAtomic`.
 - Keep `MosaicError.fileExists` semantics for lost no-overwrite races (kept).
@@ -2167,17 +2183,18 @@ Implementation notes for that work (all implemented in 2.5.0 unless marked):
   `OutputPlanTests` (states, collisions, warnings, sidecars, coordinators, validation). 2.4.0:
   `NamingPhase2Tests` (six suites: tokens, mirror and layouts, sanitization, animation, `configId` and constraints,
   manifest and `skipIfUnchanged`). 2.5.0: `OutputStrategyTests` (decision table, no-clobber fallbacks, remote staging,
-  cancelled copy, coordinated publication, an animation through every strategy; all with forced strategies or
+  cancelled copy, coordinated publication, `coordinatedIsOptIn` (2.5.1, I-83), an animation through every strategy; all with forced strategies or
   capabilities), `OutputMaintenanceTests` (sweep rules, live registry, config default, batch sweep),
   `OutputPreflightTests` (read-only folder, `minimumFreeSpace`, the 500 MiB preview floor, ffmpeg check, plan
   warnings), `OutputFileMetadataTests` (defaults, plan, XMP in HEIC/JPEG/PNG and GIF, dates, skipped output, preview
-  movie items), `OutputLocationTests` (Codable, bookmark following a renamed folder, fallback, no bookmark in the
+  movie items), `OutputLocationTests` (Codable, including `coordinatedPublication`, bookmark following a renamed folder, fallback, no bookmark in the
   manifest). **No test covers a real SMB share, a real iCloud folder, a sandboxed grant or an interrupted copy
   to a share; those are the manual protocol below.**
 
 #### Manual test protocol: SMB and iCloud (Q14)
 
-**None of these steps has been run.** The `.remoteStaged` and `.coordinated` strategies, and the claim fallback on
+**None of these steps has been run.** (The iCloud part needs `coordinatedPublication = true` on the configuration since 2.5.1;
+without it an iCloud folder is published as in 2.4 and the steps below do not apply to it.) The `.remoteStaged` and `.coordinated` strategies, and the claim fallback on
 SMB, are covered only by tests that force a strategy on a local folder. Run this before trusting them, and record
 the results in §6.2 (Q14) and in the plan's §8 (O-5).
 
@@ -2211,8 +2228,9 @@ preview (a 4K clip of 10 minutes or more); `OSLog` open on subsystem `com.mosaic
       (a test hook only): the cost of the staged copy is the number to record.
 2. **iCloud Drive** (`~/Library/Mobile Documents/com~apple~CloudDocs/<folder>`; also one `~/Library/CloudStorage/...`
    File Provider folder such as Dropbox)
-   1. Run the same batch with the defaults (`.skip`). Expected: staging in `$TMPDIR/MosaicKitStaging`, never a hidden
-      `.mosaickit-*` in the iCloud folder.
+   1. Set `coordinatedPublication = true` (it is off by default), then run the same batch with `.skip`. Expected: staging in
+      `$TMPDIR/MosaicKitStaging`, never a hidden `.mosaickit-*` in the iCloud folder. Optionally run it once with the default
+      (`false`) to see the 2.4 behavior for comparison: the hidden file is in the folder.
    2. `brctl log -w` (or Console, process `bird`) during the run: check that no `.mosaickit-*` name and no zero-byte
       file is uploaded, and that no conflict copy (`name 2.heic`) appears. List the folder afterwards.
    3. Run again: everything is skipped. Run with `.overwrite` twice in a row and check for conflict copies.
@@ -2225,7 +2243,8 @@ preview (a 4K clip of 10 minutes or more); `OSLog` open on subsystem `com.mosaic
 3. **What to record:** macOS version, file system and `mount` line, the strategy seen, the no-clobber method that
    worked, timings (encode, copy, total) against a local run, any leftover or conflict file, the `brctl` lines for
    anything unexpected, and whether the sweep removed exactly the dead files. Update Q14 with the answer; if a path
-   misbehaves, open a register row and keep the strategy off that destination type until it is fixed.
+   misbehaves, open a register row and keep the strategy off that destination type until it is fixed (for iCloud it is off
+   already; once it passes, the maintainer decides whether to make it the default).
 
 ### F13 — Up-front validation & typed errors
 
@@ -2473,7 +2492,7 @@ robustness, performance, or cosmetic.
 | I-1 | F2/F3 | **Rotated (portrait phone) videos get landscape layout cells.** Frames arrive rotated and are then **stretched**. | **Fixed (F-1)**: `VideoMetadataExtractor` loads `preferredTransform` with `naturalSize` and stores the absolute transformed size, so `VideoInput.width/height` and the header "Resolution" are display dimensions. **Test:** `RotatedSourceTests` (the `withKnownIssue` wrapper is removed). | **High** | `AVAssetTrack.naturalSize` is untransformed; `VideoMetadataExtractor` stores it as width/height; `AVAssetImageGenerator.appliesPreferredTrackTransform = true` rotates frames; `renderFrame` scales each frame to the exact cell size (`scaleTexture` ignores aspect). The decoder's `maximumSize` also fits the rotated frame inside the landscape box, so it is downscaled **and** blurred. | Applied `preferredTransform` to `naturalSize` in the extractor (abs of the transformed size), as `buildVideoComposition` does. |
 | I-2 | F9 | **ffmpeg scale filter distorts** non-16:9 and portrait sources. | **Fixed (F-2)**: `scaleFilter` now bounds the box with `min()` per axis (W/H swapped when `ih > iw`), then `force_original_aspect_ratio=decrease:force_divisible_by=2`. Checked with ffmpeg 9: 3840×1600 → 1920×800, 2160×3840 → 1080×1920, 1280×720 unchanged. **Test:** `FFmpegArgumentsTests` (argument arrays; real encodes of 16:9, 21:9 and the rotated fixture when ffmpeg is installed) | **High** (ffmpeg users) | `ExportMaxResolution.scaleFilter` = `scale='min(W,iw)':'min(ih,H)'` clamps each axis independently. 3840×1600 → 1920×1080; 1080×1920 → 1080×1080. | `scale=w='min(W,iw)':h='min(H,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2`, with W/H swapped for portrait (as `buildVideoComposition` does). |
 | I-3 | F9 | **ffmpeg HEVC forces `-r 30`** (and `-pix_fmt p010le`). | **Fixed (F-2)**: no `-r` (source rate kept); `-pix_fmt yuv420p10le` for libx265, `p010le` only for VideoToolbox. Q13: ffmpeg 9 warned and auto-converted `p010le` for libx265, so only `-r 30` changed the output. **Test:** `FFmpegArgumentsTests` | Medium | `buildArguments` adds `-r 30` for `.hevc` / `.hevcVideoToolbox`. | Drop `-r` (keep the source rate), or derive it from the composition's frame duration. Use `yuv420p10le` for libx265 and keep `p010le` only for VideoToolbox. |
-| I-4 | F12 | **No-overwrite publication is not atomic, and nothing knew the destination.** Zero-byte placeholder race; placeholder leaked if `rename` fails; one publication path for local disks, SMB shares and iCloud folders. | **Fixed (2.5.0, unreleased; D6, plan F-4):** `OutputStrategy` is chosen once per destination in `OutputTransaction.init` from `URLResourceValues` (`volumeIsLocal`, `isUbiquitousItem`, a path under `Library/Mobile Documents` or `Library/CloudStorage`): `.localAtomic` (staging in the folder; no-overwrite by `renamex_np(RENAME_EXCL)`, falling back to `link(2)`, then to the `fopen("wx")` claim at runtime on `ENOTSUP`/`EINVAL`; overwrite by `rename(2)`), `.remoteStaged` (encode in `MosaicKitStaging`, 4 MiB chunked copy with a cancellation check per chunk and `synchronize()` to a hidden `.mosaickit-` name, then rename; the claim is removed if the rename fails), `.coordinated` (iCloud: temp file outside the synced folder, published inside `NSFileCoordinator(.forReplacing)` with `replaceItemAt`/`moveItem`). `commit()` stays synchronous; `commitAsync(isCancelled:)` offloads the other strategies off the actor (`@concurrent`) and every producer uses it (mosaic, animation through `AnimatedGifGenerator.saveAsync`, native/sjs/ffmpeg previews, thumbnails); the manifest and the scene sidecar go through the transaction too, from `@concurrent` functions. `MosaicError.fileExists` still means a lost race; `.uniqueSuffix` semantics unchanged. **Tests:** `OutputStrategyTests` (forced strategies and capabilities through `@TaskLocal` `OutputStrategy.forced` / `forcedCapabilities`), `ExistingOutputPolicyTests`. | Medium | `OutputStrategy.swift`, `OutputTransaction.swift`, §F12 | **Caveats: the `.coordinated` path and the SMB path are NOT measured on real volumes (Q14; manual protocol in §F12).** The coordinated no-overwrite path is check-then-move, not atomic; the claim fallback still has its zero-byte window (an empty file counts as absent, 2.3.0). Decision D6 deferred iCloud; it was built anyway and stays unverified. The probe is cached per folder for 60 s. |
+| I-4 | F12 | **No-overwrite publication is not atomic, and nothing knew the destination.** Zero-byte placeholder race; placeholder leaked if `rename` fails; one publication path for local disks, SMB shares and iCloud folders. | **Fixed (2.5.0, unreleased; D6, plan F-4):** `OutputStrategy` is chosen once per destination in `OutputTransaction.init` from `URLResourceValues` (`volumeIsLocal`, `isUbiquitousItem`, a path under `Library/Mobile Documents` or `Library/CloudStorage`): `.localAtomic` (staging in the folder; no-overwrite by `renamex_np(RENAME_EXCL)`, falling back to `link(2)`, then to the `fopen("wx")` claim at runtime on `ENOTSUP`/`EINVAL`; overwrite by `rename(2)`), `.remoteStaged` (encode in `MosaicKitStaging`, 4 MiB chunked copy with a cancellation check per chunk and `synchronize()` to a hidden `.mosaickit-` name, then rename; the claim is removed if the rename fails), `.coordinated` (iCloud: temp file outside the synced folder, published inside `NSFileCoordinator(.forReplacing)` with `replaceItemAt`/`moveItem`; **opt-in since 2.5.1, I-83**: 2.5.0 chose it automatically for every iCloud or File Provider folder). `commit()` stays synchronous; `commitAsync(isCancelled:)` offloads the other strategies off the actor (`@concurrent`) and every producer uses it (mosaic, animation through `AnimatedGifGenerator.saveAsync`, native/sjs/ffmpeg previews, thumbnails); the manifest and the scene sidecar go through the transaction too, from `@concurrent` functions. `MosaicError.fileExists` still means a lost race; `.uniqueSuffix` semantics unchanged. **Tests:** `OutputStrategyTests` (forced strategies and capabilities through `@TaskLocal` `OutputStrategy.forced` / `forcedCapabilities`), `ExistingOutputPolicyTests`. | Medium | `OutputStrategy.swift`, `OutputTransaction.swift`, §F12 | **Caveats: the `.coordinated` path and the SMB path are NOT measured on real volumes (Q14; manual protocol in §F12); since 2.5.1 only the SMB one is automatic.** The coordinated no-overwrite path is check-then-move, not atomic; the claim fallback still has its zero-byte window (an empty file counts as absent, 2.3.0). Decision D6 deferred iCloud; it was built anyway, stays unverified and is opt-in (I-83). The probe is cached per folder for 60 s. |
 | I-5 | F9 | **Native `exportPreset(quality:)` matches exact floats.** Unmatched values → **Passthrough**; 0.7 → H.264 1080p (the comment says HEVC); the MediumQuality branch is unreachable (duplicate `0.7`). Reached only when `exportPresetName == nil`: **configs decoded without that key** (the decoder uses `decodeIfPresent` with no default) or explicit `nil`. The `init` default is HEVC 1920×1080. | **Fixed (F-8b)**: `exportPreset(quality:)` uses ranges (table in its doc comment); 0.7 keeps the H.264 1080p preset and the wrong "HEVC" comment is gone; the duplicate branch is now the 0.55 MediumQuality step. Only qualities below 0.35 still map to Passthrough. **Tests:** `PreviewConfigurationTests` "Native preset follows ranges". Open: rejecting Passthrough when a composition or audio mix is required (needs a decision). | Low–Medium | `VideoFormat.swift` @L397–416 | Use ranges (`>= 0.95`, …). Decide what the 0.7 mapping should be. Reject Passthrough when a composition or audio mix is required (overlays, resize, speed ≠ 1). |
 | I-6 | F9 | **SJS with `sJSExportPresetName` explicitly `nil`** produces H.264 Baseline at 0.8 (exact matching), while `PreviewExportDescription.sjs` reports **HEVC**. *(Corrected: `init` and decoding both default to `.hevc`, so the default config is fine.)* | **Fixed (F-8b)**: `PreviewQualityTier` (ranges) is the single resolver for the SJS exporter's codec and for `PreviewExportDescription.sjs`, which reports "Automatic (from compression quality)" with the tier's codec when no preset is set. **Tests:** `PreviewConfigurationTests` (tiers, description). | Low | `videoSettings(for:…)` matches only 1.0/0.75/0.5/0.25; `PreviewExportDescription.sjs` defaults to `.hevc` when no preset is set | Use range mapping and make the description call the same resolver as the exporter (one source of truth). |
 | I-7 | F9 | In the same explicit-`nil` SJS branch, writer dimensions come from `scaleDimensions(naturalSize)`, but the composition renders at the capped `renderSize`. | **Fixed (F-8b)**: the SJS writer always gets the size the video composition renders (`videoComposition.renderSize`, falling back to the estimated `renderSize` without a composition); `scaleDimensions` and the unused width/height/format parameters are removed from `videoSettings`. Review finding: the estimated `renderSize` uses landscape bounds, so for a portrait source under the default cap it was about 607×1080 against a 1080×1920 composition, for explicit presets as well; using the composition's size fixes both paths. No automated test covers it (the portrait fixture is smaller than any cap). | Low | `exportWithSJSSession` | Always pass `renderSize` to `VideoOutputSettings` (as the preset branch already does). |
@@ -2552,6 +2571,7 @@ robustness, performance, or cosmetic.
 | I-80 | F12/F13 | **No up-front check that the output folder is writable or the volume has room**: a read-only folder or a full disk failed after minutes of decoding and encoding. | **Fixed (2.5.0, unreleased):** `OutputPreflight` runs in the generators after the skip decision (so `.skip` over a read-only folder of finished outputs still works; `preflightOffActor` is `@concurrent`), in `validateOutputLocation(for:)` and as `planOutputs` warnings (`OutputWarning.folderNotWritable`, `.lowFreeSpace`). Typed errors `MosaicError` / `PreviewError` `.outputNotWritable(URL)` and `.insufficientDiskSpace(URL, availableBytes:, requiredBytes:)`. Config `minimumFreeSpace: Int64?` (mosaic: no space check when `nil`; preview: `nil` = 500 MiB, `0` = off). The ffmpeg temp-folder check shares the code: it throws `PreviewError.insufficientDiskSpace` instead of `invalidConfiguration` and honors `minimumFreeSpace`. A staging temp volume is checked too for non-local strategies. **Tests:** `OutputPreflightTests` | Medium | `OutputPreflight.swift`, `ConfigurationValidation.swift`, `OutputPlanning.swift`, `FFmpegEncoder.swift` | **Behavior changes:** every preview export mode (not only ffmpeg) now fails fast under 500 MiB free, which matters on a nearly full iPhone; the error type of the ffmpeg shortage changed. Capacity is the "important usage" figure (purgeable space counts), else the plain one; a volume that reports nothing passes. |
 | I-81 | F12 | **Outputs carried no source dates, source name or Finder tags**, so a library could not sort mosaics by shooting date or trace a file to its video. | **Fixed (2.5.0, unreleased):** `fileMetadata: OutputFileMetadata` on both configs, opt-in, all off: `copySourceDates`; `embedSourceInfo` (XMP `xmp:CreatorTool` = `MosaicKit <version>` and `dc:source` = the file name, TIFF `Software`, for HEIC, JPEG, PNG and a GIF's first frame; preview movies get a software item and a `Source: <name>` description item through native, sjs and ffmpeg (`-metadata comment`)); `includeSourcePath` (full path, off by default); `finderTags` (macOS only, decodable everywhere). Not possible: a WebP still, HEICS and animated WebP (`OutputWarning.sourceInfoNotEmbedded(format:)`), a remote source (`.sourceDatesUnavailable`), iOS Finder tags (`.finderTagsUnavailable`). The stamp is written into the staging file; dates and tags are applied after publish, on the final file only; skipped outputs are untouched; a failure is logged and never fails the run. `PlannedOutput.metadata: [OutputMetadataKind]`; `OutputManifest.Output.metadata: [String]` (`decodeIfPresent`, `formatVersion` stays 1). Does not change `configId` or `configurationHash`. **Tests:** `OutputFileMetadataTests` | Low-Medium | `OutputFileMetadata.swift`, `OutputFileMetadataApplier.swift`, `ImageFileWriter.swift`, `AnimatedGifGenerator.swift`, `PreviewVideoGenerator.swift`, `FFmpegEncoder.swift` | Gotcha: MP4 drops the common `source` metadata item, hence the description item. Dates are copied from the source at publish time; a manifest-only or sidecar file gets nothing. |
 | I-82 | F12/F2 | **Output folders were plain `URL`s, which lose the sandbox grant between launches** (finding O-16, confirmed). | **Fixed (2.5.0, unreleased):** public `OutputLocation { url, bookmarkData }` with `bookmarking(_:)` and `refreshed()`; additive properties `MosaicConfiguration.outputLocation`, `PreviewConfiguration.outputLocation` and `.ffmpegTempLocation` (the plain URL properties are unchanged; the location wins when set, through `effectiveOutputDirectory` / `effectiveFFmpegTempFolder`). Every entry point (generators, coordinator batches, `planOutputs`, `validateOutputLocation`) resolves the bookmark first (follows a renamed or moved folder, refreshes stale data), holds the grant (`OutputLocationAccess`, `OutputGrants`) for the run and releases it; the manifest strips `bookmarkData`. `.withSecurityScope` on macOS only. **Tests:** `OutputLocationTests` | Medium | `OutputLocation.swift`, `MosaicConfiguration.swift`, `PreviewConfiguration.swift`, both coordinators | **Caveat: the tests are not sandboxed, so the grant itself is covered only by a manual protocol** (a sandboxed app: pick a folder in an open panel, save the configuration, relaunch, run). A bookmark that does not resolve falls back to `url`. |
+| I-83 | F12 | **The iCloud / File Provider publication path (`.coordinated`, `NSFileCoordinator`) was active by default in 2.5.0, although it had never run on a real iCloud volume** (open question Q14). A folder under `Library/Mobile Documents` or `Library/CloudStorage` was staged in `MosaicKitStaging` and published through a file coordination for every caller, with no way back to the 2.4 behavior. | **Fixed (2.5.1, unreleased; maintainer decision 2026-12-16):** new `coordinatedPublication: Bool = false` on `MosaicConfiguration` and `PreviewConfiguration` (`Codable`: `decodeIfPresent` with default `false`, always encoded; not in `configId` or `configurationHash`). `OutputStrategy.choose(_:allowCoordinated:)`: without the option an iCloud or CloudStorage folder (even when `volumeIsLocal` is `false`) gets `.localAtomic`, as in 2.4 (staging file in the folder, then rename); with it, `.coordinated`, which then wins over "remote". `OutputTransaction.init` (both overloads), `AnimatedGifGenerator.save`/`saveAsync`, `SceneSidecarStore.write`/`record` and `OutputManifestStore.record` take `allowCoordinated` (default `false`); every config-driven producer (mosaic, animation, scene sidecar, manifest, native/sjs/ffmpeg previews) passes `config.coordinatedPublication`. **Thumbnail export has no configuration, so it always publishes locally.** The `.remoteStaged` (SMB) path is unchanged and still automatic. **Tests:** `OutputStrategyTests` (`decisionTable` with and without the option, `coordinatedIsOptIn`: a forced iCloud report gives `.localAtomic` by default and `.coordinated` with `allowCoordinated`; both defaults are `false`), `OutputLocationTests` (Codable round trip keeps the flag). | Medium | `OutputStrategy.swift`, `OutputTransaction.swift`, `MosaicConfiguration.swift`, `PreviewConfiguration.swift`, `OutputManifest.swift`, `SceneSidecar.swift`, §F12 | **Behavior change from 2.5.0** (MIGRATING-TO-2.5.1.md): an app that relied on the coordinated iCloud publication of 2.5.0 must set `coordinatedPublication = true`. The option is ignored for every other volume. The iCloud path stays unmeasured and opt-in until the manual protocol (Q14) is run; making it the default again is a maintainer decision. No benchmark: nothing in the frame, composition or encode pipeline changed. |
 
 ### 4.3 Performance: hotspots & budgets
 
@@ -2614,7 +2634,7 @@ budgets, because throughput depends on the hardware.
 | Arbitrary executable | `.ffmpeg` runs whatever `ffmpegBinaryPath` points to (only existence and executability are checked). | Treat it as trusted configuration. Never populate it from untrusted input (e.g. a shared config file). Arguments are an array, so there is no shell injection, but `extraArgs` is passed verbatim to ffmpeg (it could write files elsewhere via ffmpeg options). |
 | Path construction | Templates can make the output directory absolute (a leading `/...`), and `{root}` can appear anywhere. `NameSanitization` (2.4.0; before, `sanitizeForFilePath`) only applies to name tokens, **not** to literal template text. | Don't accept templates from untrusted sources, or validate that the resolved path stays under an allowed root. |
 | Sandbox / security scope | Access is balanced for input folders, output directories, and staging files. **Not** for watermark image URLs or a plain `ffmpegTempFolder`. Since 2.5.0 an `OutputLocation` (`outputLocation`, `ffmpegTempLocation`) keeps a security-scoped bookmark and the generators hold its grant for the run (I-82; not covered by tests, which are not sandboxed). | Callers must hold access to watermark URLs and plain temp folders themselves; a sandboxed app should save an `OutputLocation`, not a `URL`. |
-| Temp data | ffmpeg intermediates in `$TMPDIR/MosaicKitFFmpeg/<UUID>` (removed with `defer`). Hidden `.mosaickit-*` staging files are removed with `defer`, but survive a crash; since 2.5.0 the coordinator batch methods sweep them (24 h, I-79) and `OutputMaintenance.removeStaleStaging` does the same on demand. Network and iCloud destinations stage in `$TMPDIR/MosaicKitStaging`. | Consider a startup sweep of stale `.mosaickit-*` files older than N hours. |
+| Temp data | ffmpeg intermediates in `$TMPDIR/MosaicKitFFmpeg/<UUID>` (removed with `defer`). Hidden `.mosaickit-*` staging files are removed with `defer`, but survive a crash; since 2.5.0 the coordinator batch methods sweep them (24 h, I-79) and `OutputMaintenance.removeStaleStaging` does the same on demand. Network destinations (and iCloud ones with `coordinatedPublication`, 2.5.1) stage in `$TMPDIR/MosaicKitStaging`. | Consider a startup sweep of stale `.mosaickit-*` files older than N hours. |
 | Resource exhaustion | Unbounded frame stream; `.nochange` animation frames in memory; 16,384² textures allowed (~1 GB RGBA). | Lower limits for iOS hosts, or check `os_proc_available_memory()` before large jobs. |
 | Privacy | Headers can embed **full file paths** (`.filePath` is on by default in `HeaderConfig.default`; set `filePathShowsFileNameOnly` to keep only the file name), and `fullPathInName` embeds paths in filenames. | Beware when sharing outputs. Consider defaulting `.filePath` off, or `filePathShowsFileNameOnly` on, for share-oriented presets. The manifest (`writeManifest`, 2.4.0) records the source's absolute path and the full configuration (output and source-root folders included). |
 
@@ -2647,6 +2667,7 @@ budgets, because throughput depends on the hardware.
 | Mosaic concurrency (auto) | `min(max(2, cores/2), max(2, RAM_GB / (w·factor/2000)))` | `generateMosaicsForVideos` / `ForFiles` (`w` = screen pixel width for `.auto`) |
 | Free space before a run (2.5.0) | `minimumFreeSpace`: mosaic `nil` = no check; preview `nil` = 500 MiB for every export mode, `0` = off; the ffmpeg temp folder uses the same figure | `OutputPreflight`, `FFmpegEncoder.checkFreeSpace` |
 | Staging sweep (2.5.0) | `staleStagingMaxAge` default 24 h (`OutputMaintenance.defaultStagingAge`), floor 5 min (`minimumStagingAge`), `nil` = off | `OutputMaintenance.swift` |
+| iCloud coordinated publication (2.5.1) | `coordinatedPublication` default `false` (opt-in; I-83) | `MosaicConfiguration`, `PreviewConfiguration`, `OutputStrategy.choose(_:allowCoordinated:)` |
 | Share copy chunk, probe cache (2.5.0) | 4 MiB per chunk with a cancellation check; destination capabilities cached 60 s per folder | `OutputTransaction.copyChunkSize`, `OutputStrategy.cacheLifetime` |
 | ffmpeg diagnostics | last 8 KB of stderr | `runFFmpeg` |
 | Filename length | base truncated at 200 chars (mosaic default naming) | `MosaicConfiguration.generateFilename` |
@@ -2658,7 +2679,7 @@ budgets, because throughput depends on the hardware.
 |---|---|---|
 | WebP split into its own product with an injected encoder | Only WebP clients compile libwebp (documented in `Package.swift`) | Never import `libwebp` in core. Keep the protocol small. |
 | No-clobber by `renamex_np` → `link(2)` → `fopen("wx")` + `rename`, per volume with a runtime fallback (2.5.0) | `link` returns `ENOTSUP` on SMB (PR #30, confirmed by the maintainer); local volumes can do better, so the placeholder claim is the last resort, not the only path | Don't collapse it to one call; the `fopen("wx")` path is what a share without exclusive rename or hard links still uses (§F12) |
-| A publication strategy per destination, chosen in `OutputTransaction.init` (2.5.0, D6) | A share needs a local encode and a sequential copy; iCloud needs the file coordinator and no hidden files in the synced folder | `stagingURL` is not always in the destination folder. SMB and iCloud paths are unmeasured (Q14) |
+| A publication strategy per destination, chosen in `OutputTransaction.init` (2.5.0, D6) | A share needs a local encode and a sequential copy; iCloud needs the file coordinator and no hidden files in the synced folder | `stagingURL` is not always in the destination folder. SMB and iCloud paths are unmeasured (Q14); the iCloud one is opt-in (`coordinatedPublication`, I-83), so do not make it automatic again before Q14 is measured |
 | Metadata stamp in the staging file, dates and tags after publish (2.5.0) | XMP and movie items are written by the encoder; `setAttributes` and Finder tags need the final path | Never apply dates or tags to a staging file; a skipped output is left alone |
 | Legacy `AVMutableVideoComposition` instead of `AVVideoComposition.Configuration` | The new API drops the layer-instruction scale transform (the code comment explains this) | Don't "modernize" `buildLegacyVideoComposition` without re-testing downscaling |
 | `.timeDomain` pitch algorithm for speed-ups | `.spectral` stalls the offline mixer in the background; `.varispeed` conflicts during export | Keep it unless background export is re-validated |
@@ -2856,9 +2877,9 @@ def dynamic(n,W,ar):
 | **Source root** | The folder a scan started from, on `VideoInput.sourceRoot` or `sourceRoot` of a configuration (2.4.0); `{relativeDir}` and `mirrorSourceTree` are relative to it | `OutputNamingContext.swift` |
 | **NameSanitization** | How `{name}`, `{parent}`, `{relativeDir}` and default names are made safe (2.4.0): `strict`, `standard`, `minimal`, `none` | `NameSanitization.swift` |
 | **OutputFolderLayout** | Where an output folder comes from (2.4.0): `automatic` (the historical rule), `baseFolder`, `configurationSubfolder`, `template` | `OutputFolderLayout.swift` |
-| **Staging file / publication** | Hidden `.mosaickit-<UUID>.<ext>` written first (in the destination folder, or in `MosaicKitStaging` for a share or iCloud folder), then renamed or copied onto the final path | `OutputTransaction` |
+| **Staging file / publication** | Hidden `.mosaickit-<UUID>.<ext>` written first (in the destination folder, or in `MosaicKitStaging` for a share, or an iCloud folder with `coordinatedPublication`), then renamed or copied onto the final path | `OutputTransaction` |
 | **Placeholder claim** | Zero-byte final file created with `fopen("wx")` before the rename. Since 2.5.0 the last fallback of `NoClobberMethod`, after `renamex_np(RENAME_EXCL)` and `link(2)`. Counts as absent and is unlinked if the rename fails (2.3.0) | `OutputTransaction.publishByClaiming` |
-| **OutputStrategy** | How a destination is published to (2.5.0): `.localAtomic`, `.remoteStaged` (local encode, chunked copy, rename), `.coordinated` (iCloud, `NSFileCoordinator`) | `OutputStrategy.swift` |
+| **OutputStrategy** | How a destination is published to (2.5.0): `.localAtomic`, `.remoteStaged` (local encode, chunked copy, rename), `.coordinated` (iCloud, `NSFileCoordinator`; opt-in through `coordinatedPublication` since 2.5.1) | `OutputStrategy.swift` |
 | **Staging sweep** | Deleting stale `.mosaickit-*` files: `OutputMaintenance.removeStaleStaging`, run by the coordinator batch methods (2.5.0, I-79) | `OutputMaintenance.swift` |
 | **Preflight** | Writable-folder and free-space check before any work (2.5.0, I-80) | `OutputPreflight.swift` |
 | **OutputLocation** | A folder plus a security-scoped bookmark, parallel to the plain URL properties (2.5.0, I-82) | `OutputLocation.swift` |
@@ -2954,6 +2975,7 @@ def dynamic(n,W,ar):
 | `minimumFreeSpace` | `Int64?` | `nil` | 2.5.0 (I-80): bytes the output volume must have; `nil` checks only writability; negative is `invalidConfiguration` |
 | `fileMetadata` | `OutputFileMetadata` | `.none` | 2.5.0 (I-81): source dates, source info, Finder tags; not in `configId` or the hash |
 | `outputLocation` | `OutputLocation?` | `nil` | 2.5.0 (I-82): the output folder with a bookmark; wins over `outputdirectory` |
+| `coordinatedPublication` | `Bool` | `false` | 2.5.1 (I-83): publish into an iCloud Drive / File Provider folder through `NSFileCoordinator`; off, such a folder is published as in 2.4; ignored for other volumes; not in `configId` or the hash |
 
 Computed and methods: `configId` (2.4.0, 8 hex digits), static `constraints` (2.4.0), `configurationHash` (uses the internal `layoutToken`), `validate()`, `generateOutputDirectory(rootDirectory:videoInput:referenceDate:)`, `generateFilename(originalFilename:videoInput:)`, `animatedOutputURL(for:referenceDate:)`, `updateAspectRatio(new:)`, `static default`. Statics `directoryTemplateTokens` / `filenameTemplateTokens` (`[NamingToken]`, 2.2.1) and, since 2.4.0, `animationDirectoryTemplateTokens` / `animationFilenameTemplateTokens`: the tokens each template resolves; a test keeps them equal to the resolver dictionaries (`NamingTokenTests`, `NamingPhase2TokenTests`).
 
@@ -2994,6 +3016,7 @@ Other initializers and their deviations from the main init:
 | `minimumFreeSpace` | `Int64?` | `nil` = 500 MiB | 2.5.0 (I-80): applies to every export mode; `0` turns it off; also the ffmpeg temp-folder check |
 | `fileMetadata` | `OutputFileMetadata` | `.none` | 2.5.0 (I-81) |
 | `outputLocation` / `ffmpegTempLocation` | `OutputLocation?` | `nil` | 2.5.0 (I-82): win over `outputDirectory` / `ffmpegTempFolder` |
+| `coordinatedPublication` | `Bool` | `false` | 2.5.1 (I-83): as for mosaics |
 
 Computed and methods: `configId` (2.4.0), static `constraints` (2.4.0), `effectiveExportPreset`, `exportDescription`, `baseExtractCount`, `extractCount(forVideoDuration:)`, `calculateExtractParameters(forVideoDuration:)`, `generateOutputDirectory(for:)`, `generateFilename(for:)`, `validate()`, statics `exterEtractCount(density:)`, `extractCountExt(…)`, `durationLabel(for:)`. Statics `directoryTemplateTokens` / `filenameTemplateTokens` (`[NamingToken]`, 2.2.1). `NamingToken` (`Sendable`, `Hashable`, `Identifiable`): `name`, `placeholder` (`{name}`), `summary`.
 
@@ -3112,8 +3135,8 @@ Enum-typed fields are omitted for readability (see §5.2.3). The source is
 
 | Type | Decoder | Missing key → | Notes |
 |---|---|---|---|
-| `MosaicConfiguration` | custom | **throws** for everything except `outputdirectory`, `createOutputSubdirectory` (→ `true`), and the two templates | Rule 2 in §4.1 |
-| `PreviewConfiguration` | custom, tolerant | defaults (`exportMode` falls back to legacy `useNativeExport`, then `.native`; `sJSExportPresetName` → `.hevc`; resolution → `"1080p"`; flags → defaults) | Required: `targetDuration`, `density`, `format`, `includeAudio`, `fullPathInName`, `compressionQuality` |
+| `MosaicConfiguration` | custom | **throws** for everything except `outputdirectory`, `createOutputSubdirectory` (→ `true`), and the two templates | Rule 2 in §4.1. `coordinatedPublication` (2.5.1, I-83) is `decodeIfPresent`, missing → `false`, and always encoded |
+| `PreviewConfiguration` | custom, tolerant | defaults (`exportMode` falls back to legacy `useNativeExport`, then `.native`; `sJSExportPresetName` → `.hevc`; resolution → `"1080p"`; flags → defaults) | Required: `targetDuration`, `density`, `format`, `includeAudio`, `fullPathInName`, `compressionQuality`. `coordinatedPublication` (2.5.1, I-83): missing → `false`, always encoded |
 | `DensityConfig` | custom | only `factor` is required; the other fields come from the matching preset or `"Custom"` | Validates on decode |
 | `LayoutConfiguration`, `VisualSettings`, `ShadowSettings`, `FrameLabelConfig`, `WatermarkConfig`, `ColorDNAConfig`, `OverlayConfiguration`, `FFmpegEncodingOptions`, `VideoInput`, `VideoSource`, `VideoMetadata`, `MosaicColor` | synthesized | non-optional keys are **required**; optionals may be absent | Synthesized decoding **bypasses init clamps** (`WatermarkConfig` opacity/scale, `ColorDNAConfig` min height 8) |
 | `HeaderConfig` | custom | `fields` and `height` are required; `textColor`, `backgroundColor` optional; `filePathShowsFileNameOnly` (added in 1.13) → `false` when absent | Configs saved before the option existed still decode (I-29) |
@@ -3323,6 +3346,7 @@ let manifest = try OutputManifestStore.read(forOutput: outputURL)    // nil when
 cfg.minimumFreeSpace = 2 * 1_073_741_824          // fail in a moment with .insufficientDiskSpace, not after the encode
 cfg.fileMetadata = OutputFileMetadata(copySourceDates: true, embedSourceInfo: true, finderTags: ["MosaicKit"])
 cfg.outputLocation = try OutputLocation.bookmarking(chosenFolder)   // from an open panel; save it with the configuration
+cfg.coordinatedPublication = true                                   // 2.5.1, I-83: opt in to NSFileCoordinator publication for iCloud / File Provider folders (unmeasured, Q14)
 do { try cfg.validateOutputLocation(for: video) }                   // .outputNotWritable / .insufficientDiskSpace
 catch MosaicError.insufficientDiskSpace(let folder, let free, let need) { print(folder.path, free, need) }
 for warning in cfg.planOutputs(for: videos).warnings { print(warning) }   // .folderNotWritable, .lowFreeSpace, .sourceInfoNotEmbedded, …
@@ -3417,7 +3441,7 @@ with the code.
 | 2 | ~~Apply `preferredTransform` to the dimensions in `VideoMetadataExtractor`; add a rotated-video fixture test~~ **Done** (F-1) | I-1 | Portrait phone videos are the most common source on iOS | done |
 | 3 | ~~Fix the ffmpeg scale filter (aspect-preserving, even dimensions) and drop the forced `-r 30` / wrong `pix_fmt` for libx265~~ **Done** (F-2, which also fixed the `runFFmpeg` exit hang it uncovered) | I-2, I-3, I-27 | Wrong output for common sources in the ffmpeg mode | done |
 | 4 | ~~Make preview default filenames deterministic (drop the run timestamp or make it a token)~~ **Done** (F-3, with I-11) | I-12, I-11 | Enables incremental preview runs (skip-if-exists) | done |
-| 5 | ~~Destination-aware output publication: local `renamex_np(RENAME_EXCL)`, remote staging, iCloud coordination~~ **Done in code** (2.5.0, unreleased, F-4): `OutputStrategy`; ~~ignore zero-byte outputs in skip-if-exists~~ (done in 2.3.0). **The manual SMB and iCloud run is still to do** (§F12 protocol, Q14) | I-4 | Correctness on NAS and iCloud; maintainer-planned (§F12) | done (unmeasured) |
+| 5 | ~~Destination-aware output publication: local `renamex_np(RENAME_EXCL)`, remote staging, iCloud coordination~~ **Done in code** (2.5.0, F-4): `OutputStrategy`; iCloud coordination is opt-in since 2.5.1 (I-83); ~~ignore zero-byte outputs in skip-if-exists~~ (done in 2.3.0). **The manual SMB and iCloud run is still to do** (§F12 protocol, Q14) | I-4 | Correctness on NAS and iCloud; maintainer-planned (§F12) | done (unmeasured) |
 | 6 | Opt-in **resumable preview export** (iOS/macOS 27) with a stable per-job temp directory | §4.9 | Big win for long exports interrupted in the background | M |
 | 7 | ~~Fail fast on undecodable sources (10-bit H.264 on iOS, …) at inspection time~~ **Done** (F-6) | I-22 | A clear error instead of "Frame extraction failed" | S |
 | 8 | Stream animated-export frames into the encoder instead of `[CGImage]` | I-20 | Memory safety for `.nochange` / long videos | M |
@@ -3445,6 +3469,7 @@ with the code.
 | 30 | **Reliable outputs, phase 1** (2.3.0, unreleased): one path resolver (📁 absolute folder template, extension, preview `{name}`, run date, preview `{time}`), `ExistingOutputPolicy` with resume by pattern, `planOutputs(for:)` with collisions and warnings, `OutputDisposition`, thumbnail policy, `OutputNaming.isGeneratedOutput`, 255-byte early failure. See plan §8 (O-1 to O-3) | I-63 … I-72 (I-72 found in review, fixed) | Tessera reruns and shared output folders overwrote or mis-skipped files | done |
 | 31 | **Reliable outputs, phase 2, "Nommage"** (2.4.0, unreleased): shared naming tokens, `sourceRoot`/`mirrorSourceTree`/`OutputFolderLayout` with warnings, `NameSanitization`, 📁 animation names + templates + loop count, `configId`, `constraints`, `outputDirectory` alias, output manifest and `ExistingOutputPolicy.skipIfUnchanged`. Caveats: `{frames}` is the requested count; `.skipIfUnchanged` regenerates in place; loop-count semantics differ between players; `configId` can change between releases. See plan §8 (O-4) | I-73 … I-78 | Tessera libraries need source-aware names and a skip that follows the settings | done |
 | 32 | **Reliable outputs, phase 3, "Publication et métadonnées"** (2.5.0, unreleased): `OutputStrategy` per destination (I-4, D6), `OutputMaintenance` and the batch staging sweep (I-79), preflight and `minimumFreeSpace` (I-80), opt-in `OutputFileMetadata` (I-81), `OutputLocation` bookmarks (I-82). Behavior changes: a 500 MiB free-space floor for every preview export mode, the ffmpeg low-space error type, an automatic sweep at batch start, `validateOutputLocation` checks writability and space, the scene sidecar is written through `OutputTransaction`. **Caveats: the SMB and iCloud paths are not measured (Q14); no benchmark was run.** See plan §8 (O-5) | I-4, I-79 … I-82 | Tessera libraries live on NAS and iCloud, in a sandbox | done in code, manual run pending |
+| 33 | **iCloud publication opt-in** (2.5.1, unreleased): `coordinatedPublication` (default `false`) on both configurations; without it an iCloud or File Provider folder is published as in 2.4 (`.localAtomic`), with it as `.coordinated`. **Behavior change from 2.5.0** (`MIGRATING-TO-2.5.1.md`). Thumbnail export always publishes locally. The SMB path is unchanged. **The iCloud path is still unmeasured (Q14); it stays opt-in until the manual protocol is run.** See plan §8 (O-5) | I-83 | The unmeasured iCloud path should not be the default (maintainer decision, 2026-12-16) | done in code |
 
 ### 6.2 Open questions (still unresolved)
 
@@ -3452,7 +3477,7 @@ with the code.
 |---|---|---|
 | Q11 | How much does actor serialization of encode and overlays limit batch throughput? | Instruments (`OSSignposter` intervals already exist) with 1/2/4 concurrent jobs |
 | Q13 | ~~Does `-pix_fmt p010le` with libx265 warn, convert, or fail?~~ **Answered (F-2)**: ffmpeg 9 warns and auto-selects `yuv420p10le`; F-2 now passes `yuv420p10le` explicitly | ~~Run the ffmpeg export on a 10-bit-capable build and inspect the output~~ |
-| Q14 | How do iCloud Drive and SMB shares behave with the 2.5.0 strategies (`.coordinated`, `.remoteStaged`, and the claim fallback)? **Open: implemented, never run on a real volume.** | Run the "Manual test protocol: SMB and iCloud (Q14)" in §F12 (staging location, no-clobber method, conflict copies in `brctl log`, kill mid-copy and the sweep, timings) |
+| Q14 | How do iCloud Drive and SMB shares behave with the 2.5.0 strategies (`.coordinated`, `.remoteStaged`, and the claim fallback)? **Open: implemented, never run on a real volume; the iCloud path is opt-in since 2.5.1 (`coordinatedPublication`, I-83) until it is.** | Run the "Manual test protocol: SMB and iCloud (Q14)" in §F12 (for iCloud, with `coordinatedPublication = true`; staging location, no-clobber method, conflict copies in `brctl log`, kill mid-copy and the sweep, timings) |
 | Q16 | Which configurations does `configureForResumableExport()` accept? | Probe with the native presets ± video composition, animation tool, and audio mix on OS 27 |
 | Q17 | Is AVIF (still/sequence) writable on iOS 27? | `CGImageDestinationCopyTypeIdentifiers()` on device |
 
@@ -3482,7 +3507,7 @@ These answer the product questions raised before planning. They are binding for
 | D3 | Default `exportMaxResolution`: code says 1080p, README says 4K | Keep **1080p**; fix the README and comments | I-13 (S-5) |
 | D4 | `.dynamic` layout is broken | Deprecate it; it still decodes and is laid out as `custom` (**case removed in 2.0**; still decodes) | I-8 (F-7) |
 | D5 | `{aspectRatio}` template token inserts `:` | Render it as `16-9` (moves outputs for users of the token) | I-11 (F-3) |
-| D6 | Output publication on remote volumes | Local: atomic `renamex_np(RENAME_EXCL)`. Remote (SMB/NFS): stage locally, copy under a hidden temporary name, then rename; non-atomic is acceptable. iCloud: deferred until Q14 is measured. *(2.5.0: the iCloud strategy `.coordinated` was built too, ahead of that measurement; the SMB and iCloud paths are unmeasured. Plan F-4.)* | I-4 (F-4) |
+| D6 | Output publication on remote volumes | Local: atomic `renamex_np(RENAME_EXCL)`. Remote (SMB/NFS): stage locally, copy under a hidden temporary name, then rename; non-atomic is acceptable. iCloud: deferred until Q14 is measured. *(2.5.0: the iCloud strategy `.coordinated` was built too, ahead of that measurement, and was automatic; the SMB and iCloud paths are unmeasured. Plan F-4. 2.5.1, I-83: `.coordinated` is now opt-in through `coordinatedPublication`, which keeps the "deferred" spirit of this decision.)* | I-4 (F-4) |
 | D7 | Throughput validation for pipeline changes | Add an opt-in benchmark suite (P-1); the maintainer runs it before merging ⚡ PRs | all ⚡ PRs |
 | D8 | `.iphone` layout (2026-11-28) | To be deprecated, after 2.0 (**done in 2.0.1**) | I-42 |
 | D9 | `.auto` layout (2026-12-01) | The 2.0.1 behavior (I-41) was approved by mistake. `.auto` is fire-and-forget: exactly the screen's size, filled with as many frames as stay readable; ignores `width` and aspect; no new setting; release 2.0.4 with a migration note | I-50 |
@@ -3641,7 +3666,7 @@ RELATED PRs (merged): #32 this doc (+README unreleased note); #33 iOS CI scheme 
              #31 closed (duplicate of #33). Open: #37 CLAUDE.md/AGENTS.md rewrite + this refresh
 
 FILE_MAP_SUMMARY: Appendix A (71 files; P0 = 8, P1 = 21)
-ISSUE REGISTER:   §4.2 I-1 … I-82 (I-58 … I-61: scene limits, open by design; I-63 … I-72: reliable outputs, 2.3.0; I-73 … I-78: naming, 2.4.0; I-79 … I-82 and I-4: publication and metadata, 2.5.0 (SMB and iCloud unmeasured, Q14); all fixed)   (High: I-1, I-2; Medium: I-3 I-4 I-8 I-12 I-16 I-20 I-22 I-24 I-26 I-27; fixed: I-1 I-2 I-3 I-9 I-11 I-12 I-5 I-6 I-7 I-10 I-15 I-17 I-18 I-19 I-22 I-16 I-23 I-24 I-27 I-28 I-29)
+ISSUE REGISTER:   §4.2 I-1 … I-83 (I-58 … I-61: scene limits, open by design; I-63 … I-72: reliable outputs, 2.3.0; I-73 … I-78: naming, 2.4.0; I-79 … I-82 and I-4: publication and metadata, 2.5.0 (SMB and iCloud unmeasured, Q14); I-83: iCloud publication opt-in, 2.5.1; all fixed)   (High: I-1, I-2; Medium: I-3 I-4 I-8 I-12 I-16 I-20 I-22 I-24 I-26 I-27; fixed: I-1 I-2 I-3 I-9 I-11 I-12 I-5 I-6 I-7 I-10 I-15 I-17 I-18 I-19 I-22 I-16 I-23 I-24 I-27 I-28 I-29)
 ROADMAP:          §6.1 → IMPLEMENTATION_PLAN.md (decisions §6.4)
 OPEN_QUESTIONS:   §6.2 (Q11 Q14 Q16 Q17; Q13 answered in F-2)
 GLOSSARY:         §5.1

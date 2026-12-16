@@ -42,6 +42,7 @@ struct OutputLocationTests {
     #expect(back.coordinatedPublication)
 
     var previewConfig = PreviewConfiguration()
+    previewConfig.coordinatedPublication = true
     previewConfig.outputLocation = OutputLocation(url: URL(fileURLWithPath: "/tmp/p"))
     previewConfig.ffmpegTempLocation = OutputLocation(url: URL(fileURLWithPath: "/tmp/t"))
     let previewBack = try JSONDecoder().decode(

@@ -21,6 +21,15 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+### 2.5.1: iCloud publication is opt-in (I-83)
+
+Read [MIGRATING-TO-2.5.1.md](MIGRATING-TO-2.5.1.md). **Behavior change:** 2.5.0 published into an iCloud Drive or File
+Provider folder (`~/Library/CloudStorage`) through `NSFileCoordinator` by default. That path has never been measured on a
+real iCloud volume (open question Q14), so 2.5.1 publishes those folders as 2.4 did (the file is staged in the folder,
+then renamed) unless you set `coordinatedPublication = true` on `MosaicConfiguration` / `PreviewConfiguration`. The
+network-share strategy is unchanged and still automatic. Thumbnail export has no configuration and always publishes
+locally. Saved configurations keep decoding (a missing key is `false`); `configId` does not change.
+
 ### 2.5.0, "Publication et métadonnées": reliable outputs, phase 3 (I-4, I-79 to I-82)
 
 Read [MIGRATING-TO-2.5.0.md](MIGRATING-TO-2.5.0.md). The frame, composition and encode pipeline is unchanged and no
@@ -49,7 +58,8 @@ measured on real volumes**; a manual test protocol is in the knowledge base (§F
   `renamex_np(RENAME_EXCL)` (atomic, no empty file), falling back to `link(2)` and to the exclusive-create claim. A network
   share (SMB, AFP, NFS) is encoded in a local temporary folder, copied in 4 MiB chunks to a hidden name, then renamed. An
   iCloud Drive or File Provider folder is published inside a file coordination, with nothing hidden written in the
-  synced folder. No setting: it is chosen from the folder.
+  synced folder, **only with `coordinatedPublication = true`** (off by default from 2.5.1; 2.5.0 had it on). The
+  other strategies are chosen from the folder.
 - **Opt-in file metadata (I-81):** `fileMetadata = OutputFileMetadata(copySourceDates:embedSourceInfo:includeSourcePath:finderTags:)`.
   Source dates, the source's name and `MosaicKit <version>` (XMP and TIFF in HEIC, JPEG, PNG and a GIF's first frame;
   software and description items in preview movies), Finder tags (macOS). Not possible in a WebP or HEICS file; the plan

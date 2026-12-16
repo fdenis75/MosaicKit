@@ -10,7 +10,7 @@ Supporting material for [`../CODEBASE_KNOWLEDGE.md`](../CODEBASE_KNOWLEDGE.md).
 | `mosaic-sequence.mmd` | Mosaic sequence (coordinator → generator → GPU → commit) | §2.3 |
 | `preview-sequence.mmd` | Preview sequence (retry → compose → export → commit) | §2.4 |
 | `cancellation-model.mmd` | How cancellation reaches the work | §2.7 |
-| `output-publication-strategy.mmd` | Destination-aware publication (local / remote / iCloud), implemented in 2.5.0, unmeasured | §F12 |
+| `output-publication-strategy.mmd` | Destination-aware publication (local / remote / iCloud; iCloud is opt-in since 2.5.1), implemented in 2.5.0, unmeasured | §F12 |
 | `model-schema.mmd` | Codable model graph (the persisted "schema") | §5.3 |
 | `doc_check.py` | Link/table/fence checks + re-hash of every file anchor | §6.3 |
 
