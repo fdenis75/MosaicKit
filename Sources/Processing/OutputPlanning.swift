@@ -81,6 +81,16 @@ private func merged(_ lists: [OutputWarning]...) -> [OutputWarning] {
 // MARK: - Mosaic
 
 extension MosaicConfiguration {
+  /// ``plannedEntry(for:date:reserved:removeStale:inspectDisk:)`` for the generators: it lists
+  /// the output folder, which can hold thousands of files on a network share, so it runs off the
+  /// generator actor (rules card #6).
+  @concurrent
+  internal nonisolated func plannedEntryOffActor(
+    for video: VideoInput, date: Date, removeStale: Bool
+  ) async -> OutputPlanEntry {
+    plannedEntry(for: video, date: date, removeStale: removeStale)
+  }
+
   /// Where a run of these settings writes each video's files, and what it does with the ones
   /// that exist, without decoding or writing anything.
   ///
@@ -173,6 +183,14 @@ extension MosaicConfiguration {
 // MARK: - Preview
 
 extension PreviewConfiguration {
+  /// The generator's planning, off the actor; see the mosaic counterpart.
+  @concurrent
+  internal nonisolated func plannedEntryOffActor(
+    for video: VideoInput, date: Date, removeStale: Bool
+  ) async -> OutputPlanEntry {
+    plannedEntry(for: video, date: date, removeStale: removeStale)
+  }
+
   /// Where a run of these settings writes each video's preview, and what it does with the ones
   /// that exist, without decoding or writing anything. See
   /// ``MosaicConfiguration/planOutputs(for:runDate:)``.

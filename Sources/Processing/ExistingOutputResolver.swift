@@ -34,8 +34,8 @@ internal enum ExistingOutputResolver {
   ///   - matchEarlierRuns: With a default (timestamped) name, ``ExistingOutputPolicy/skip`` and
   ///     ``ExistingOutputPolicy/fail`` also count an earlier run's output of the same video: the
   ///     same name with another timestamp. Pass `false` for a template name.
-  ///   - removeStale: Delete an empty file found at `planned`, so the publication can claim the
-  ///     name. The generators pass `true`; a plan only looks.
+  ///   - removeStale: Delete an empty file found at `planned` that is at least `staleClaimAge`
+  ///     old, so the publication can claim the name. The generators pass `true`; a plan only looks.
   ///   - reserved: Paths other outputs of the same plan already take, for
   ///     ``ExistingOutputPolicy/uniqueSuffix``.
   ///   - inspectDisk: `false` looks at no file: every output is ``PlannedOutputState/willGenerate``
@@ -52,7 +52,9 @@ internal enum ExistingOutputResolver {
     let directory = planned.deletingLastPathComponent()
     return SecurityScopedAccess.withAccess(to: directory) {
       let state = fileState(at: planned)
-      if state == .empty && removeStale { try? FileManager.default.removeItem(at: planned) }
+      if state == .empty && removeStale && isStale(planned) {
+        try? FileManager.default.removeItem(at: planned)
+      }
 
       switch policy {
       case .overwrite:
@@ -75,6 +77,19 @@ internal enum ExistingOutputResolver {
           existing: state == .present ? planned : nil)
       }
     }
+  }
+
+  /// How long an empty file must have sat there before it counts as left by an interrupted
+  /// publication. A running one holds its claim for microseconds between creating it and the
+  /// rename; younger than this, it may be a concurrent run's.
+  static let staleClaimAge: TimeInterval = 5
+
+  private static func isStale(_ url: URL) -> Bool {
+    guard
+      let modified = try? FileManager.default.attributesOfItem(atPath: url.path)[
+        .modificationDate] as? Date
+    else { return true }
+    return Date().timeIntervalSince(modified) >= staleClaimAge
   }
 
   /// `name_2.ext`, `name_3.ext`, … the first one that is free on disk and not `reserved`.

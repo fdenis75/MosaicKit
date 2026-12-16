@@ -137,7 +137,7 @@ public actor PreviewVideoGenerator {
     // What to do with a preview that exists, decided before any decoding by the same code that
     // `planOutputs(for:)` runs: skip returns the earlier file (it can come from another run, under
     // another timestamp), fail throws, overwrite and uniqueSuffix go on.
-    let entry = config.plannedEntry(
+    let entry = await config.plannedEntryOffActor(
       for: video, date: config.runDate ?? Date(), removeStale: true)
     let planned = entry.primary
     if planned.state == .willFail {

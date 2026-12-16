@@ -197,6 +197,12 @@ struct ExistingOutputPolicyTests {
         == .willGenerate)
 
     let stale = try write("film_mosaic_2026-12-16_01-10-36.heic", in: directory, bytes: 0)
+    // A fresh empty file may be a concurrent run's claim: it is kept.
+    _ = ExistingOutputResolver.resolve(
+      planned: stale, policy: .skip, matchEarlierRuns: true, removeStale: true)
+    #expect(FileManager.default.fileExists(atPath: stale.path))
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date().addingTimeInterval(-60)], ofItemAtPath: stale.path)
     let plan = ExistingOutputResolver.resolve(
       planned: stale, policy: .skip, matchEarlierRuns: true)
     #expect(plan.state == .willGenerate)

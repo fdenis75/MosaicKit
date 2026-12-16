@@ -196,7 +196,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       // What to do with files that exist, decided before any decoding by the same code that
       // `planOutputs(for:)` runs: skip returns the earlier file (it can come from another run,
       // under another timestamp), fail throws, overwrite and uniqueSuffix go on.
-      let entry = config.plannedEntry(for: video, date: referenceDate, removeStale: true)
+      let entry = await config.plannedEntryOffActor(
+        for: video, date: referenceDate, removeStale: true)
       if let refused = entry.outputs.first(where: {
         $0.role != .sceneSidecar && $0.state == .willFail
       }) {
