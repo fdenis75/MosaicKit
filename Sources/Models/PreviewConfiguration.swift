@@ -230,7 +230,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   public var fileMetadata: OutputFileMetadata = .none
 
   /// Publish into an iCloud Drive or File Provider (`~/Library/CloudStorage`) folder through
-  /// `NSFileCoordinator` (2.5.0, I-4). **Off by default**: this path was not measured on a real
+  /// `NSFileCoordinator` (2.5.0, I-4; opt-in since 2.5.1, I-83). **Off by default**: this path was not measured on a real
   /// iCloud volume (open question Q14), so such folders are published as in 2.4 (staged in the
   /// folder, then renamed) until it is. Turn it on to try it; ignored for every other volume.
   public var coordinatedPublication: Bool = false

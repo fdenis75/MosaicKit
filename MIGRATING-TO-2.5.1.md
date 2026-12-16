@@ -29,3 +29,5 @@ config.coordinatedPublication = true   // MosaicConfiguration and PreviewConfigu
 - If you shipped 2.5.0 and your users write to iCloud folders, nothing breaks by upgrading: those users go back to the
   2.4 publication. Set `coordinatedPublication = true` only after running the manual iCloud protocol of the knowledge
   base (§F12, "Manual test protocol: SMB and iCloud") on a real iCloud Drive.
+- API: `SceneSidecarStore.write(_:forOutput:allowCoordinated:)` gains a defaulted `allowCoordinated: Bool = false`
+  parameter. Existing calls compile unchanged.
