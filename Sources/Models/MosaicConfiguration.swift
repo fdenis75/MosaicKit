@@ -95,10 +95,31 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// Controls the frame delay passed to `AnimatedGifGenerator.save(...)`.
   public var gifFps: Double
 
-  /// Whether to overwrite existing output files. When `false` (default),
-  /// generation short-circuits and returns the existing URL if the output
-  /// file already exists at the resolved path.
-  public var overwrite: Bool = false
+  /// What to do when the output file already exists (2.3.0). The default, ``ExistingOutputPolicy/skip``,
+  /// returns the existing file without decoding anything; ``ExistingOutputPolicy/overwrite``
+  /// replaces it, ``ExistingOutputPolicy/uniqueSuffix`` writes beside it and
+  /// ``ExistingOutputPolicy/fail`` throws ``MosaicError/fileExists(_:)``.
+  ///
+  /// With the default file name (which holds the run's timestamp), `skip` and `fail` look for an
+  /// earlier run's `<name>_mosaic_<timestamp>.<ext>` in the folder, not for the exact name.
+  /// ``planOutputs(for:runDate:)`` tells what a run will do with each file.
+  public var existingOutputPolicy: ExistingOutputPolicy = MissingKeyDefault.existingOutputPolicy
+
+  /// Whether to overwrite existing output files: `existingOutputPolicy == .overwrite`.
+  ///
+  /// Kept for existing callers and for the saved key. Setting it `true` selects
+  /// ``ExistingOutputPolicy/overwrite``; setting it `false` selects ``ExistingOutputPolicy/skip``
+  /// unless the policy is `uniqueSuffix` or `fail`, which it leaves alone.
+  public var overwrite: Bool {
+    get { existingOutputPolicy == .overwrite }
+    set {
+      if newValue {
+        existingOutputPolicy = .overwrite
+      } else if existingOutputPolicy == .overwrite {
+        existingOutputPolicy = .skip
+      }
+    }
+  }
 
   /// Whether to create a subdirectory inside the output directory before
   /// saving the mosaic.
@@ -167,7 +188,7 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// match the designated initializer's defaults. Every key added after 1.0 falls back to
   /// one of these: `overlay` (1.1.0); `gifMode`, `gifSize`, `animatedFormat` (1.1.11);
   /// `overwrite` (1.1.16); `gifFps` (1.4.0); `createOutputSubdirectory` (1.6.0);
-  /// `reduceSourceReads` (1.17.0).
+  /// `reduceSourceReads` (1.17.0); `existingOutputPolicy` (2.3.0, derived from `overwrite`).
   /// Add new keys here, never as a required `decode`.
   private enum MissingKeyDefault {
     static let overlay = OverlayConfiguration.default
@@ -176,6 +197,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     static let animatedFormat = AnimatedFormat.webp
     static let gifFps: Double = 10
     static let overwrite = false
+    static let existingOutputPolicy = ExistingOutputPolicy.skip
     static let createOutputSubdirectory = true
     static let reduceSourceReads = false
     static let scenes = SceneOptions.off
@@ -207,7 +229,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       compressionQuality, outputdirectory, fullPathInName, useMovieColorsForBg,
       backgroundColor, overlay, gifMode, gifSize, animatedFormat, gifFps,
       overwrite, createOutputSubdirectory, outputDirectoryTemplate, filenameTemplate,
-      reduceSourceReads, scenes, sceneMarking
+      reduceSourceReads, scenes, sceneMarking, existingOutputPolicy
   }
 
   public init(from decoder: Decoder) throws {
@@ -236,8 +258,13 @@ public struct MosaicConfiguration: Codable, Sendable {
       try container.decodeIfPresent(AnimatedFormat.self, forKey: .animatedFormat)
       ?? MissingKeyDefault.animatedFormat
     gifFps = try container.decodeIfPresent(Double.self, forKey: .gifFps) ?? MissingKeyDefault.gifFps
-    overwrite =
+    // `existingOutputPolicy` (2.3.0) wins when present. A payload from before it has only the
+    // `overwrite` flag: `true` is `.overwrite`, anything else `.skip`.
+    let savedOverwrite =
       try container.decodeIfPresent(Bool.self, forKey: .overwrite) ?? MissingKeyDefault.overwrite
+    existingOutputPolicy =
+      try container.decodeIfPresent(ExistingOutputPolicy.self, forKey: .existingOutputPolicy)
+      ?? (savedOverwrite ? .overwrite : MissingKeyDefault.existingOutputPolicy)
     // A missing key keeps the previous, unconditional subdirectory creation.
     createOutputSubdirectory =
       try container.decodeIfPresent(Bool.self, forKey: .createOutputSubdirectory)
@@ -274,6 +301,7 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encode(animatedFormat, forKey: .animatedFormat)
     try container.encode(gifFps, forKey: .gifFps)
     try container.encode(overwrite, forKey: .overwrite)
+    try container.encode(existingOutputPolicy, forKey: .existingOutputPolicy)
     try container.encode(createOutputSubdirectory, forKey: .createOutputSubdirectory)
     try container.encodeIfPresent(outputDirectoryTemplate, forKey: .outputDirectoryTemplate)
     try container.encodeIfPresent(filenameTemplate, forKey: .filenameTemplate)

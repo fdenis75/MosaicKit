@@ -107,10 +107,33 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// The SJSAssetExportSession preset to use when ``exportMode`` is `.sjs`.
   public var sJSExportPresetName: SjSExportPreset?
 
-  /// Whether to overwrite existing output files. When `false` (default),
-  /// generation short-circuits and returns the existing URL if the output
-  /// file already exists at the resolved path.
-  public var overwrite: Bool = false
+  /// What to do when the output file already exists (2.3.0). The default, ``ExistingOutputPolicy/skip``,
+  /// returns the existing file without decoding anything; ``ExistingOutputPolicy/overwrite``
+  /// replaces it, ``ExistingOutputPolicy/uniqueSuffix`` writes beside it and
+  /// ``ExistingOutputPolicy/fail`` throws ``MosaicError/fileExists(_:)``.
+  ///
+  /// With the default file name (which holds the run's timestamp), `skip` and `fail` look for an
+  /// earlier run's `<name>_preview_<timestamp>.<ext>` in the folder, not for the exact name. A
+  /// preview's folder and name carry nothing of its settings, so an earlier preview of the same
+  /// video counts as done whatever its duration or format; a `filenameTemplate` with
+  /// `{duration}`, `{density}` and the like tells them apart.
+  public var existingOutputPolicy: ExistingOutputPolicy = .skip
+
+  /// Whether to overwrite existing output files: `existingOutputPolicy == .overwrite`.
+  ///
+  /// Kept for existing callers and for the saved key. Setting it `true` selects
+  /// ``ExistingOutputPolicy/overwrite``; setting it `false` selects ``ExistingOutputPolicy/skip``
+  /// unless the policy is `uniqueSuffix` or `fail`, which it leaves alone.
+  public var overwrite: Bool {
+    get { existingOutputPolicy == .overwrite }
+    set {
+      if newValue {
+        existingOutputPolicy = .overwrite
+      } else if existingOutputPolicy == .overwrite {
+        existingOutputPolicy = .skip
+      }
+    }
+  }
 
   /// When `false`, all `AppLifecycleMonitor.shared.waitUntilForeground()` calls
   /// are skipped. Set to `false` for daemons, XPC services, or CLI tools where
@@ -224,6 +247,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     /// even though the backing stored property is `_exportMaxResolutionRaw`.
     case exportMaxResolution
     case overwrite, outputDirectoryTemplate, filenameTemplate
+    case existingOutputPolicy
     case ffmpegBinaryPath, ffmpegTempFolder, ffmpegEncodingOptions
     case enableAppLifecycleMonitor, enableExportRetry
     case showTimestampOverlay
@@ -396,7 +420,12 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     _exportMaxResolutionRaw =
       try container.decodeIfPresent(String.self, forKey: .exportMaxResolution)
       ?? Self.defaultExportMaxResolutionRaw
-    overwrite = try container.decodeIfPresent(Bool.self, forKey: .overwrite) ?? false
+    // `existingOutputPolicy` (2.3.0) wins when present. A payload from before it has only the
+    // `overwrite` flag: `true` is `.overwrite`, anything else `.skip`.
+    let savedOverwrite = try container.decodeIfPresent(Bool.self, forKey: .overwrite) ?? false
+    existingOutputPolicy =
+      try container.decodeIfPresent(ExistingOutputPolicy.self, forKey: .existingOutputPolicy)
+      ?? (savedOverwrite ? .overwrite : .skip)
     outputDirectoryTemplate = try container.decodeIfPresent(
       String.self, forKey: .outputDirectoryTemplate)
     filenameTemplate = try container.decodeIfPresent(String.self, forKey: .filenameTemplate)
@@ -432,6 +461,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encodeIfPresent(sJSExportPresetName, forKey: .sJSExportPresetName)
     try container.encodeIfPresent(_exportMaxResolutionRaw, forKey: .exportMaxResolution)
     try container.encode(overwrite, forKey: .overwrite)
+    try container.encode(existingOutputPolicy, forKey: .existingOutputPolicy)
     try container.encodeIfPresent(outputDirectoryTemplate, forKey: .outputDirectoryTemplate)
     try container.encodeIfPresent(filenameTemplate, forKey: .filenameTemplate)
     try container.encodeIfPresent(ffmpegBinaryPath, forKey: .ffmpegBinaryPath)

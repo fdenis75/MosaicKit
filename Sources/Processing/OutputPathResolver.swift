@@ -1,34 +1,5 @@
 import Foundation
 
-/// A problem with an output path that is not an error: the output is still written, but where or
-/// how the caller probably did not mean. ``MosaicConfiguration/planOutputs(for:runDate:)`` and
-/// ``PreviewConfiguration/planOutputs(for:runDate:)`` report them before anything runs.
-public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
-  /// `outputDirectoryTemplate` starts with `/`, so it replaces the output folder instead of
-  /// going under it (I-63). The associated value is the resolved folder.
-  case absoluteDirectoryTemplate(String)
-  /// The file name's own extension isn't the format's, so the format's was added after it (I-64):
-  /// `clip.2020` becomes `clip.2020.heic`, `x.jpg` for a HEIC mosaic becomes `x.jpg.heic`.
-  case extensionCorrected(literal: String, appended: String)
-  /// A folder or file name segment is `..`: the output leaves the folder the template names.
-  case parentDirectorySegment
-  /// A folder or file name is over 255 UTF-8 bytes, which APFS and most volumes refuse.
-  case nameTooLong(name: String, bytes: Int)
-
-  public var description: String {
-    switch self {
-    case .absoluteDirectoryTemplate(let folder):
-      return "The folder template is absolute: outputs go to \(folder), not under the output folder"
-    case .extensionCorrected(let literal, let appended):
-      return "The file name ends in .\(literal), not the format's .\(appended): .\(appended) was added"
-    case .parentDirectorySegment:
-      return "A path segment is '..': the output leaves the folder the template names"
-    case .nameTooLong(let name, let bytes):
-      return "\"\(name)\" is \(bytes) bytes long; file names are limited to 255"
-    }
-  }
-}
-
 /// The one place that turns a folder or file name template into a path (2.3.0).
 ///
 /// `MosaicConfiguration`, `PreviewConfiguration`, the animation name and the thumbnail export all
