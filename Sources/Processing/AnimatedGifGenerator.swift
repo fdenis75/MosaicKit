@@ -40,8 +40,56 @@ public struct AnimatedGifGenerator: Sendable {
     format: AnimatedFormat,
     frameDelay: Double,
     policy: ExistingOutputPolicy,
-    loopCount: Int = 0
+    loopCount: Int = 0,
+    stamp: SourceStamp? = nil
   ) throws -> URL {
+    let transaction = try encode(
+      frames: frames, to: url, format: format, frameDelay: frameDelay, policy: policy,
+      loopCount: loopCount, stamp: stamp)
+    defer { transaction.discard() }
+    let published = try transaction.commit()
+    log(format: format, frames: frames.count, frameDelay: frameDelay, published: published)
+    return published
+  }
+
+  /// ``save(frames:to:format:frameDelay:policy:loopCount:)`` for async code: publication to a
+  /// network share or an iCloud folder runs off the caller's actor (``OutputTransaction/commitAsync()``).
+  @discardableResult
+  internal static func saveAsync(
+    frames: [CGImage],
+    to url: URL,
+    format: AnimatedFormat,
+    frameDelay: Double,
+    policy: ExistingOutputPolicy,
+    loopCount: Int = 0,
+    stamp: SourceStamp? = nil
+  ) async throws -> URL {
+    let transaction = try encode(
+      frames: frames, to: url, format: format, frameDelay: frameDelay, policy: policy,
+      loopCount: loopCount, stamp: stamp)
+    defer { transaction.discard() }
+    let published = try await transaction.commitAsync()
+    log(format: format, frames: frames.count, frameDelay: frameDelay, published: published)
+    return published
+  }
+
+  private static func log(format: AnimatedFormat, frames: Int, frameDelay: Double, published: URL) {
+    logger.debug(
+      "✅ \(format.rawValue.uppercased()) saved — \(frames) frames at \(String(format: "%.3f", frameDelay))s/frame → \(published.lastPathComponent)"
+    )
+  }
+
+  /// Encodes the frames into a new transaction's staging file. The caller commits and discards it;
+  /// a failure here discards it.
+  private static func encode(
+    frames: [CGImage],
+    to url: URL,
+    format: AnimatedFormat,
+    frameDelay: Double,
+    policy: ExistingOutputPolicy,
+    loopCount: Int,
+    stamp: SourceStamp?
+  ) throws -> OutputTransaction {
     guard !frames.isEmpty, frameDelay.isFinite, frameDelay > 0 else {
       throw MosaicError.processingFailed("Animation requires frames and a finite positive delay")
     }
@@ -50,12 +98,24 @@ public struct AnimatedGifGenerator: Sendable {
     }
     try Task.checkCancellation()
     let transaction = try OutputTransaction(finalURL: url, policy: policy)
-    defer { transaction.discard() }
+    do {
+      try encode(
+        frames: frames, into: transaction.stagingURL, finalURL: url, format: format,
+        frameDelay: frameDelay, loopCount: loopCount, stamp: stamp)
+      return transaction
+    } catch {
+      transaction.discard()
+      throw error
+    }
+  }
 
+  private static func encode(
+    frames: [CGImage], into staging: URL, finalURL url: URL, format: AnimatedFormat,
+    frameDelay: Double, loopCount: Int, stamp: SourceStamp?
+  ) throws {
     if format == .webp {
-      try saveWebP(
-        frames: frames, to: transaction.stagingURL, frameDelay: frameDelay, loopCount: loopCount)
-      return try transaction.commit()
+      try saveWebP(frames: frames, to: staging, frameDelay: frameDelay, loopCount: loopCount)
+      return
     }
 
     guard format.isWritable else {
@@ -73,7 +133,7 @@ public struct AnimatedGifGenerator: Sendable {
 
     guard
       let destination = CGImageDestinationCreateWithURL(
-        transaction.stagingURL as CFURL,
+        staging as CFURL,
         format.uti as CFString,
         frames.count,
         nil
@@ -95,11 +155,18 @@ public struct AnimatedGifGenerator: Sendable {
       destination, containerProperties(for: format, loopCount: loopCount) as CFDictionary)
 
     let frameProps = frameProperties(for: format, delay: frameDelay)
-    for frame in frames {
+    for (index, frame) in frames.enumerated() {
       // Respects cancellation of the surrounding task when called from an
       // async context; a no-op when there is no task.
       try Task.checkCancellation()
-      CGImageDestinationAddImage(destination, frame, frameProps as CFDictionary)
+      if index == 0, let stamp, format == .gif {
+        // The stamp sits on the first frame: a GIF carries it as XMP, a HEICS sequence has nowhere
+        // for it (the plan says so).
+        CGImageDestinationAddImageAndMetadata(
+          destination, frame, stamp.xmp(), frameProps as CFDictionary)
+      } else {
+        CGImageDestinationAddImage(destination, frame, frameProps as CFDictionary)
+      }
     }
 
     guard CGImageDestinationFinalize(destination) else {
@@ -114,12 +181,6 @@ public struct AnimatedGifGenerator: Sendable {
           ]
         ))
     }
-
-    let published = try transaction.commit()
-    logger.debug(
-      "✅ \(format.rawValue.uppercased()) saved — \(frames.count) frames at \(String(format: "%.3f", frameDelay))s/frame → \(published.lastPathComponent)"
-    )
-    return published
   }
 
   // MARK: - Private helpers
@@ -139,7 +200,9 @@ public struct AnimatedGifGenerator: Sendable {
   }
 
   /// `loopCount` 0 is forever, as ImageIO's loop count is.
-  private static func containerProperties(for format: AnimatedFormat, loopCount: Int) -> [String: Any] {
+  private static func containerProperties(for format: AnimatedFormat, loopCount: Int) -> [String:
+    Any]
+  {
     switch format {
     case .gif:
       return [

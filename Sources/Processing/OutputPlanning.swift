@@ -50,11 +50,14 @@ internal struct OutputPlanBuilder {
 }
 
 private func output(
-  _ role: PlannedOutput.Role, requested: URL, target: ExistingOutputResolver.Target
+  _ role: PlannedOutput.Role, requested: URL, target: ExistingOutputResolver.Target,
+  metadata: [OutputMetadataKind] = []
 ) -> PlannedOutput {
-  PlannedOutput(
+  // A file that is left or refused gets nothing new.
+  let applied = target.state == .willSkip || target.state == .willFail ? [] : metadata
+  return PlannedOutput(
     role: role, url: target.url, state: target.state, requestedURL: requested,
-    existingURL: target.existing)
+    existingURL: target.existing, metadata: applied)
 }
 
 /// A scene sidecar follows its output: it is written with a generated, replaced or renamed
@@ -69,7 +72,7 @@ private func sidecar(for primary: PlannedOutput, inspectDisk: Bool = true) -> Pl
   }
   return PlannedOutput(
     role: .sceneSidecar, url: url, state: state, requestedURL: url,
-    existingURL: present ? url : nil)
+    existingURL: present ? url : nil, metadata: [])
 }
 
 /// A manifest follows its output like a sidecar: written with a generated, replaced or renamed
@@ -83,7 +86,8 @@ private func manifest(for primary: PlannedOutput, inspectDisk: Bool = true) -> P
   default: state = present ? .willOverwrite : .willGenerate
   }
   return PlannedOutput(
-    role: .manifest, url: url, state: state, requestedURL: url, existingURL: present ? url : nil)
+    role: .manifest, url: url, state: state, requestedURL: url, existingURL: present ? url : nil,
+    metadata: [])
 }
 
 /// The policy an animation that goes with a mosaic follows: with ``ExistingOutputPolicy/skipIfUnchanged``
@@ -99,6 +103,22 @@ private func merged(_ lists: [OutputWarning]...) -> [OutputWarning] {
   var result: [OutputWarning] = []
   for warning in lists.joined() where !result.contains(warning) { result.append(warning) }
   return result
+}
+
+/// What the folders of the outputs that will be written say about writing there (2.5.0, I-80):
+/// not writable, or less free space than `minimumFreeSpace`. Outputs that are skipped need neither.
+private func preflightWarnings(for outputs: [PlannedOutput], minimumFreeSpace: Int64?)
+  -> [OutputWarning]
+{
+  var warnings: [OutputWarning] = []
+  var seen = Set<String>()
+  for output in outputs where output.state != .willSkip {
+    let folder = output.url.deletingLastPathComponent()
+    guard seen.insert(folder.standardizedFileURL.path).inserted else { continue }
+    warnings += OutputPreflight.warnings(
+      for: OutputPreflight.inspect(directory: folder, minimumFreeSpace: minimumFreeSpace))
+  }
+  return warnings
 }
 
 // MARK: - Mosaic
@@ -127,7 +147,9 @@ extension MosaicConfiguration {
   ///   - runDate: The batch date that `{date}`, `{time}` and the default names' timestamp read.
   ///     `nil` uses now. Pass one date to every call that belongs to one run.
   public func planOutputs(for videos: [VideoInput], runDate: Date? = nil) -> OutputPlan {
-    planOutputs(for: videos, runDate: runDate, inspectDisk: true)
+    let (resolved, grants) = resolvingOutputLocation()  // I-82
+    defer { grants.stop() }
+    return resolved.planOutputs(for: videos, runDate: runDate, inspectDisk: true)
   }
 
   /// The plan without looking at any file: the collisions between the videos' requested paths,
@@ -152,7 +174,7 @@ extension MosaicConfiguration {
     for video: VideoInput, date: Date, reserved: Set<String> = [], removeStale: Bool = false,
     inspectDisk: Bool = true
   ) -> OutputPlanEntry {
-    let root = outputdirectory ?? video.url.deletingLastPathComponent()
+    let root = effectiveOutputDirectory ?? video.url.deletingLastPathComponent()
     let directory = resolvedOutputDirectory(rootDirectory: root, video: video, referenceDate: date)
     let name = resolvedFilename(
       originalFilename: video.outputBaseName, videoInput: video, referenceDate: date)
@@ -181,6 +203,13 @@ extension MosaicConfiguration {
           : nil)
     }
 
+    // What `fileMetadata` will apply to a file of this kind, and what it can't (2.5.0, I-81).
+    func metadata(_ target: OutputFileMetadata.Target) -> [OutputMetadataKind] {
+      let planned = fileMetadata.plan(for: target, video: video)
+      warnings = merged(warnings, planned.warnings)
+      return planned.kinds
+    }
+
     var outputs: [PlannedOutput] = []
     let mosaicRequested = directory.url.appendingPathComponent(name.name)
     if gifMode == .gifOnly {
@@ -190,13 +219,16 @@ extension MosaicConfiguration {
       let animationTarget = resolve(
         requested, earlier: matchEarlierRuns && animationFilenameTemplate == nil,
         reserved: reserved, checkManifest: true)
-      let primary = output(.animation, requested: requested, target: animationTarget)
+      let primary = output(
+        .animation, requested: requested, target: animationTarget,
+        metadata: metadata(.animation(animatedFormat)))
       outputs.append(primary)
       if writeManifest { outputs.append(manifest(for: primary, inspectDisk: inspectDisk)) }
     } else {
       let target = resolve(
         mosaicRequested, earlier: matchEarlierRuns, reserved: reserved, checkManifest: true)
-      let primary = output(.mosaic, requested: mosaicRequested, target: target)
+      let primary = output(
+        .mosaic, requested: mosaicRequested, target: target, metadata: metadata(.still(format)))
       outputs.append(primary)
       if gifMode == .withMosaic {
         // The animation follows the mosaic it goes with: an earlier run's, a suffixed one, or
@@ -211,12 +243,17 @@ extension MosaicConfiguration {
             .animation, requested: requested,
             target: resolve(
               requested, earlier: false, reserved: taken,
-              policy: animationPolicy(policy, mosaic: target.state))))
+              policy: animationPolicy(policy, mosaic: target.state)),
+            metadata: metadata(.animation(animatedFormat))))
       }
       if scenes.mode == .on, scenes.writeSidecar {
         outputs.append(sidecar(for: primary, inspectDisk: inspectDisk))
       }
       if writeManifest { outputs.append(manifest(for: primary, inspectDisk: inspectDisk)) }
+    }
+    if inspectDisk {
+      warnings = merged(
+        warnings, preflightWarnings(for: outputs, minimumFreeSpace: effectiveMinimumFreeSpace))
     }
     return OutputPlanEntry(
       video: video, directory: directory.url, outputs: outputs, warnings: warnings)
@@ -238,7 +275,9 @@ extension PreviewConfiguration {
   /// that exist, without decoding or writing anything. See
   /// ``MosaicConfiguration/planOutputs(for:runDate:)``.
   public func planOutputs(for videos: [VideoInput], runDate: Date? = nil) -> OutputPlan {
-    planOutputs(for: videos, runDate: runDate, inspectDisk: true)
+    let (resolved, grants) = resolvingOutputLocations()  // I-82
+    defer { grants.stop() }
+    return resolved.planOutputs(for: videos, runDate: runDate, inspectDisk: true)
   }
 
   /// The plan without looking at any file; see the mosaic counterpart.
@@ -275,15 +314,20 @@ extension PreviewConfiguration {
             output: $0, kind: .preview, configId: id, source: source)
         }
       })
-    let primary = output(.preview, requested: requested, target: target)
+    let planned = fileMetadata.plan(for: .preview, video: video)
+    let primary = output(.preview, requested: requested, target: target, metadata: planned.kinds)
     var outputs = [primary]
     if scenes.mode == .on, scenes.writeSidecar {
       outputs.append(sidecar(for: primary, inspectDisk: inspectDisk))
     }
     if writeManifest { outputs.append(manifest(for: primary, inspectDisk: inspectDisk)) }
+    var warnings = merged(directory.warnings, name.warnings, planned.warnings)
+    if inspectDisk {
+      warnings = merged(
+        warnings, preflightWarnings(for: outputs, minimumFreeSpace: effectiveMinimumFreeSpace))
+    }
     return OutputPlanEntry(
-      video: video, directory: directory.url, outputs: outputs,
-      warnings: merged(directory.warnings, name.warnings))
+      video: video, directory: directory.url, outputs: outputs, warnings: warnings)
   }
 }
 

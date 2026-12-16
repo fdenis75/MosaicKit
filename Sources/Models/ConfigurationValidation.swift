@@ -110,9 +110,10 @@ extension MosaicConfiguration {
       throw MosaicError.invalidConfiguration("animationLoopCount must be between 0 and 65535")
     }
     guard
-      outputFolderLayout != .template || !(outputDirectoryTemplate ?? "").trimmingCharacters(
-        in: .whitespaces
-      ).isEmpty
+      outputFolderLayout != .template
+        || !(outputDirectoryTemplate ?? "").trimmingCharacters(
+          in: .whitespaces
+        ).isEmpty
     else {
       throw MosaicError.invalidConfiguration(
         "outputFolderLayout is template but outputDirectoryTemplate is not set")
@@ -121,13 +122,34 @@ extension MosaicConfiguration {
       throw MosaicError.invalidConfiguration(
         "The skipIfUnchanged policy compares manifests: set writeManifest")
     }
+    guard (minimumFreeSpace ?? 0) >= 0 else {
+      throw MosaicError.invalidConfiguration("minimumFreeSpace must not be negative")
+    }
+    guard (staleStagingMaxAge ?? 0).isFinite, (staleStagingMaxAge ?? 0) >= 0 else {
+      throw MosaicError.invalidConfiguration("staleStagingMaxAge must be finite and not negative")
+    }
   }
 
   /// Rejects a remote source (I-30) whose outputs would land next to it: without
   /// `outputdirectory` (or an absolute `outputDirectoryTemplate`), the output folder is the
   /// source URL's parent, which is not a local folder for an `https` link.
+  ///
+  /// Since 2.5.0 (I-80) it also checks that the folder can be written to and that its volume has
+  /// ``minimumFreeSpace``: ``MosaicError/outputNotWritable(_:)``,
+  /// ``MosaicError/insufficientDiskSpace(_:availableBytes:requiredBytes:)``. The generators make
+  /// that check themselves, after they know an output has to be written, so a batch over a
+  /// read-only folder of finished outputs still skips them.
   public func validateOutputLocation(for video: VideoInput) throws {
-    let root = outputdirectory ?? video.url.deletingLastPathComponent()
+    let (resolved, grants) = resolvingOutputLocation()  // I-82
+    defer { grants.stop() }
+    let entry = try resolved.validateOutputPaths(for: video)
+    try resolved.preflight(directories: entry.outputs.map { $0.url.deletingLastPathComponent() })
+  }
+
+  /// The checks of ``validateOutputLocation(for:)`` that read no disk, and the name-only plan they ran on.
+  @discardableResult
+  internal func validateOutputPaths(for video: VideoInput) throws -> OutputPlanEntry {
+    let root = effectiveOutputDirectory ?? video.url.deletingLastPathComponent()
     guard generateOutputDirectory(rootDirectory: root, videoInput: video).isFileURL else {
       throw MosaicError.invalidConfiguration(
         "A remote video (\(video.url.scheme ?? "no scheme") URL) needs outputdirectory: outputs cannot be written next to it"
@@ -135,9 +157,11 @@ extension MosaicConfiguration {
     }
     // A name over 255 bytes can't be written (I-71); fail now, before decoding.
     let entry = plannedEntry(for: video, date: runDate ?? Date(), inspectDisk: false)
-    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } }) {
+    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } })
+    {
       throw MosaicError.invalidConfiguration(long.description)
     }
+    return entry
   }
 
   /// Checks a ``LayoutType/fixedGrid`` configuration. Only the configuration is known here; the
@@ -234,7 +258,21 @@ extension PreviewConfiguration {
   /// Rejects a remote source (I-30) whose preview would land next to it: without
   /// `outputDirectory` (or an absolute `outputDirectoryTemplate`), the output folder is the
   /// source URL's parent, which is not a local folder for an `https` link.
+  ///
+  /// Since 2.5.0 (I-80) it also checks that the folder can be written to and that its volume has
+  /// ``minimumFreeSpace`` (500 MB unless set): ``PreviewError/outputNotWritable(_:)``,
+  /// ``PreviewError/insufficientDiskSpace(_:availableBytes:requiredBytes:)``. The generator
+  /// makes that check itself, after it knows the preview has to be written.
   public func validateOutputLocation(for video: VideoInput) throws {
+    let (resolved, grants) = resolvingOutputLocations()  // I-82
+    defer { grants.stop() }
+    let entry = try resolved.validateOutputPaths(for: video)
+    try resolved.preflight(directories: [entry.directory])
+  }
+
+  /// The checks of ``validateOutputLocation(for:)`` that read no disk, and the name-only plan they ran on.
+  @discardableResult
+  internal func validateOutputPaths(for video: VideoInput) throws -> OutputPlanEntry {
     guard generateOutputDirectory(for: video).isFileURL else {
       throw PreviewError.invalidConfiguration(
         "A remote video (\(video.url.scheme ?? "no scheme") URL) needs outputDirectory: the preview cannot be written next to it"
@@ -242,9 +280,11 @@ extension PreviewConfiguration {
     }
     // A name over 255 bytes can't be written (I-71); fail now, before composing.
     let entry = plannedEntry(for: video, date: runDate ?? Date(), inspectDisk: false)
-    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } }) {
+    if let long = entry.warnings.first(where: { if case .nameTooLong = $0 { true } else { false } })
+    {
       throw PreviewError.invalidConfiguration(long.description)
     }
+    return entry
   }
 
   /// Validates numeric settings and combinations supported by the selected exporter.
@@ -289,9 +329,10 @@ extension PreviewConfiguration {
         "A preview has no configuration subfolder: use automatic, baseFolder or template")
     }
     guard
-      outputFolderLayout != .template || !(outputDirectoryTemplate ?? "").trimmingCharacters(
-        in: .whitespaces
-      ).isEmpty
+      outputFolderLayout != .template
+        || !(outputDirectoryTemplate ?? "").trimmingCharacters(
+          in: .whitespaces
+        ).isEmpty
     else {
       throw PreviewError.invalidConfiguration(
         "outputFolderLayout is template but outputDirectoryTemplate is not set")
@@ -299,6 +340,12 @@ extension PreviewConfiguration {
     guard existingOutputPolicy != .skipIfUnchanged || writeManifest else {
       throw PreviewError.invalidConfiguration(
         "The skipIfUnchanged policy compares manifests: set writeManifest")
+    }
+    guard (minimumFreeSpace ?? 0) >= 0 else {
+      throw PreviewError.invalidConfiguration("minimumFreeSpace must not be negative")
+    }
+    guard (staleStagingMaxAge ?? 0).isFinite, (staleStagingMaxAge ?? 0) >= 0 else {
+      throw PreviewError.invalidConfiguration("staleStagingMaxAge must be finite and not negative")
     }
     if exportMode == .ffmpeg {
       #if !os(macOS)

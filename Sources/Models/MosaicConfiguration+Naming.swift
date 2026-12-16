@@ -61,7 +61,7 @@ extension MosaicConfiguration {
   ///   - video: Source video used to resolve the output path.
   public func animatedOutputURL(for video: VideoInput, referenceDate: Date? = nil) -> URL {
     let referenceDate = referenceDate ?? runDate ?? Date()
-    let rootFolder = outputdirectory ?? video.url.deletingLastPathComponent()
+    let rootFolder = effectiveOutputDirectory ?? video.url.deletingLastPathComponent()
     let outputDir = resolvedOutputDirectory(
       rootDirectory: rootFolder, video: video, referenceDate: referenceDate
     ).url
@@ -81,7 +81,8 @@ extension MosaicConfiguration {
     let suffix = "\(gifSize.name)_\(Self.tokenNumber(gifFps))fps"
     let name: String
     if let parsed = OutputNaming.DefaultName(mosaicFilename), parsed.marker == "_mosaic_" {
-      name = "\(parsed.stem)_\(suffix)_\(parsed.timestamp)" + (parsed.counter.map { "_\($0)" } ?? "")
+      name =
+        "\(parsed.stem)_\(suffix)_\(parsed.timestamp)" + (parsed.counter.map { "_\($0)" } ?? "")
     } else {
       name = "\((mosaicFilename as NSString).deletingPathExtension)_\(suffix)"
     }
@@ -100,7 +101,7 @@ extension MosaicConfiguration {
     var warnings: [OutputWarning] = []
     var folder = mosaicURL.deletingLastPathComponent()
     if let template = animationOutputDirectoryTemplate {
-      let root = outputdirectory ?? video.url.deletingLastPathComponent()
+      let root = effectiveOutputDirectory ?? video.url.deletingLastPathComponent()
       let resolved = OutputPathResolver.directory(
         template: template, root: root,
         values: animationDirectoryTemplateValues(context: context, rootURL: root), date: date)
@@ -168,7 +169,9 @@ extension MosaicConfiguration {
       }
       return (outputDirectoryTemplate == nil ? .configurationSubfolder : .template, nil)
     case .baseFolder:
-      return (.baseFolder, outputDirectoryTemplate == nil ? nil : "outputFolderLayout is baseFolder")
+      return (
+        .baseFolder, outputDirectoryTemplate == nil ? nil : "outputFolderLayout is baseFolder"
+      )
     case .configurationSubfolder:
       return (
         .configurationSubfolder,
@@ -387,5 +390,7 @@ extension MosaicConfiguration {
 }
 
 extension Int {
-  fileprivate func clamped(_ lower: Int, _ upper: Int) -> Int { Swift.min(Swift.max(self, lower), upper) }
+  fileprivate func clamped(_ lower: Int, _ upper: Int) -> Int {
+    Swift.min(Swift.max(self, lower), upper)
+  }
 }

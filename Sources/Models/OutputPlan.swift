@@ -21,13 +21,28 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
   /// `mirrorSourceTree` is on but the video has no folder below a source root: no `sourceRoot`
   /// is set or recorded, the source is remote, or it is outside the root. The tree is not mirrored.
   case sourceRootUnavailable
+  /// The folder, or the nearest existing folder that would hold it, can't be written to (2.5.0,
+  /// I-80). The generation would fail with ``MosaicError/outputNotWritable(_:)``.
+  case folderNotWritable(URL)
+  /// The volume has less free space than ``MosaicConfiguration/minimumFreeSpace`` (or a preview's
+  /// default) asks for (2.5.0, I-80). Both figures are in bytes.
+  case lowFreeSpace(folder: URL, availableBytes: Int64, requiredBytes: Int64)
+  /// ``OutputFileMetadata/copySourceDates`` is on but the source is remote: it has no dates, so
+  /// the output keeps its own (2.5.0, I-81).
+  case sourceDatesUnavailable
+  /// ``OutputFileMetadata/embedSourceInfo`` is on but the output's format has nowhere to put it
+  /// (WebP, HEICS animation): the file is left as it is (2.5.0, I-81).
+  case sourceInfoNotEmbedded(format: String)
+  /// ``OutputFileMetadata/finderTags`` is set but Finder tags exist on macOS only (2.5.0, I-81).
+  case finderTagsUnavailable
 
   public var description: String {
     switch self {
     case .absoluteDirectoryTemplate(let folder):
       return "The folder template is absolute: outputs go to \(folder), not under the output folder"
     case .extensionCorrected(let literal, let appended):
-      return "The file name ends in .\(literal), not the format's .\(appended): .\(appended) was added"
+      return
+        "The file name ends in .\(literal), not the format's .\(appended): .\(appended) was added"
     case .parentDirectorySegment:
       return "A path segment is '..': the output leaves the folder the template names"
     case .nameTooLong(let name, let bytes):
@@ -37,10 +52,20 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
     case .sourceRootUnavailable:
       return
         "mirrorSourceTree needs the video to be inside a source root (sourceRoot, or the folder a scan started from)"
+    case .folderNotWritable(let folder):
+      return "The output folder \(folder.path) is not writable"
+    case .lowFreeSpace(let folder, let available, let required):
+      return
+        "\(folder.path) has \(available / 1_048_576) MB free; \(required / 1_048_576) MB are required"
+    case .sourceDatesUnavailable:
+      return "The source is remote and has no dates to copy: the output keeps its own"
+    case .sourceInfoNotEmbedded(let format):
+      return "A \(format) file cannot carry the source's name and the tool: nothing is embedded"
+    case .finderTagsUnavailable:
+      return "Finder tags exist on macOS only: the output is not tagged"
     }
   }
 }
-
 
 /// What a generation will do with one output file, from what is on disk now.
 public enum PlannedOutputState: String, Codable, Sendable, CaseIterable, Hashable {
@@ -87,6 +112,9 @@ public struct PlannedOutput: Sendable, Hashable {
   public let requestedURL: URL
   /// The file that is already there: the one skipped, replaced or avoided.
   public let existingURL: URL?
+  /// What ``OutputFileMetadata`` will apply to this file (2.5.0, I-81); empty for a skipped file,
+  /// a manifest and a sidecar, and when nothing is asked for.
+  public let metadata: [OutputMetadataKind]
 }
 
 /// What a generation plans for one video: its folder, its files and what it noticed.

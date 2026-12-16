@@ -25,6 +25,12 @@ public enum PreviewError: LocalizedError, Sendable {
   case noVideoTracks
   /// Creating the target output directory failed.
   case outputDirectoryCreationFailed(URL, Error)
+  /// The output folder, or the nearest existing folder that would hold it, can't be written to
+  /// (2.5.0, I-80). Thrown before any work.
+  case outputNotWritable(URL)
+  /// The volume holds less free space than ``PreviewConfiguration/minimumFreeSpace`` asks for
+  /// (2.5.0, I-80), or than the ffmpeg temporary folder needs. Both figures are in bytes.
+  case insufficientDiskSpace(URL, availableBytes: Int64, requiredBytes: Int64)
   /// The export operation stalled without forward progress.
   case exportStalled(elapsedSeconds: Int)
   /// The FFmpeg binary could not be found.
@@ -71,6 +77,11 @@ public enum PreviewError: LocalizedError, Sendable {
       return "Video file contains no video tracks"
     case .outputDirectoryCreationFailed(let url, let error):
       return "Failed to create output directory at \(url.path): \(error.localizedDescription)"
+    case .outputNotWritable(let url):
+      return "The output folder \(url.path) is not writable"
+    case .insufficientDiskSpace(let url, let available, let required):
+      return
+        "Not enough free space at \(url.path): \(available / 1_048_576) MB available, \(required / 1_048_576) MB required"
     case .exportStalled(let elapsed):
       return "Export stalled: no progress for \(elapsed) seconds"
     case .ffmpegNotFound(let path):
@@ -106,6 +117,10 @@ public enum PreviewError: LocalizedError, Sendable {
       return "The file does not contain valid video data"
     case .outputDirectoryCreationFailed:
       return "Could not create the output directory"
+    case .outputNotWritable:
+      return "The output folder cannot be written to"
+    case .insufficientDiskSpace:
+      return "The volume does not have the free space the preview needs"
     case .exportStalled:
       return "The export encoder stopped making progress"
     case .ffmpegNotFound:
@@ -139,6 +154,10 @@ public enum PreviewError: LocalizedError, Sendable {
       return "Verify the file is a valid video file"
     case .outputDirectoryCreationFailed:
       return "Check disk space and permissions"
+    case .outputNotWritable:
+      return "Pick a writable output folder, or check that the volume is not read-only"
+    case .insufficientDiskSpace:
+      return "Free some space, pick another volume, or lower minimumFreeSpace"
     case .exportStalled:
       return "Try a different export preset, lower quality, or a different format"
     case .ffmpegNotFound:

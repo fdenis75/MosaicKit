@@ -93,6 +93,12 @@ extension MosaicConfiguration {
       fields: ["existingOutputPolicy", "writeManifest"],
       message: "The skipIfUnchanged policy compares manifests: set writeManifest"),
     .init(
+      "mosaic.minimumFreeSpace", .range, fields: ["minimumFreeSpace"], minimum: 0,
+      message: "minimumFreeSpace must not be negative"),
+    .init(
+      "mosaic.staleStagingMaxAge", .range, fields: ["staleStagingMaxAge"], minimum: 0,
+      message: "staleStagingMaxAge must be finite and not negative"),
+    .init(
       "mosaic.grid.cells", .maximum, fields: ["layout"],
       maximum: Double(GridSpecification.maximumCellCount),
       message: "A grid may have at most \(GridSpecification.maximumCellCount) cells"),
@@ -135,6 +141,12 @@ extension PreviewConfiguration {
       fields: ["existingOutputPolicy", "writeManifest"],
       message: "The skipIfUnchanged policy compares manifests: set writeManifest"),
     .init(
+      "preview.minimumFreeSpace", .range, fields: ["minimumFreeSpace"], minimum: 0,
+      message: "minimumFreeSpace must not be negative"),
+    .init(
+      "preview.staleStagingMaxAge", .range, fields: ["staleStagingMaxAge"], minimum: 0,
+      message: "staleStagingMaxAge must be finite and not negative"),
+    .init(
       "preview.passthrough-showTimestampOverlay", .exclusive,
       fields: ["exportPresetName", "showTimestampOverlay"],
       message: "Passthrough export cannot render timestamp overlays"),
@@ -145,7 +157,8 @@ extension PreviewConfiguration {
       "preview.ffmpeg.crf", .range, fields: ["ffmpegEncodingOptions"], minimum: 0, maximum: 51,
       message: "FFmpeg CRF must be between zero and 51 (macOS only)"),
     .init(
-      "preview.ffmpeg-showTimestampOverlay", .exclusive, fields: ["exportMode", "showTimestampOverlay"],
+      "preview.ffmpeg-showTimestampOverlay", .exclusive,
+      fields: ["exportMode", "showTimestampOverlay"],
       message: "Timestamp overlays are not supported by the FFmpeg exporter (macOS only)"),
   ]
 }

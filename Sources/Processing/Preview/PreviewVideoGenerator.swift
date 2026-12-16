@@ -124,13 +124,16 @@ public actor PreviewVideoGenerator {
     config: PreviewConfiguration,
     progressHandler: (@Sendable (PreviewGenerationProgress) -> Void)? = nil
   ) async throws -> PreviewOutcome {
-    let config = config.withRunDate()  // the existence check and the save must agree on the name
+    // The bookmarked folders are followed and their grants held until the run is over (I-82).
+    let (resolved, grants) = config.resolvingOutputLocations()
+    defer { grants.stop() }
+    let config = resolved.withRunDate()  // the existence check and the save must agree on the name
     let registeredHandler = progressHandlers.removeValue(forKey: video.id)
     let delivery = PreviewProgressDelivery(handler: progressHandler ?? registeredHandler)
     let handler: (@Sendable (PreviewGenerationProgress) -> Void)? = { delivery.send($0) }
     defer { delivery.finish() }
     try config.validate()
-    try config.validateOutputLocation(for: video)
+    try config.validateOutputPaths(for: video)
     try Task.checkCancellation()
     logger.info("Starting preview generation for \(video.title)")
 
@@ -150,6 +153,10 @@ public actor PreviewVideoGenerator {
           video: video, progress: 1, status: .completed, outputURL: planned.url))
       return PreviewOutcome(url: planned.url, disposition: .skipped)
     }
+
+    // The preview will be written: fail now if the folder can't be written to or the volume is
+    // full, not after the composition and export (2.5.0, I-80).
+    try await config.preflightOffActor(directories: [planned.url.deletingLastPathComponent()])
 
     // Create cancellation token
     let token = CancellationToken()
@@ -189,7 +196,13 @@ public actor PreviewVideoGenerator {
           }
         )
 
-        config.recordManifest(for: video, output: outcome.url, date: config.runDate ?? Date())
+        // A file that was already there is left as it is: only what this run wrote gets its dates
+        // and tags (2.5.0, I-81).
+        let published =
+          planned.disposition(publishedAs: outcome.url) == .skipped
+          ? PublishedOutput(role: .preview, url: outcome.url)
+          : await config.finishOutput(outcome.url, video: video)
+        await config.recordManifest(for: video, output: published, date: config.runDate ?? Date())
 
         // Report completion
         handler?(
@@ -468,7 +481,7 @@ struct PreviewGenerationLogic {
     }
 
     if let sceneReport {
-      SceneSidecarStore.record(
+      await SceneSidecarStore.record(
         options: config.scenes, forOutput: returnURL,
         sidecar: SceneSidecar(
           fingerprint: sceneFingerprint, detector: sceneReport.detector,
@@ -1561,6 +1574,7 @@ struct PreviewGenerationLogic {
     // SJSAssetExportSession only reads the asset during the export call below.
     nonisolated(unsafe) let compositionAsset = composition as AVAsset
     nonisolated(unsafe) let exportAudioMix = audioMix as AVAudioMix?
+    nonisolated(unsafe) let stampItems = config.sourceStamp(for: video)?.movieMetadata() ?? []
 
     let exportTask: Task<Void, Error>
     if let vc = videoComposition {
@@ -1568,6 +1582,7 @@ struct PreviewGenerationLogic {
       exportTask = Task.detached(priority: .userInitiated) {
         try await exporter.export(
           asset: compositionAsset,
+          metadata: stampItems,
           audioOutputSettings: AudioOutputSettings.default.settingsDictionary,
           mix: exportAudioMix,
           videoOutputSettings: videoConfig.settingsDictionary,
@@ -1580,6 +1595,7 @@ struct PreviewGenerationLogic {
       exportTask = Task.detached(priority: .userInitiated) {
         try await exporter.export(
           asset: compositionAsset,
+          metadata: stampItems,
           audio: .default,
           mix: exportAudioMix,
           video: videoConfig,
@@ -1640,7 +1656,7 @@ struct PreviewGenerationLogic {
     )
 
     if cancellationCheck() { throw PreviewError.cancelled }
-    return try transaction.commit()
+    return try await transaction.commitAsync(isCancelled: cancellationCheck)
   }
 
   /// Prepare the output URL: create the output directory and return the full file URL
@@ -1779,6 +1795,9 @@ struct PreviewGenerationLogic {
 
     exportSession.outputURL = outputURL
     exportSession.outputFileType = config.format.avFileType
+    if let stamp = config.sourceStamp(for: video) {
+      exportSession.metadata = stamp.movieMetadata()
+    }
 
     #if os(macOS)
       // A resumable export rejects parallelized export.
@@ -1899,7 +1918,7 @@ struct PreviewGenerationLogic {
       // The checkpoint can be on another volume than the destination: move, then publish.
       try FileManager.default.moveItem(at: outputURL, to: transaction.stagingURL)
     }
-    let publishedURL = try transaction.commit()
+    let publishedURL = try await transaction.commitAsync(isCancelled: cancellationCheck)
     checkpoint?.discard()
     return publishedURL
   }

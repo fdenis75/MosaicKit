@@ -1,4 +1,4 @@
-%% MosaicKit – proposed destination-aware publication strategy (future feature; see CODEBASE_KNOWLEDGE.md F12 design note)
+%% MosaicKit – destination-aware publication strategy (implemented in 2.5.0, I-4; SMB and iCloud paths not measured, Q14; see CODEBASE_KNOWLEDGE.md F12)
 graph TD
   A[Resolve final URL] --> B{URLResourceValues}
   B -->|isUbiquitousItem| C[Stage in local temp dir]
@@ -13,4 +13,4 @@ graph TD
   E2 -->|yes| E3[rename / replaceItemAt]
   E2 -->|no| E4{volumeSupportsExclusiveRenaming}
   E4 -->|yes| E5[renamex_np RENAME_EXCL - atomic, no placeholder]
-  E4 -->|no| E6[link fallback or placeholder path]
+  E4 -->|no| E6[link fallback, then fopen wx placeholder claim; runtime fallback on ENOTSUP / EINVAL]

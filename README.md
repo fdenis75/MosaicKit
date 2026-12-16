@@ -17,9 +17,51 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 - 📊 **Overlay Annotations** - Per-frame labels (timestamp, index), customisable metadata headers, watermarks, and Color DNA strips
 - 🎬 **Video Preview Generation** - Create short highlight reels from any video, either exported to file or as a live `AVPlayerItem` composition
 - 🧭 **Explicit job lifecycle control** - Track work with stable job and attempt IDs, and cancel, pause, or retry individual operations
-- 🛡️ **Reliable outputs and validation** - Inputs/configurations are validated early and generated files are committed atomically
+- 🛡️ **Reliable outputs and validation** - Inputs/configurations are validated early (including a writable folder and free space), and generated files are committed atomically, with a publication strategy per destination (local disk, network share, iCloud) since 2.5.0
 
 ## Unreleased
+
+### 2.5.0, "Publication et métadonnées": reliable outputs, phase 3 (I-4, I-79 to I-82)
+
+Read [MIGRATING-TO-2.5.0.md](MIGRATING-TO-2.5.0.md). The frame, composition and encode pipeline is unchanged and no
+benchmark was run: per video the commit path adds a preflight and a destination probe cached for 60 seconds. Saved
+configurations keep decoding (every new key is optional). **The network-share and iCloud publication paths have not been
+measured on real volumes**; a manual test protocol is in the knowledge base (§F12).
+
+- **Behavior change: a preview needs 500 MiB free by default, in every export mode (I-80).** Before, only `.ffmpeg`
+  checked its temporary folder. `PreviewConfiguration.minimumFreeSpace` is `nil` (500 MiB), a number of bytes, or `0`
+  (off). A shortage throws `PreviewError.insufficientDiskSpace` before any work; this matters on a nearly full iPhone.
+  Mosaics check space only when `MosaicConfiguration.minimumFreeSpace` is set.
+- **Behavior change: the ffmpeg low-space error is `PreviewError.insufficientDiskSpace`** (it was
+  `invalidConfiguration`), and its threshold follows `minimumFreeSpace` instead of a fixed 500 MB.
+- **Behavior change: batches sweep stale staging files (I-79).** `generateMosaicsforbatch`, `generateMosaicsForFiles` and
+  `generatePreviewsForBatch` delete hidden `.mosaickit-*` files older than `staleStagingMaxAge` (default 24 hours, `nil`
+  turns it off, never under 5 minutes) from the folders they write to and from the local staging folder, before they
+  start. A file this process is writing, or that another process holds open (macOS), is never touched. The same sweep is
+  public: `OutputMaintenance.removeStaleStaging(in:olderThan:recursive:)`.
+- **Behavior change: `validateOutputLocation(for:)` also checks writability and space (I-80).** It throws
+  `outputNotWritable` / `insufficientDiskSpace`; `planOutputs` reports `OutputWarning.folderNotWritable` and
+  `.lowFreeSpace`. The generators run the same check only for outputs they will write, so `.skip` over a read-only folder of
+  finished outputs still works.
+- **Behavior change: the scene sidecar is written through `OutputTransaction`** (a staged, atomic file, like the
+  manifest) instead of `Data.write(.atomic)`.
+- **Publication follows the destination (I-4).** A local volume publishes by `rename`, and no-overwrite policies by
+  `renamex_np(RENAME_EXCL)` (atomic, no empty file), falling back to `link(2)` and to the exclusive-create claim. A network
+  share (SMB, AFP, NFS) is encoded in a local temporary folder, copied in 4 MiB chunks to a hidden name, then renamed. An
+  iCloud Drive or File Provider folder is published inside a file coordination, with nothing hidden written in the
+  synced folder. No setting: it is chosen from the folder.
+- **Opt-in file metadata (I-81):** `fileMetadata = OutputFileMetadata(copySourceDates:embedSourceInfo:includeSourcePath:finderTags:)`.
+  Source dates, the source's name and `MosaicKit <version>` (XMP and TIFF in HEIC, JPEG, PNG and a GIF's first frame;
+  software and description items in preview movies), Finder tags (macOS). Not possible in a WebP or HEICS file; the plan
+  warns. It does not change `configId` or any output name.
+- **Bookmarked output folders (I-82):** `OutputLocation.bookmarking(url)` on `outputLocation` (and `ffmpegTempLocation`
+  for previews) keeps a sandbox grant across launches and follows a renamed or moved folder. The plain URL properties
+  still work.
+- **Source-break: new enum cases and a new field.** `MosaicError` and `PreviewError` gained `.outputNotWritable(URL)` and
+  `.insufficientDiskSpace(URL, availableBytes:, requiredBytes:)`; `OutputWarning` gained `.folderNotWritable`,
+  `.lowFreeSpace`, `.sourceDatesUnavailable`, `.sourceInfoNotEmbedded(format:)` and `.finderTagsUnavailable`;
+  `PlannedOutput` has a `metadata` property and `OutputManifest.Output` a `metadata` property (an optional key, the
+  manifest's `formatVersion` stays 1). Add cases or a `default:` to exhaustive `switch`es.
 
 ### 2.4.0, "Nommage": reliable outputs, phase 2 (I-73 to I-78)
 
@@ -714,6 +756,10 @@ public struct MosaicConfiguration {
     var mirrorSourceTree: Bool               // Copy the source's folders below the output folder (default: false)
     var nameSanitization: NameSanitization   // .standard (default for mosaics) | .strict | .minimal | .none
     var writeManifest: Bool                  // Write <output>.mosaickit.json (default: false)
+    var staleStagingMaxAge: TimeInterval?    // Batches delete .mosaickit-* staging files older than this (default: 24 h, nil = off)
+    var minimumFreeSpace: Int64?             // Bytes the output volume must have (default: nil = only check the folder is writable)
+    var fileMetadata: OutputFileMetadata     // Source dates, source info, Finder tags (default: all off)
+    var outputLocation: OutputLocation?      // Output folder with a security-scoped bookmark (default: nil)
 
     // Animated image (GIF/WebP/HEICS) export
     var gifMode: GifCreationMode             // .disabled (default), .withMosaic, or .gifOnly
@@ -793,6 +839,9 @@ config.format = .png
 config.format = .webp
 config.compressionQuality = 0.8
 ```
+
+`fileMetadata.embedSourceInfo` (2.5.0) writes the source's name and the tool inside HEIF, JPEG, PNG, GIF (first frame) and
+preview movies, but not inside WebP or HEICS files: those are left as they are and `planOutputs` warns.
 
 ## Overlay & Annotations
 
@@ -969,6 +1018,25 @@ failed manifest write is only logged, so the next run regenerates. `configId` ca
 that changes the pixels: after an upgrade the first run can regenerate everything. Read a manifest with
 `OutputManifestStore.read(forOutput:)`. A plan lists it as `PlannedOutput.Role.manifest`.
 
+### Publication, free space, file metadata and bookmarks (2.5.0)
+
+```swift
+config.minimumFreeSpace = 2 * 1_073_741_824          // throws .insufficientDiskSpace before any decoding (previews: 500 MiB by default)
+config.fileMetadata = OutputFileMetadata(copySourceDates: true, embedSourceInfo: true, finderTags: ["MosaicKit"])
+config.outputLocation = try OutputLocation.bookmarking(chosenFolder)   // save it with the configuration; the grant survives a relaunch
+OutputMaintenance.removeStaleStaging(in: folder)     // batches already do this every run (staleStagingMaxAge)
+```
+
+- **Where the staging file lives depends on the folder.** Local volume: in the output folder. Network share or iCloud
+  folder: in `<temporary directory>/MosaicKitStaging`, then copied or coordinated into place. A crash can leave a
+  `.mosaickit-*` file in either place; batches sweep both. The SMB and iCloud paths are not measured on real volumes yet.
+- **`.skip`, `.overwrite`, `.uniqueSuffix` and `.fail` keep their meaning.** `fileExists` still means a lost race.
+- **File metadata** is written inside the file when the encoder allows it (HEIC, JPEG, PNG, GIF first frame, preview
+  movies) and, for dates and Finder tags, on the published file. A skipped output is left as it is. The full path is
+  written only with `includeSourcePath`.
+- **A failed preflight names the folder:** `MosaicError.outputNotWritable(folder)` or
+  `.insufficientDiskSpace(folder, availableBytes:, requiredBytes:)`, the same for previews with `PreviewError`.
+
 ### Plan before you run (`planOutputs`)
 
 `planOutputs(for:runDate:)` reports where the files will go and what will happen to each, without decoding anything:
@@ -980,7 +1048,8 @@ for entry in plan.entries {
 }
 print(plan.collisions)   // videos that would write the same file
 print(plan.warnings)     // absolute folder template, extension added, `..`, names over 255 bytes,
-                         // a folder template that is not used, a mirror with no source root
+                         // a folder template that is not used, a mirror with no source root,
+                         // a folder that is not writable or low on space, metadata that cannot be applied (2.5.0)
 ```
 
 Pass the same `runDate` to every call of one run. A batch coordinator fails the second video that would write the
@@ -1366,6 +1435,11 @@ public struct PreviewConfiguration {
     public var mirrorSourceTree: Bool                // Copy the source's folders below the output folder (default: false)
     public var nameSanitization: NameSanitization    // .strict (default for previews) | .standard | .minimal | .none
     public var writeManifest: Bool                   // Write <output>.mosaickit.json (default: false)
+    public var staleStagingMaxAge: TimeInterval?     // Batches delete .mosaickit-* staging files older than this (default: 24 h, nil = off)
+    public var minimumFreeSpace: Int64?              // Bytes free on the output volume (nil = 500 MiB, 0 = off)
+    public var fileMetadata: OutputFileMetadata      // Source dates, source info, Finder tags (default: all off)
+    public var outputLocation: OutputLocation?       // Output folder with a bookmark (default: nil)
+    public var ffmpegTempLocation: OutputLocation?   // ffmpeg working folder with a bookmark (default: nil)
     public var enableAppLifecycleMonitor: Bool       // Wait for foreground before exporting (default: true)
     public var enableExportRetry: Bool               // Retry on export stall, up to 3 times (default: true)
     public var enableResumableExport: Bool           // Continue an interrupted .native export (OS 27, default: false)

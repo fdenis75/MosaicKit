@@ -76,6 +76,11 @@ MosaicKit is a powerful Swift package that generates beautiful video mosaics by 
 - ``OutputCollision``
 - ``OutputWarning``
 - ``OutputNaming``
+- ``OutputLocation``
+- ``OutputFileMetadata``
+- ``OutputMetadataKind``
+- ``OutputMaintenance``
+- ``StagingSweepResult``
 - ``MosaicGenerationOutcome``
 
 ### Layout System

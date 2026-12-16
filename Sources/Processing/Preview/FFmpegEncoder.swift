@@ -43,19 +43,21 @@ enum FFmpegEncoder {
 
   // MARK: - Disk space preflight
 
-  /// Rough check: available space on the temp volume must be at least `minimumMB` MB.
+  /// Rough check: available space on the volume of `url` must be at least `minimumMB` MB.
+  /// Throws ``PreviewError/insufficientDiskSpace(_:availableBytes:requiredBytes:)`` (2.5.0; it
+  /// was `invalidConfiguration`). A volume that reports nothing passes.
   static func checkTempDiskSpace(at url: URL, minimumMB: Int = 500) throws {
-    guard
-      let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
-      let available = values.volumeAvailableCapacityForImportantUsage
-    else {
-      return  // can't determine; proceed optimistically
+    try checkFreeSpace(at: url, minimumBytes: Int64(minimumMB) * 1_048_576)
+  }
+
+  /// The same check in bytes; `0` (or less) checks nothing.
+  static func checkFreeSpace(at url: URL, minimumBytes: Int64) throws {
+    guard minimumBytes > 0, let available = OutputPreflight.availableSpace(at: url) else {
+      return  // off, or the volume can't say: proceed optimistically
     }
-    let requiredBytes = Int64(minimumMB) * 1_048_576
-    guard available >= requiredBytes else {
-      throw PreviewError.invalidConfiguration(
-        "Insufficient disk space in temp folder: \(available / 1_048_576) MB available, \(minimumMB) MB required"
-      )
+    guard available >= minimumBytes else {
+      throw PreviewError.insufficientDiskSpace(
+        url, availableBytes: available, requiredBytes: minimumBytes)
     }
   }
 
@@ -90,15 +92,16 @@ enum FFmpegEncoder {
       }
 
       // Resolve / create temp directory
-      let tempDir = try resolveTempDirectory(from: config.ffmpegTempFolder)
+      let tempDir = try resolveTempDirectory(from: config.effectiveFFmpegTempFolder)
       let tempURL = tempDir.appendingPathComponent("\(UUID().uuidString)_passthrough.mov")
 
       // Disk space preflight on the temp volume
-      try checkTempDiskSpace(at: tempDir)
+      try checkFreeSpace(at: tempDir, minimumBytes: config.effectiveMinimumFreeSpace ?? 0)
 
       // Determine final output URL
       let finalURL = try PreviewGenerationLogic.prepareOutputURL(config: config, video: video)
-      let transaction = try OutputTransaction(finalURL: finalURL, policy: config.existingOutputPolicy)
+      let transaction = try OutputTransaction(
+        finalURL: finalURL, policy: config.existingOutputPolicy)
       defer { transaction.discard() }
       let outputURL = transaction.stagingURL
 
@@ -110,7 +113,7 @@ enum FFmpegEncoder {
       defer {
         try? FileManager.default.removeItem(at: tempURL)
         // Only remove auto-created temp dirs (those under MosaicKitFFmpeg), not user-specified ones
-        if config.ffmpegTempFolder == nil {
+        if config.effectiveFFmpegTempFolder == nil {
           try? FileManager.default.removeItem(at: tempDir)
         }
       }
@@ -143,11 +146,15 @@ enum FFmpegEncoder {
         config.ffmpegEncodingOptions
         ?? FFmpegEncodingOptions.from(quality: config.compressionQuality, format: config.format)
 
-      let args = options.buildArguments(
+      var args = options.buildArguments(
         inputURL: tempURL,
         outputURL: outputURL,
         includeAudio: config.includeAudio
       )
+      // The source and the tool inside the container, before the output path (2.5.0, I-81).
+      if let stamp = config.sourceStamp(for: video) {
+        args.insert(contentsOf: stamp.ffmpegArguments, at: args.count - 1)
+      }
 
       // Remove any partial output from a previous failed attempt
       if FileManager.default.fileExists(atPath: outputURL.path) {
@@ -181,7 +188,7 @@ enum FFmpegEncoder {
       )
 
       if cancellationCheck() { throw PreviewError.cancelled }
-      return try transaction.commit()
+      return try await transaction.commitAsync(isCancelled: cancellationCheck)
 
     #else
       throw PreviewError.invalidConfiguration("FFmpeg export is only supported on macOS")

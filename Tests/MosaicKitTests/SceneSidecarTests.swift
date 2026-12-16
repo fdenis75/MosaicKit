@@ -77,32 +77,32 @@ struct SceneSidecarTests {
     #expect(SceneSidecarStore.read(forOutput: output) == nil)
   }
 
-  @Test func sidecarNotWrittenWhenScenesOff() throws {
+  @Test func sidecarNotWrittenWhenScenesOff() async throws {
     let folder = try makeFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
     let output = folder.appendingPathComponent("clip.jpg")
     let sidecar = makeSidecar()
-    SceneSidecarStore.record(
+    await SceneSidecarStore.record(
       options: SceneOptions(mode: .off, writeSidecar: true), forOutput: output, sidecar: sidecar)
     #expect(!FileManager.default.fileExists(atPath: SceneSidecarStore.url(forOutput: output).path))
   }
 
-  @Test func sidecarNotWrittenWhenOptionDisabled() throws {
+  @Test func sidecarNotWrittenWhenOptionDisabled() async throws {
     let folder = try makeFolder()
     defer { try? FileManager.default.removeItem(at: folder) }
     let output = folder.appendingPathComponent("clip.jpg")
     let sidecar = makeSidecar()
-    SceneSidecarStore.record(
+    await SceneSidecarStore.record(
       options: SceneOptions(mode: .on, writeSidecar: false), forOutput: output, sidecar: sidecar)
     #expect(!FileManager.default.fileExists(atPath: SceneSidecarStore.url(forOutput: output).path))
-    SceneSidecarStore.record(
+    await SceneSidecarStore.record(
       options: SceneOptions(mode: .on, writeSidecar: true), forOutput: output, sidecar: sidecar)
     #expect(SceneSidecarStore.read(forOutput: output) == sidecar)
   }
 
-  @Test func writeFailureIsLoggedNotThrown() {
+  @Test func writeFailureIsLoggedNotThrown() async {
     let output = URL(fileURLWithPath: "/nonexistent-\(UUID().uuidString)/clip.jpg")
-    SceneSidecarStore.record(
+    await SceneSidecarStore.record(
       options: SceneOptions(mode: .on), forOutput: output, sidecar: makeSidecar())
     #expect(SceneSidecarStore.read(forOutput: output) == nil)
   }

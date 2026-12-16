@@ -230,6 +230,29 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// the outputs. It is what ``ExistingOutputPolicy/skipIfUnchanged`` compares. Off by default.
   public var writeManifest: Bool = false
 
+  /// How old a hidden `.mosaickit-*` staging file must be before a batch deletes it (2.5.0, I-79):
+  /// the coordinator batch methods sweep the folders they write to, and the local staging folder,
+  /// before they start. Seconds since the file was last modified; never less than
+  /// ``OutputMaintenance/minimumStagingAge``, and never a file a run of this process holds. `nil`
+  /// turns the automatic sweep off. Default 24 hours. See ``OutputMaintenance``.
+  public var staleStagingMaxAge: TimeInterval? = OutputMaintenance.defaultStagingAge
+
+  /// Free bytes the output volume must have before a generation starts (2.5.0, I-80). A folder
+  /// that is not writable, or a volume with less room, fails in a moment with
+  /// ``MosaicError/outputNotWritable(_:)`` or ``MosaicError/insufficientDiskSpace(_:availableBytes:requiredBytes:)``
+  /// instead of after the work; ``planOutputs(for:runDate:)`` reports the same as warnings. `nil`
+  /// (the default) checks only that the folder is writable.
+  public var minimumFreeSpace: Int64?
+
+  /// Metadata the output files carry: the source's dates, the source's name and the tool inside
+  /// the file, Finder tags (2.5.0, I-81). Everything is off by default. See ``OutputFileMetadata``.
+  public var fileMetadata: OutputFileMetadata = .none
+
+  /// The output folder with a security-scoped bookmark (2.5.0, I-82). When set it replaces
+  /// `outputdirectory`; each generation resolves the bookmark and holds the grant for the run.
+  /// `nil` (the default): `outputdirectory` is used as before.
+  public var outputLocation: OutputLocation? = nil
+
   /// `outputdirectory` under the spelling `PreviewConfiguration` uses. The saved key is still
   /// `outputdirectory`.
   public var outputDirectory: URL? {
@@ -282,7 +305,9 @@ public struct MosaicConfiguration: Codable, Sendable {
   }
 
   /// A copy that knows the batch's order, so `{index}` reads the same in the plan and in the run.
-  func withBatch(_ videos: [VideoInput]) -> MosaicConfiguration { withBatch(sources: videos.map(\.url)) }
+  func withBatch(_ videos: [VideoInput]) -> MosaicConfiguration {
+    withBatch(sources: videos.map(\.url))
+  }
 
   func withBatch(sources: [URL]) -> MosaicConfiguration {
     var copy = self
@@ -303,7 +328,7 @@ public struct MosaicConfiguration: Codable, Sendable {
       reduceSourceReads, scenes, sceneMarking, existingOutputPolicy,
       sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization,
       animationFilenameTemplate, animationOutputDirectoryTemplate, animationLoopCount,
-      writeManifest
+      writeManifest, staleStagingMaxAge, minimumFreeSpace, fileMetadata, outputLocation
   }
 
   public init(from decoder: Decoder) throws {
@@ -371,6 +396,15 @@ public struct MosaicConfiguration: Codable, Sendable {
       try container.decodeIfPresent(Int.self, forKey: .animationLoopCount)
       ?? MissingKeyDefault.animationLoopCount
     writeManifest = try container.decodeIfPresent(Bool.self, forKey: .writeManifest) ?? false
+    // Keys added in 2.5.0. A saved `null` (sweep off) is told from a missing key (the default).
+    staleStagingMaxAge =
+      container.contains(.staleStagingMaxAge)
+      ? try container.decodeIfPresent(TimeInterval.self, forKey: .staleStagingMaxAge)
+      : OutputMaintenance.defaultStagingAge
+    minimumFreeSpace = try container.decodeIfPresent(Int64.self, forKey: .minimumFreeSpace)
+    fileMetadata =
+      try container.decodeIfPresent(OutputFileMetadata.self, forKey: .fileMetadata) ?? .none
+    outputLocation = try container.decodeIfPresent(OutputLocation.self, forKey: .outputLocation)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -408,6 +442,10 @@ public struct MosaicConfiguration: Codable, Sendable {
       animationOutputDirectoryTemplate, forKey: .animationOutputDirectoryTemplate)
     try container.encode(animationLoopCount, forKey: .animationLoopCount)
     try container.encode(writeManifest, forKey: .writeManifest)
+    try container.encode(staleStagingMaxAge, forKey: .staleStagingMaxAge)
+    try container.encodeIfPresent(minimumFreeSpace, forKey: .minimumFreeSpace)
+    try container.encode(fileMetadata, forKey: .fileMetadata)
+    try container.encodeIfPresent(outputLocation, forKey: .outputLocation)
   }
 
   // MARK: - Initialization

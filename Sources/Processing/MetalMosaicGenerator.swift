@@ -170,9 +170,12 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     signposter.emitEvent("generate")
     let intervalState = signposter.beginInterval("generate")
     defer { signposter.endInterval("generate", intervalState) }
-    try config.validate()
-    try config.validateOutputLocation(for: video)
-    let config = Self.pinningScreen(config)
+    // The bookmarked output folder is followed and its grant held until the run is over (I-82).
+    let (resolved, grants) = config.resolvingOutputLocation()
+    defer { grants.stop() }
+    try resolved.validate()
+    try resolved.validateOutputPaths(for: video)
+    let config = Self.pinningScreen(resolved)
     let videoID = video.id
 
     try Task.checkCancellation()
@@ -216,6 +219,9 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           guard duration.isFinite, duration > 0 else {
             throw MosaicError.invalidVideo("Invalid duration")
           }
+          try await config.preflightOffActor(directories: [
+            animation.url.deletingLastPathComponent()
+          ])
           // The same layout `planMosaic` computes (P2): one shared helper.
           let (_, layout) = try makeLayout(
             for: video, duration: duration, config: config,
@@ -226,6 +232,13 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         }
         return MosaicGenerationOutcome(url: primary.url, disposition: .skipped)
       }
+
+      // Something will be written: fail now if the folder can't be written to or the volume is
+      // full, not after the decoding (2.5.0, I-80).
+      try await config.preflightOffActor(
+        directories: entry.outputs.filter { $0.state != .willSkip }.map {
+          $0.url.deletingLastPathComponent()
+        })
 
       let plan = try await planMosaic(
         for: video, config: config, forIphone: forIphone,
@@ -240,13 +253,13 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
       // Animation-only mode: skip mosaic entirely
       if plannedConfig.gifMode == .gifOnly {
-        let animationURL = try await exportAnimation(
+        let animation = try await exportAnimation(
           for: video, source: source, layout: layout, config: plannedConfig,
           forIphone: forIphone, to: primary.url)
-        logger.debug("💾 Animation-only saved to: \(animationURL.path)")
-        config.recordManifest(for: video, files: [(.animation, animationURL)], date: referenceDate)
+        logger.debug("💾 Animation-only saved to: \(animation.url.path)")
+        await config.recordManifest(for: video, files: [animation], date: referenceDate)
         return MosaicGenerationOutcome(
-          url: animationURL, disposition: primary.disposition(publishedAs: animationURL))
+          url: animation.url, disposition: primary.disposition(publishedAs: animation.url))
       }
 
       let mosaic = try await composeMosaic(
@@ -260,7 +273,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           status: .savingMosaic
         ))
       // Save the mosaic to disk
-      let mosaicURL = try await saveMosaic(
+      let savedMosaic = try await saveMosaic(
         mosaic,
         for: video,
         config: config,
@@ -276,7 +289,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           status: .savingMosaic
         ))
 
-      var published: [(role: PlannedOutput.Role, url: URL)] = [(.mosaic, mosaicURL)]
+      let mosaicURL = savedMosaic.url
+      var published: [PublishedOutput] = [savedMosaic]
       // Generate animated image alongside the mosaic when requested
       if plannedConfig.gifMode == .withMosaic {
         // It follows the mosaic that was published, which `uniqueSuffix` may have renamed.
@@ -289,18 +303,18 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
         switch animation.state {
         case .willSkip:
           logger.debug("⏭️ Animation already exists, skipping animation save: \(animation.url.path)")
-          published.append((.animation, animation.url))
+          published.append(PublishedOutput(role: .animation, url: animation.url))
         case .willFail:
           throw MosaicError.fileExists(animation.url)
         default:
-          let animationURL = try await exportAnimation(
+          let exported = try await exportAnimation(
             for: video, source: source, layout: layout, config: plannedConfig,
             forIphone: forIphone, to: animation.url)
-          logger.debug("💾 Animation saved to: \(animationURL.path)")
-          published.append((.animation, animationURL))
+          logger.debug("💾 Animation saved to: \(exported.url.path)")
+          published.append(exported)
         }
       }
-      config.recordManifest(for: video, files: published, date: referenceDate)
+      await config.recordManifest(for: video, files: published, date: referenceDate)
 
       return MosaicGenerationOutcome(
         url: mosaicURL, disposition: primary.disposition(publishedAs: mosaicURL))
@@ -995,7 +1009,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     config: MosaicConfiguration,
     forIphone: Bool,
     to url: URL
-  ) async throws -> URL {
+  ) async throws -> PublishedOutput {
     let frames = try await thumbnailProcessor.extractAnimationFrames(
       from: video.url,
       source: source,
@@ -1005,10 +1019,13 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
       snapToKeyframes: config.reduceSourceReads,
       policy: Self.samplingPolicy(for: config, forIphone: forIphone)
     )
-    return try AnimatedGifGenerator.save(
+    let published = try await AnimatedGifGenerator.saveAsync(
       frames: frames, to: url, format: config.animatedFormat,
       frameDelay: 1.0 / config.gifFps, policy: config.existingOutputPolicy,
-      loopCount: config.animationLoopCount)
+      loopCount: config.animationLoopCount,
+      stamp: config.sourceStamp(for: video, target: .animation(config.animatedFormat)))
+    // After the file is in place; a failure is logged only (2.5.0, I-81).
+    return await config.finishOutput(published, role: .animation, video: video)
   }
 
   private func releaseProgressHandler(videoID: UUID, revision: UUID?) {
@@ -1125,7 +1142,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     forIphone: Bool = false,
     to target: URL,
     sceneSidecar: SceneSidecar? = nil
-  ) async throws -> URL {
+  ) async throws -> PublishedOutput {
     let state = signposter.beginInterval("Save Mosaic")
     defer { signposter.endInterval("Save Mosaic", state) }
     signposter.emitEvent("saving mosaic", "name : \(video.url.lastPathComponent)")
@@ -1138,12 +1155,14 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
 
     try ImageFileWriter.write(
       mosaic, format: config.format, compressionQuality: config.compressionQuality,
-      to: transaction.stagingURL, reportedURL: target)
+      to: transaction.stagingURL, reportedURL: target,
+      stamp: config.sourceStamp(for: video, target: .still(config.format)))
 
-    let mosaicURL = try transaction.commit()
+    let mosaicURL = try await transaction.commitAsync()
     // After the output is in place, inside the folder's access grant; a failure is logged only.
-    SceneSidecarStore.record(options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
-    return mosaicURL
+    await SceneSidecarStore.record(
+      options: config.scenes, forOutput: mosaicURL, sidecar: sceneSidecar)
+    return await config.finishOutput(mosaicURL, role: .mosaic, video: video)
   }
 
   /// What goes in the sidecar of a mosaic; `nil` when analysis did not run.

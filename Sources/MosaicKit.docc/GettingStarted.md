@@ -405,6 +405,14 @@ The animation is named `<name>_<gifSize>_<fps>fps_<timestamp>.<ext>` by default 
 
 `writeManifest = true` writes `<output>.mosaickit.json` next to each output: the source, ``MosaicConfiguration/configId``, the configuration and the output paths (`OutputManifest`, `formatVersion` 1). With ``ExistingOutputPolicy/skipIfUnchanged``, an earlier output is skipped only when its manifest has the same `configId` and source; otherwise it is regenerated in place. ``MosaicConfiguration/constraints`` and ``PreviewConfiguration/constraints`` list the rules `validate()` enforces as data.
 
+### Where outputs are written (2.5.0)
+
+Before any decoding, the generators check that the output folder is writable and that the volume has ``MosaicConfiguration/minimumFreeSpace`` bytes free (a preview defaults to 500 MiB; `0` turns it off). They throw ``MosaicError/outputNotWritable(_:)`` or ``MosaicError/insufficientDiskSpace(_:availableBytes:requiredBytes:)`` (``PreviewError`` has the same two), and `planOutputs` reports them as ``OutputWarning/folderNotWritable(_:)`` and ``OutputWarning/lowFreeSpace(folder:availableBytes:requiredBytes:)``.
+
+Publication adapts to the folder: a local volume is written atomically; a network share is encoded in a local temporary folder, copied under a hidden name and renamed; an iCloud folder is published through `NSFileCoordinator`. A batch removes the staging files that interrupted runs left behind (``MosaicConfiguration/staleStagingMaxAge``, default 24 hours); ``OutputMaintenance/removeStaleStaging(in:olderThan:recursive:)`` does the same on demand.
+
+``OutputFileMetadata`` (``MosaicConfiguration/fileMetadata``, off by default) gives an output the source's dates, the source's name and `MosaicKit <version>` (XMP in a still image or GIF, movie metadata in a preview) and Finder tags. A sandboxed app stores ``OutputLocation`` (``MosaicConfiguration/outputLocation``), the output folder with a security-scoped bookmark, instead of a bare `URL`.
+
 ## Other formats through ffmpeg (macOS)
 
 AVFoundation can't read some sources: AVI, WMV, FLV, MKV, WebM, or HEVC in a transport stream. On
