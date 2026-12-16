@@ -71,6 +71,41 @@ struct WebPEncoderTests {
     try expectRed(data, frames: 2)
   }
 
+  /// The loop count the ANIM chunk of an animated WebP holds.
+  private func loopCount(ofWebP data: Data) -> Int? {
+    let bytes = [UInt8](data)
+    var offset = 12  // "RIFF" size "WEBP"
+    while offset + 8 <= bytes.count {
+      let tag = String(decoding: bytes[offset..<offset + 4], as: UTF8.self)
+      let size =
+        Int(bytes[offset + 4]) | Int(bytes[offset + 5]) << 8 | Int(bytes[offset + 6]) << 16
+        | Int(bytes[offset + 7]) << 24
+      if tag == "ANIM", offset + 8 + 6 <= bytes.count {
+        // 4 bytes of background color, then the 16-bit little-endian loop count.
+        return Int(bytes[offset + 12]) | Int(bytes[offset + 13]) << 8
+      }
+      offset += 8 + size + (size & 1)
+    }
+    return nil
+  }
+
+  @Test("The animation loop count is written to the ANIM chunk (2.4.0)", arguments: [0, 3])
+  func animatedLoopCount(loops: Int) throws {
+    let red = try redImage(bitmapInfo: Self.layouts[0])
+    let context = try #require(
+      CGContext(
+        data: nil, width: 33, height: 16, bitsPerComponent: 8,
+        bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: Self.layouts[0]))
+    context.draw(red, in: CGRect(x: 0, y: 0, width: 33, height: 16))
+    context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+    context.fill(CGRect(x: 32, y: 15, width: 1, height: 1))
+    let marked = try #require(context.makeImage())
+    let data = try DefaultMosaicKitWebPEncoder().encodeAnimatedWebP(
+      frames: [red, marked], frameDelay: 0.1, loopCount: loops)
+    #expect(loopCount(ofWebP: data) == loops)
+  }
+
   @Test("Still WebP keeps device RGB values and straight alpha")
   func valuesAndAlpha() throws {
     let context = try #require(
