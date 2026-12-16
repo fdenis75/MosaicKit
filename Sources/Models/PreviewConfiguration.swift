@@ -189,6 +189,27 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// present, `.{ext}` is appended automatically.
   public var filenameTemplate: String? = nil
 
+  /// The folder a scan started from; the output tree is relative to it (2.4.0). See
+  /// ``MosaicConfiguration/sourceRoot``.
+  public var sourceRoot: URL? = nil
+
+  /// Whether to copy the source's folder tree, relative to ``sourceRoot``, below the output
+  /// folder (2.4.0). See ``MosaicConfiguration/mirrorSourceTree``. Can't be combined with
+  /// ``fullPathInName``.
+  public var mirrorSourceTree: Bool = false
+
+  /// Where the output folder comes from (2.4.0). A preview has no configuration subfolder:
+  /// ``OutputFolderLayout/configurationSubfolder`` is rejected by `validate()`.
+  public var outputFolderLayout: OutputFolderLayout = .automatic
+
+  /// How names taken from the source are made safe (2.4.0). The preview default,
+  /// ``NameSanitization/strict``, is the behavior of every earlier version.
+  public var nameSanitization: NameSanitization = .strict
+
+  /// Whether to write `<output>.mosaickit.json` next to the preview (2.4.0). See
+  /// ``MosaicConfiguration/writeManifest``. Off by default.
+  public var writeManifest: Bool = false
+
   /// Scene-aware sampling: where the extracts come from. Off by default; off changes no output.
   /// The default file name is the same either way; `{scenes}` in `filenameTemplate` resolves to
   /// `scenes` or `noscenes`.
@@ -213,10 +234,20 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   /// once by the generator or coordinator; not persisted. `nil`: each generation uses its own start.
   internal var runDate: Date?
 
+  /// The rank of each source in the batch, for `{index}`. Not persisted.
+  internal var batchRanks: BatchRanks?
+
   /// A copy with ``runDate`` set to now, unless a batch already set it.
   internal func withRunDate() -> PreviewConfiguration {
     var copy = self
     copy.runDate = runDate ?? Date()
+    return copy
+  }
+
+  /// A copy that knows the batch's order, so `{index}` reads the same in the plan and in the run.
+  internal func withBatch(_ videos: [VideoInput]) -> PreviewConfiguration {
+    var copy = self
+    copy.batchRanks = BatchRanks(sources: videos.map(\.url))
     return copy
   }
 
@@ -253,6 +284,7 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     case showTimestampOverlay
     case enableResumableExport, resumableExportDirectory
     case scenes
+    case sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization, writeManifest
   }
 
   // MARK: - Initialization
@@ -443,6 +475,15 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     resumableExportDirectory = try container.decodeIfPresent(
       URL.self, forKey: .resumableExportDirectory)
     scenes = try container.decodeIfPresent(SceneOptions.self, forKey: .scenes) ?? .off
+    // Keys added in 2.4.0.
+    sourceRoot = try container.decodeIfPresent(URL.self, forKey: .sourceRoot)
+    mirrorSourceTree = try container.decodeIfPresent(Bool.self, forKey: .mirrorSourceTree) ?? false
+    outputFolderLayout =
+      try container.decodeIfPresent(OutputFolderLayout.self, forKey: .outputFolderLayout)
+      ?? .automatic
+    nameSanitization =
+      try container.decodeIfPresent(NameSanitization.self, forKey: .nameSanitization) ?? .strict
+    writeManifest = try container.decodeIfPresent(Bool.self, forKey: .writeManifest) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -473,6 +514,11 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     try container.encode(enableResumableExport, forKey: .enableResumableExport)
     try container.encodeIfPresent(resumableExportDirectory, forKey: .resumableExportDirectory)
     try container.encode(scenes, forKey: .scenes)
+    try container.encodeIfPresent(sourceRoot, forKey: .sourceRoot)
+    try container.encode(mirrorSourceTree, forKey: .mirrorSourceTree)
+    try container.encode(outputFolderLayout, forKey: .outputFolderLayout)
+    try container.encode(nameSanitization, forKey: .nameSanitization)
+    try container.encode(writeManifest, forKey: .writeManifest)
   }
 
   // MARK: - Extract Calculation
@@ -568,6 +614,13 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
 
   // MARK: - Output Path Generation
 
+  /// What the templates can read about `video` in this run.
+  internal func namingContext(for video: VideoInput, date: Date) -> OutputNamingContext {
+    OutputNamingContext(
+      video: video, date: date, sourceRoot: sourceRoot,
+      rank: batchRanks?.rank(of: video.url) ?? 1, batchSize: batchRanks?.size ?? 1)
+  }
+
   /// Generate output directory for preview video
   /// - Parameters:
   ///   - videoInput: The source video
@@ -586,11 +639,38 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     for videoInput: VideoInput, referenceDate: Date?
   ) -> (url: URL, warnings: [OutputWarning]) {
     let baseDirectory = outputDirectory ?? videoInput.url.deletingLastPathComponent()
-    guard let template = outputDirectoryTemplate else { return (baseDirectory, []) }
     let date = referenceDate ?? runDate ?? Date()
-    return OutputPathResolver.directory(
-      template: template, root: baseDirectory,
-      values: directoryTemplateValues(rootURL: baseDirectory, referenceDate: date))
+    let context = namingContext(for: videoInput, date: date)
+    var warnings: [OutputWarning] = []
+
+    var folder = baseDirectory
+    var usedTemplate: String?
+    let usesTemplate: Bool
+    switch outputFolderLayout {
+    case .automatic, .template: usesTemplate = outputDirectoryTemplate != nil
+    case .baseFolder, .configurationSubfolder:
+      usesTemplate = false
+      if outputDirectoryTemplate != nil {
+        warnings.append(
+          .directoryTemplateIgnored(reason: "outputFolderLayout is \(outputFolderLayout.rawValue)"))
+      }
+    }
+    if usesTemplate, let template = outputDirectoryTemplate {
+      let resolved = OutputPathResolver.directory(
+        template: template, root: baseDirectory,
+        values: directoryTemplateValues(context: context, rootURL: baseDirectory), date: date)
+      folder = resolved.url
+      warnings += resolved.warnings
+      usedTemplate = template
+    }
+    if mirrorSourceTree, !(usedTemplate?.contains("{relativeDir}") ?? false) {
+      if let components = context.relativeComponents(nameSanitization) {
+        folder = components.filter { !$0.isEmpty }.reduce(folder) { $0.appendingPathComponent($1) }
+      } else {
+        warnings.append(.sourceRootUnavailable)
+      }
+    }
+    return (folder, warnings)
   }
 
   /// Generate filename for the preview video
@@ -612,9 +692,9 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
     for videoInput: VideoInput, referenceDate: Date?
   ) -> (name: String, warnings: [OutputWarning]) {
     let referenceDate = referenceDate ?? runDate ?? Date()
-    let originalFilename = videoInput.outputBaseName.replacingNonAlphanumerics(with: "_")
-    let sanitizedPath = videoInput.url.deletingLastPathComponent().path.replacingNonAlphanumerics(
-      with: "_")
+    let originalFilename = nameSanitization.apply(to: videoInput.outputBaseName)
+    let sanitizedPath = nameSanitization.apply(
+      to: videoInput.url.deletingLastPathComponent().path)
 
     if let template = filenameTemplate {
       // `{name}` is the video's name, with its folder path in front under `fullPathInName` (the
@@ -628,8 +708,8 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
       return OutputPathResolver.filename(
         template: template,
         values: filenameTemplateValues(
-          name: Self.sanitizeForFilePath(name), referenceDate: referenceDate),
-        fileExtension: format.fileExtension)
+          context: namingContext(for: videoInput, date: referenceDate), name: name),
+        fileExtension: format.fileExtension, date: referenceDate)
     }
 
     let timestamp = OutputPathResolver.timestampString(referenceDate)
@@ -642,38 +722,63 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
 
   // MARK: - Template Resolution
 
+  /// The extract count, for `{frames}`; `nil` when the duration is unknown.
+  private func requestedFrameCount(for video: VideoInput) -> Int? {
+    guard let duration = video.duration, duration.isFinite, duration > 0 else { return nil }
+    return extractCount(forVideoDuration: duration)
+  }
+
+  /// `40` for a compression quality of 0.4.
+  private var qualityToken: String {
+    String(min(max(Int((compressionQuality.isFinite ? compressionQuality : 0) * 100), 0), 100))
+  }
+
   /// The value of each ``directoryTemplateTokens`` entry, keyed by token name.
-  internal func directoryTemplateValues(rootURL: URL, referenceDate: Date) -> [String: String?] {
-    [
-      "root": rootURL.path,
-      "exportMode": exportMode.displayString,
-      "duration": formatDuration(targetDuration),
-      "density": density.name,
-      "format": format.rawValue,
-      "date": OutputPathResolver.dateString(referenceDate),
-      "time": OutputPathResolver.timeString(referenceDate),
-    ]
+  internal func directoryTemplateValues(
+    context: OutputNamingContext, rootURL: URL
+  ) -> [String: String?] {
+    var values = context.sharedValues(sanitization: nameSanitization, joiner: "/")
+    values.merge(
+      [
+        "root": rootURL.path,
+        "name": nameSanitization.apply(to: context.video.outputBaseName),
+        "exportMode": exportMode.displayString,
+        "duration": formatDuration(targetDuration),
+        "density": density.name,
+        "format": format.rawValue,
+        "frames": requestedFrameCount(for: context.video).map(String.init),
+        "quality": qualityToken,
+        "configId": configId,
+        "date": OutputPathResolver.dateString(context.date),
+        "time": OutputPathResolver.timeString(context.date),
+      ]
+    ) { $1 }
+    return values
   }
 
   /// The value of each ``filenameTemplateTokens`` entry, keyed by token name.
-  internal func filenameTemplateValues(name: String, referenceDate: Date) -> [String: String?] {
-    [
-      "name": name,
-      "ext": format.fileExtension,
-      "duration": formatDuration(targetDuration),
-      "density": density.name,
-      "format": format.rawValue,
-      "exportMode": exportMode.displayString,
-      "audio": includeAudio ? "audio" : "noaudio",
-      "scenes": scenes.mode == .on ? "scenes" : "noscenes",
-      "date": OutputPathResolver.dateString(referenceDate),
-      "time": OutputPathResolver.timeString(referenceDate),
-    ]
-  }
-
-  /// Sanitize a string for use in file paths.
-  fileprivate static func sanitizeForFilePath(_ string: String) -> String {
-    return string.replacingNonAlphanumerics(with: "_")
+  internal func filenameTemplateValues(
+    context: OutputNamingContext, name: String
+  ) -> [String: String?] {
+    var values = context.sharedValues(sanitization: nameSanitization, joiner: "_")
+    values.merge(
+      [
+        "name": name,
+        "ext": format.fileExtension,
+        "duration": formatDuration(targetDuration),
+        "density": density.name,
+        "format": format.rawValue,
+        "exportMode": exportMode.displayString,
+        "audio": includeAudio ? "audio" : "noaudio",
+        "scenes": scenes.mode == .on ? "scenes" : "noscenes",
+        "frames": requestedFrameCount(for: context.video).map(String.init),
+        "quality": qualityToken,
+        "configId": configId,
+        "date": OutputPathResolver.dateString(context.date),
+        "time": OutputPathResolver.timeString(context.date),
+      ]
+    ) { $1 }
+    return values
   }
 
   /// Format duration for filename (e.g., "30s", "1m", "2m30s")

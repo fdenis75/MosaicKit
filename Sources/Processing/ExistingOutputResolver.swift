@@ -40,13 +40,17 @@ internal enum ExistingOutputResolver {
   ///     ``ExistingOutputPolicy/uniqueSuffix``.
   ///   - inspectDisk: `false` looks at no file: every output is ``PlannedOutputState/willGenerate``
   ///     at its requested path. A collision check needs no more.
+  ///   - unchanged: For ``ExistingOutputPolicy/skipIfUnchanged``: whether the existing file was
+  ///     made from this source with these settings (its manifest says so). Without it every
+  ///     existing file counts as changed.
   static func resolve(
     planned: URL,
     policy: ExistingOutputPolicy,
     matchEarlierRuns: Bool,
     removeStale: Bool = false,
     reserved: Set<String> = [],
-    inspectDisk: Bool = true
+    inspectDisk: Bool = true,
+    unchanged: ((URL) -> Bool)? = nil
   ) -> Target {
     guard inspectDisk else { return Target(url: planned, state: .willGenerate, existing: nil) }
     let directory = planned.deletingLastPathComponent()
@@ -68,6 +72,16 @@ internal enum ExistingOutputResolver {
         guard let found else { return Target(url: planned, state: .willGenerate, existing: nil) }
         return Target(
           url: found, state: policy == .skip ? .willSkip : .willFail, existing: found)
+      case .skipIfUnchanged:
+        let found =
+          state == .present
+          ? planned : (matchEarlierRuns ? newestEarlierRun(of: planned) : nil)
+        guard let found else { return Target(url: planned, state: .willGenerate, existing: nil) }
+        // A changed output is made again where it is, so a default name's earlier timestamp
+        // doesn't leave a stale file beside the new one.
+        return Target(
+          url: found, state: unchanged?(found) == true ? .willSkip : .willOverwrite,
+          existing: found)
       case .uniqueSuffix:
         guard state == .present || reserved.contains(key(planned)) else {
           return Target(url: planned, state: .willGenerate, existing: nil)
@@ -163,9 +177,12 @@ extension PlannedOutput {
   /// What a generation that published `url` did with this planned output.
   internal func disposition(publishedAs url: URL) -> OutputDisposition {
     if state == .willSkip { return .skipped }
+    // A replaced file keeps its own name, which an earlier run's timestamp can make differ
+    // from the requested one (`skipIfUnchanged`).
+    if state == .willOverwrite { return .overwritten }
     if ExistingOutputResolver.key(url) != ExistingOutputResolver.key(requestedURL) {
       return .renamed
     }
-    return state == .willOverwrite ? .overwritten : .generated
+    return .generated
   }
 }

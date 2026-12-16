@@ -14,6 +14,13 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
   case parentDirectorySegment
   /// A folder or file name is over 255 UTF-8 bytes, which APFS and most volumes refuse.
   case nameTooLong(name: String, bytes: Int)
+  /// `outputDirectoryTemplate` is set but the folder rule doesn't use it (`createOutputSubdirectory`
+  /// is off, or `outputFolderLayout` is `baseFolder` or `configurationSubfolder`), so it has no
+  /// effect. Before 2.4.0 this was silent. The associated value says why.
+  case directoryTemplateIgnored(reason: String)
+  /// `mirrorSourceTree` is on but the video has no folder below a source root: no `sourceRoot`
+  /// is set or recorded, the source is remote, or it is outside the root. The tree is not mirrored.
+  case sourceRootUnavailable
 
   public var description: String {
     switch self {
@@ -25,6 +32,11 @@ public enum OutputWarning: Sendable, Hashable, CustomStringConvertible {
       return "A path segment is '..': the output leaves the folder the template names"
     case .nameTooLong(let name, let bytes):
       return "\"\(name)\" is \(bytes) bytes long; file names are limited to 255"
+    case .directoryTemplateIgnored(let reason):
+      return "outputDirectoryTemplate has no effect: \(reason)"
+    case .sourceRootUnavailable:
+      return
+        "mirrorSourceTree needs the video to be inside a source root (sourceRoot, or the folder a scan started from)"
     }
   }
 }
@@ -59,6 +71,8 @@ public struct PlannedOutput: Sendable, Hashable {
     case preview
     /// The `<output>.scenes.json` that scene-aware sampling writes beside an output.
     case sceneSidecar
+    /// The `<output>.mosaickit.json` manifest of ``MosaicConfiguration/writeManifest`` (2.4.0).
+    case manifest
   }
 
   public let role: Role
@@ -80,7 +94,7 @@ public struct OutputPlanEntry: Sendable {
   public let video: VideoInput
   /// The folder the files go in (the requested one: a skipped earlier file can sit in the same folder only).
   public let directory: URL
-  /// The files, the main one first and the scene sidecar last.
+  /// The files, the main one first, then the animation, the scene sidecar and the manifest when there are any.
   public let outputs: [PlannedOutput]
   /// Paths that are probably not what was meant: see ``OutputWarning``.
   public let warnings: [OutputWarning]

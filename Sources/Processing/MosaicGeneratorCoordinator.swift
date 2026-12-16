@@ -423,7 +423,8 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
     forIphone: Bool = false,
     progressHandler: @escaping @Sendable (MosaicGenerationProgress) -> Void
   ) async throws -> [MosaicGenerationResult] {
-    let config = config.withRunDate()  // one default-name timestamp per batch
+    // One default-name timestamp per batch, and the batch order for `{index}`.
+    let config = config.withRunDate().withBatch(sources: fileURLs)
     logger.debug("🎬 Starting mosaic generation for \(fileURLs.count) file URLs")
     // Sources that would write the file of an earlier source of the batch fail instead (2.3.0).
     // The names only need the URLs, so nothing is inspected for it.
@@ -609,7 +610,8 @@ public actor MosaicGeneratorCoordinator<Generator: MosaicGeneratorProtocol> {
     forIphone: Bool = false,
     progressHandler: @escaping @Sendable (MosaicGenerationProgress) -> Void
   ) async throws -> [MosaicGenerationResult] {
-    let config = config.withRunDate()  // one default-name timestamp per batch
+    // One default-name timestamp per batch, and the batch order for `{index}`.
+    let config = config.withRunDate().withBatch(videos)
     logger.debug("🎬 Starting mosaic generation for \(videos.count) videos")
     // Videos that would write the file of an earlier video of the batch fail instead (2.3.0).
     let blocked = config.planOutputs(for: videos, runDate: nil, inspectDisk: false)

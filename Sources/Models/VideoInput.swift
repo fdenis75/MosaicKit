@@ -46,6 +46,14 @@ public struct VideoInput: Codable, Hashable, Sendable {
   /// Additional metadata details like codec and bitrate.
   public let metadata: VideoMetadata
 
+  /// The folder a discovery scan started from, when this input came from one (2.4.0).
+  ///
+  /// ``scanVideos(in:recursive:)`` and the `discoverVideos` functions set it. It gives
+  /// `{relativeDir}` and ``MosaicConfiguration/mirrorSourceTree`` the folder the output tree is
+  /// relative to; a configuration's own `sourceRoot` takes precedence. It does not change which
+  /// video this is for identity purposes beyond what the synthesized `Hashable` compares.
+  public let sourceRoot: URL?
+
   // MARK: - Computed Properties
 
   /// The resolution of the video as a `CGSize`, if available.
@@ -67,8 +75,9 @@ public struct VideoInput: Codable, Hashable, Sendable {
     canonicalID: UUID = UUID(), url: URL, title: String? = nil,
     duration: TimeInterval? = nil, width: Double? = nil, height: Double? = nil,
     frameRate: Double? = nil, fileSize: Int64? = nil,
-    metadata: VideoMetadata = VideoMetadata()
+    metadata: VideoMetadata = VideoMetadata(), sourceRoot: URL? = nil
   ) {
+    self.sourceRoot = sourceRoot
     self.id = canonicalID
     self.url = url
     self.title = title ?? url.deletingPathExtension().lastPathComponent
@@ -85,7 +94,7 @@ public struct VideoInput: Codable, Hashable, Sendable {
     VideoInput(
       canonicalID: id, url: url, title: title, duration: duration,
       width: width, height: height, frameRate: frameRate, fileSize: fileSize,
-      metadata: metadata)
+      metadata: metadata, sourceRoot: sourceRoot)
   }
 
   /// Initializes a video input and tries to fill in missing metadata from the file.

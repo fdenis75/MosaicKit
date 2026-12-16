@@ -26,6 +26,36 @@ internal enum OutputPathResolver {
 
   // MARK: Dates
 
+  /// Resolves every `{date:<pattern>}` in `input` with `date` (2.4.0): `{date:yyyyMMdd}` is
+  /// `20261216`. The pattern is a `DateFormatter` pattern, so `yyyy`, `MM`, `dd`, `HH`, `mm`,
+  /// `ss` and the like work. A `/` produced by the pattern becomes `slashReplacement`
+  /// (a folder template passes `/`, which makes `{date:yyyy/MM}` two folders; a file name passes
+  /// `-`). `:` is always replaced by `-`: it is not a safe file name character.
+  static func resolveDateTokens(in input: String, date: Date, slashReplacement: String) -> String {
+    guard input.contains("{date:") else { return input }
+    var output = ""
+    var rest = Substring(input)
+    while let open = rest.range(of: "{date:") {
+      output += rest[..<open.lowerBound]
+      let afterOpen = rest[open.upperBound...]
+      guard let close = afterOpen.firstIndex(of: "}"),
+        !afterOpen[..<close].isEmpty, !afterOpen[..<close].contains("{")
+      else {
+        // Not a complete token: keep the text as typed and go on after the brace.
+        output += "{"
+        rest = rest[open.lowerBound...].dropFirst(1)
+        continue
+      }
+      let pattern = String(afterOpen[..<close])
+      output +=
+        format(date, pattern)
+        .replacingOccurrences(of: "/", with: slashReplacement)
+        .replacingOccurrences(of: ":", with: "-")
+      rest = afterOpen[afterOpen.index(after: close)...]
+    }
+    return output + rest
+  }
+
   /// `date` as `yyyy-MM-dd`: the `{date}` token.
   static func dateString(_ date: Date) -> String { format(date, "yyyy-MM-dd") }
 
@@ -35,7 +65,8 @@ internal enum OutputPathResolver {
   /// `date` as `yyyy-MM-dd_HH-mm-ss`: the run timestamp in every default name.
   static func timestampString(_ date: Date) -> String { format(date, "yyyy-MM-dd_HH-mm-ss") }
 
-  private static func format(_ date: Date, _ pattern: String) -> String {
+  /// `date` in a `DateFormatter` pattern, in the POSIX locale and the current time zone.
+  static func format(_ date: Date, _ pattern: String) -> String {
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = pattern
@@ -54,8 +85,10 @@ internal enum OutputPathResolver {
   ///   absolute test, so `/Volumes/Exports/{date}` landed *under* the root.
   /// - Unknown tokens stay as typed.
   static func directory(
-    template: String, root: URL, values: [String: String?]
+    template: String, root: URL, values: [String: String?], date: Date? = nil
   ) -> (url: URL, warnings: [OutputWarning]) {
+    let template =
+      date.map { resolveDateTokens(in: template, date: $0, slashReplacement: "/") } ?? template
     let components = template.split(separator: "/", omittingEmptySubsequences: false).map(
       String.init)
     let isAbsolute = template.hasPrefix("/") && !components.contains { $0.contains("{root}") }
@@ -101,8 +134,10 @@ internal enum OutputPathResolver {
   /// (`clip.2020`) and a wrong literal (`x.jpg` for a HEIC mosaic). The file then always opens
   /// as what it holds.
   static func filename(
-    template: String, values: [String: String?], fileExtension: String
+    template: String, values: [String: String?], fileExtension: String, date: Date? = nil
   ) -> (name: String, warnings: [OutputWarning]) {
+    let template =
+      date.map { resolveDateTokens(in: template, date: $0, slashReplacement: "-") } ?? template
     var resolved = applyTokens(to: template, values: values)
     var warnings: [OutputWarning] = []
     let literal = (resolved as NSString).pathExtension

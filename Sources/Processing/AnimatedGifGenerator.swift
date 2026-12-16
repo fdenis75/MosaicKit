@@ -17,16 +17,18 @@ public struct AnimatedGifGenerator: Sendable {
   ///   - format: Container format (`gif`, `heic`, or `webp`). Defaults to `.gif`.
   ///   - frameDelay: Duration each frame is displayed, in seconds.
   ///   - overwrite: Whether publication may replace an existing output.
+  ///   - loopCount: How many times the animation repeats; `0` (the default) is forever (2.4.0).
   public static func save(
     frames: [CGImage],
     to url: URL,
     format: AnimatedFormat = .gif,
     frameDelay: Double = 1.0 / 10.0,
-    overwrite: Bool = true
+    overwrite: Bool = true,
+    loopCount: Int = 0
   ) throws {
     try save(
       frames: frames, to: url, format: format, frameDelay: frameDelay,
-      policy: overwrite ? .overwrite : .skip)
+      policy: overwrite ? .overwrite : .skip, loopCount: loopCount)
   }
 
   /// ``save(frames:to:format:frameDelay:overwrite:)`` with an ``ExistingOutputPolicy``; returns
@@ -37,17 +39,22 @@ public struct AnimatedGifGenerator: Sendable {
     to url: URL,
     format: AnimatedFormat,
     frameDelay: Double,
-    policy: ExistingOutputPolicy
+    policy: ExistingOutputPolicy,
+    loopCount: Int = 0
   ) throws -> URL {
     guard !frames.isEmpty, frameDelay.isFinite, frameDelay > 0 else {
       throw MosaicError.processingFailed("Animation requires frames and a finite positive delay")
+    }
+    guard (0...Int(UInt16.max)).contains(loopCount) else {
+      throw MosaicError.invalidConfiguration("The animation loop count must be between 0 and 65535")
     }
     try Task.checkCancellation()
     let transaction = try OutputTransaction(finalURL: url, policy: policy)
     defer { transaction.discard() }
 
     if format == .webp {
-      try saveWebP(frames: frames, to: transaction.stagingURL, frameDelay: frameDelay)
+      try saveWebP(
+        frames: frames, to: transaction.stagingURL, frameDelay: frameDelay, loopCount: loopCount)
       return try transaction.commit()
     }
 
@@ -84,7 +91,8 @@ public struct AnimatedGifGenerator: Sendable {
         ))
     }
 
-    CGImageDestinationSetProperties(destination, containerProperties(for: format) as CFDictionary)
+    CGImageDestinationSetProperties(
+      destination, containerProperties(for: format, loopCount: loopCount) as CFDictionary)
 
     let frameProps = frameProperties(for: format, delay: frameDelay)
     for frame in frames {
@@ -116,35 +124,39 @@ public struct AnimatedGifGenerator: Sendable {
 
   // MARK: - Private helpers
 
-  private static func saveWebP(frames: [CGImage], to url: URL, frameDelay: Double) throws {
+  private static func saveWebP(
+    frames: [CGImage], to url: URL, frameDelay: Double, loopCount: Int
+  ) throws {
     guard let encoder = MosaicKitWebPSupport.encoder else {
       throw MosaicKitWebPError.encoderNotRegistered
     }
-    let data = try encoder.encodeAnimatedWebP(frames: frames, frameDelay: frameDelay)
+    let data = try encoder.encodeAnimatedWebP(
+      frames: frames, frameDelay: frameDelay, loopCount: loopCount)
     try data.write(to: url)
     logger.debug(
       "✅ WEBP saved — \(frames.count) frames at \(String(format: "%.3f", frameDelay))s/frame → \(url.lastPathComponent)"
     )
   }
 
-  private static func containerProperties(for format: AnimatedFormat) -> [String: Any] {
+  /// `loopCount` 0 is forever, as ImageIO's loop count is.
+  private static func containerProperties(for format: AnimatedFormat, loopCount: Int) -> [String: Any] {
     switch format {
     case .gif:
       return [
         kCGImagePropertyGIFDictionary as String: [
-          kCGImagePropertyGIFLoopCount as String: 0  // 0 = loop forever
+          kCGImagePropertyGIFLoopCount as String: loopCount  // 0 = loop forever
         ]
       ]
     case .heic:
       return [
         kCGImagePropertyHEICSDictionary as String: [
-          kCGImagePropertyHEICSLoopCount as String: 0
+          kCGImagePropertyHEICSLoopCount as String: loopCount
         ]
       ]
     case .webp:
       return [
         kCGImagePropertyWebPDictionary as String: [
-          kCGImagePropertyWebPLoopCount as String: 0
+          kCGImagePropertyWebPLoopCount as String: loopCount
         ]
       ]
     }

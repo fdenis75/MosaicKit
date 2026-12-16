@@ -21,7 +21,51 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
-Planned as 2.3.0, "reliable outputs", phase 1 (I-63 to I-71). Read [MIGRATING-TO-2.3.0.md](MIGRATING-TO-2.3.0.md).
+### 2.4.0, "Nommage": reliable outputs, phase 2 (I-73 to I-78)
+
+Read [MIGRATING-TO-2.4.0.md](MIGRATING-TO-2.4.0.md). Everything is additive and opt-in except the first item: default
+mosaic and preview names are unchanged, saved configurations keep decoding, and the frame, composition and encode
+pipeline is unchanged.
+
+- **Behavior change (📁): the animation's default file name (I-76).** `small -film_mosaic_<stamp>.gif` is now
+  `film_small_10fps_<stamp>.gif` (`<name>_<gifSize>_<fps>fps_<timestamp>[_N].<ext>`), in the mosaic's folder. When the
+  mosaic's name came from a `filenameTemplate` the animation is `<mosaic name>_<gifSize>_<fps>fps.<ext>`. The old name
+  is reproduced by `animationFilenameTemplate = "{gifSize} -{name}_mosaic_{date:yyyy-MM-dd_HH-mm-ss}"`. Existing
+  animations are not renamed; `OutputNaming.isGeneratedOutput` and `.skip` recognize both forms. Look animations up
+  with `animatedOutputURL(for:)`.
+- **Source-break: three enums gained a case.** `OutputWarning` (`.directoryTemplateIgnored(reason:)`,
+  `.sourceRootUnavailable`), `PlannedOutput.Role` (`.manifest`) and `ExistingOutputPolicy` (`.skipIfUnchanged`). Add a
+  case or a `default:` to exhaustive `switch`es. A payload that holds `"skipIfUnchanged"` cannot be read by 2.3.x.
+- **`createOutputSubdirectory = false` with a folder template now says so (I-74).** `planOutputs` reports
+  `OutputWarning.directoryTemplateIgnored`; the folder is the same as before. `outputFolderLayout`
+  (`.automatic` default, `.baseFolder`, `.configurationSubfolder`, `.template`) states the rule outright.
+- **`MosaicKitWebPEncoding` has a new requirement, with a default (I-76).**
+  `encodeAnimatedWebP(frames:frameDelay:loopCount:)`; the default refuses any count but `0` with
+  `invalidConfiguration` (at encode time, after the frames are decoded). `DefaultMosaicKitWebPEncoder` writes the count.
+- **More tokens in every template (I-73):** `{parent}`, `{relativeDir}`, `{sourceExt}`, `{sourceId}`,
+  `{sourceResolution}`, `{index}`, `{year}` `{month}` `{day}`, `{date:<pattern>}` (`{date:yyyyMMdd}`), `{frames}`,
+  `{quality}` and `{configId}`; `{time}` in the mosaic file name; `{name}` and `{scenes}` in the mosaic folder template.
+  Published in the `*TemplateTokens` lists. `{frames}` is the count the density rule asks for, not always the number of
+  cells in the finished layout. `{index}` is the rank in a coordinator batch or in `planOutputs(for:)`.
+- **Source tree (I-74):** `sourceRoot` (or the folder a scan started from, recorded on `VideoInput.sourceRoot`) and
+  `mirrorSourceTree` copy the source's folders below the output folder; `{relativeDir}` places them in a template.
+  `fullPathInName` and `mirrorSourceTree` are mutually exclusive.
+- **`nameSanitization` (I-75):** `.strict`, `.standard`, `.minimal`, `.none`. Defaults keep today's names: mosaic
+  `.standard`, preview `.strict`.
+- **Animation templates and loop count (I-76):** `animationFilenameTemplate`, `animationOutputDirectoryTemplate`,
+  `animationLoopCount` (`0` = forever, 0 to 65 535). Players read the loop count differently (a GIF "N" is N plays in
+  some, N repeats in others).
+- **`configId` and `constraints` (I-77):** `configId` is 8 hex digits for every setting that changes the pixels (also the
+  `{configId}` token); it can change when a release adds such a setting. `MosaicConfiguration.constraints` and
+  `PreviewConfiguration.constraints` publish the rules of `validate()` as data. `outputDirectory` is an alias of
+  `outputdirectory`.
+- **Manifest and `.skipIfUnchanged` (I-78):** `writeManifest` writes `<output>.mosaickit.json` beside the output (source,
+  `configId`, configuration, kit version, run date). `existingOutputPolicy = .skipIfUnchanged` (needs `writeManifest`)
+  keeps a file only when its manifest matches the source and `configId`, and otherwise regenerates it in place.
+
+### 2.3.0, "reliable outputs", phase 1 (I-63 to I-71)
+
+Read [MIGRATING-TO-2.3.0.md](MIGRATING-TO-2.3.0.md).
 
 - **Behavior change: an absolute `outputDirectoryTemplate` is honored (I-63).** A template that starts with `/` and has
   no `{root}` (`/Volumes/Exports/{date}`) now replaces the output folder. It used to land *under* it, in mosaics and
@@ -38,7 +82,7 @@ Planned as 2.3.0, "reliable outputs", phase 1 (I-63 to I-71). Read [MIGRATING-TO
   done**, whatever its duration or format; mosaics of different settings that share a folder
   (`createOutputSubdirectory = false`, or a template without `{hash}`) count too. Use `.overwrite` to write the file again (with the default names that is a new timestamped file next to the old one).
 - **`{date}` and `{time}` read the batch's run date everywhere (I-66)**, so a folder and a file name of one run agree;
-  `{time}` is also a preview folder token. The mosaic file name still has no `{time}`.
+  `{time}` is also a preview folder token. (The mosaic file name gets `{time}` in 2.4.0.)
 - **`ExistingOutputPolicy` (I-67).** `existingOutputPolicy` on `MosaicConfiguration` and `PreviewConfiguration`:
   `.skip` (default), `.overwrite`, `.uniqueSuffix` (a free `name_N.heic`, claimed exclusively) and `.fail`
   (throws `fileExists` before decoding). `.overwrite` and `.uniqueSuffix` act on the exact name only: with the default
@@ -660,17 +704,25 @@ public struct MosaicConfiguration {
     var compressionQuality: Double           // 0.0 to 1.0 (default: 0.4)
     var outputdirectory: URL?                // Root output directory
     var overlay: OverlayConfiguration        // Per-frame labels, header, watermark, Color DNA
-    var existingOutputPolicy: ExistingOutputPolicy // .skip (default) | .overwrite | .uniqueSuffix | .fail
+    var existingOutputPolicy: ExistingOutputPolicy // .skip (default) | .overwrite | .uniqueSuffix | .fail | .skipIfUnchanged
     var overwrite: Bool                      // Derived: existingOutputPolicy == .overwrite (default: false)
     var createOutputSubdirectory: Bool       // Create a subdirectory before saving (default: true)
     var outputDirectoryTemplate: String?     // Token-based directory path (nil = default)
     var filenameTemplate: String?            // Token-based filename (nil = default)
+    var outputFolderLayout: OutputFolderLayout // .automatic (default) | .baseFolder | .configurationSubfolder | .template
+    var sourceRoot: URL?                     // Folder the output tree is relative to (nil = the scan's folder)
+    var mirrorSourceTree: Bool               // Copy the source's folders below the output folder (default: false)
+    var nameSanitization: NameSanitization   // .standard (default for mosaics) | .strict | .minimal | .none
+    var writeManifest: Bool                  // Write <output>.mosaickit.json (default: false)
 
     // Animated image (GIF/WebP/HEICS) export
     var gifMode: GifCreationMode             // .disabled (default), .withMosaic, or .gifOnly
     var gifSize: GifSize                     // .nochange (default), .large, or .small
     var animatedFormat: AnimatedFormat       // .webp (default), .gif, or .heic
     var gifFps: Double                       // Target frame rate for animated export (default: 10)
+    var animationLoopCount: Int              // 0 = forever (default); 0...65535
+    var animationFilenameTemplate: String?   // nil: <name>_<gifSize>_<fps>fps_<timestamp>
+    var animationOutputDirectoryTemplate: String?  // nil: the mosaic's folder
 }
 ```
 
@@ -890,7 +942,7 @@ config.existingOutputPolicy = .overwrite   // same as config.overwrite = true
 timestamp, so a rerun does not find the earlier run's file: `.overwrite` writes a new file next to it
 (`planOutputs` shows `.willGenerate`, not `.willOverwrite`), and a `_N` suffix appears only for an exact-name clash,
 such as a `filenameTemplate` name or two same-named videos in one batch. To replace on a rerun, use a
-`filenameTemplate` without `{date}`/`{time}`; only `.skip` and `.fail` look for earlier runs by pattern.
+`filenameTemplate` without `{date}`/`{time}`; only `.skip`, `.fail` and `.skipIfUnchanged` look for earlier runs by pattern.
 
 `overwrite: Bool` still works: `true` selects `.overwrite`, `false` selects `.skip`. The same property exists on
 `PreviewConfiguration`, and on `ThumbnailExtractionOptions` (default `.overwrite`).
@@ -900,6 +952,22 @@ The default file names hold the run's timestamp, so `.skip` and `.fail` look in 
 is looked up by its exact name. Two caveats: a preview's name carries no setting, so any earlier preview of the same
 video in the folder counts as done; and mosaics of different settings that share a folder
 (`createOutputSubdirectory = false`) count too.
+
+### Skip only what is unchanged (`.skipIfUnchanged`, 2.4.0)
+
+```swift
+config.writeManifest = true                      // writes <output file name>.mosaickit.json beside the output
+config.existingOutputPolicy = .skipIfUnchanged  // validate() throws without writeManifest
+```
+
+The manifest records the source (path, size, duration, resolution), the configuration's `configId`, the full
+configuration, the MosaicKit version, the run date and the output files. `.skipIfUnchanged` finds an earlier output
+like `.skip` does and keeps it only when its manifest names the same source and the same `configId`; otherwise it
+regenerates **in place** (the file, and its manifest, are replaced under their own names, so a default name's earlier
+timestamp does not leave a stale file beside the new one). A file with no readable manifest counts as changed, and a
+failed manifest write is only logged, so the next run regenerates. `configId` can change when a release adds a setting
+that changes the pixels: after an upgrade the first run can regenerate everything. Read a manifest with
+`OutputManifestStore.read(forOutput:)`. A plan lists it as `PlannedOutput.Role.manifest`.
 
 ### Plan before you run (`planOutputs`)
 
@@ -911,7 +979,8 @@ for entry in plan.entries {
     print(entry.primary.url, entry.primary.state)   // .willGenerate, .willSkip, .willOverwrite, .willRename, .willFail
 }
 print(plan.collisions)   // videos that would write the same file
-print(plan.warnings)     // absolute folder template, extension added, `..`, names over 255 bytes
+print(plan.warnings)     // absolute folder template, extension added, `..`, names over 255 bytes,
+                         // a folder template that is not used, a mirror with no source root
 ```
 
 Pass the same `runDate` to every call of one run. A batch coordinator fails the second video that would write the
@@ -924,15 +993,35 @@ By default, `MosaicConfiguration` creates a subdirectory inside the output direc
 a mosaic — either the resolved `outputDirectoryTemplate`, or a `{configurationHash}` folder when no
 template is set. Set `createOutputSubdirectory = false` to save mosaics directly into the output
 directory instead, with no extra subdirectory (`outputDirectoryTemplate` is ignored when this is
-`false`):
+`false`; since 2.4.0 `planOutputs` says so with `OutputWarning.directoryTemplateIgnored`):
 
 ```swift
 config.createOutputSubdirectory = false
 ```
 
+`outputFolderLayout` (2.4.0) says where the folder comes from outright: `.automatic` (default, the rule above),
+`.baseFolder`, `.configurationSubfolder` (mosaics only) or `.template` (the template, whatever
+`createOutputSubdirectory` says; it needs an `outputDirectoryTemplate`).
+
+### Mirror the source's folders (2.4.0)
+
+```swift
+config.mirrorSourceTree = true     // <output>/<resolved folder>/Show/Season_1/film_mosaic_….heic
+config.sourceRoot = libraryFolder  // optional: a scan (scanVideos, discoverVideos) records it on each VideoInput
+```
+
+The tree below the root is appended to the output folder, unless the folder template already has `{relativeDir}`.
+A remote source, a source outside the root or no root leaves the folder alone and `planOutputs` warns
+`.sourceRootUnavailable`. It cannot be combined with `fullPathInName`.
+
+`nameSanitization` chooses how `{name}`, `{parent}`, `{relativeDir}`, the default names and the `fullPathInName` path are
+made safe: `.strict` (letters and digits only; the preview default), `.standard` (the usual symbols and spaces; the
+mosaic default), `.minimal` (only what APFS, SMB and exFAT refuse) or `.none` (only `/`). The literal text of a template
+is never changed.
+
 ### Custom output directory template
 
-Set `outputDirectoryTemplate` to a token string. Tokens are resolved at generation time; unknown tokens are left as-is. Ignored when `createOutputSubdirectory` is `false`.
+Set `outputDirectoryTemplate` to a token string. Tokens are resolved at generation time; unknown tokens are left as-is. Ignored when `createOutputSubdirectory` is `false` (unless `outputFolderLayout = .template`; `planOutputs` warns `directoryTemplateIgnored` when a template has no effect).
 
 Apps can read the supported tokens at run time, for example to fill a token picker. Each list holds `NamingToken` values with a `name`, a `placeholder` (`{density}`) and a one-line `summary`:
 
@@ -963,6 +1052,10 @@ config.outputDirectoryTemplate = "{root}/{date}/{time}"
 | `{layout}` | Layout token (e.g. `custom`, `fixedGrid-4x6`, `auto-3024x1964@2x`; `+sc` for scene mosaics) |
 | `{date}` | The run's date in `yyyy-MM-dd` format |
 | `{time}` | The run's time in `HH-mm-ss` format |
+| `{name}` | The video's name, sanitized (2.4.0) |
+| `{scenes}` | `"scenes"` or `"noscenes"` (2.4.0) |
+
+Plus the [source and run tokens](#source-and-run-tokens-240) below.
 
 **Available tokens — `PreviewConfiguration`**
 
@@ -975,6 +1068,9 @@ config.outputDirectoryTemplate = "{root}/{date}/{time}"
 | `{exportMode}` | Export mode display name (`Apple Native`, `Custom AvFoundation Export`, `FFmpeg`) |
 | `{date}` | The run's date in `yyyy-MM-dd` format |
 | `{time}` | The run's time in `HH-mm-ss` format (2.3.0) |
+| `{name}` | The video's name, sanitized (2.4.0) |
+
+Plus the [source and run tokens](#source-and-run-tokens-240) below.
 
 A folder template that starts with `/` and has no `{root}` is absolute: it replaces the output folder (2.3.0).
 
@@ -1003,6 +1099,9 @@ previewConfig.filenameTemplate = "{name}_prev_{duration}_{audio}.{ext}"
 | `{hash}` | Full configuration hash |
 | `{scenes}` | `"scenes"` or `"noscenes"` |
 | `{date}` | `yyyy-MM-dd` |
+| `{time}` | `HH-mm-ss` (2.4.0) |
+
+Plus the [source and run tokens](#source-and-run-tokens-240) below.
 
 **Available tokens — `PreviewConfiguration`**
 
@@ -1018,6 +1117,51 @@ previewConfig.filenameTemplate = "{name}_prev_{duration}_{audio}.{ext}"
 | `{scenes}` | `"scenes"` or `"noscenes"` |
 | `{date}` | `yyyy-MM-dd` |
 | `{time}` | `HH-mm-ss` (the run timestamp) |
+
+Plus the [source and run tokens](#source-and-run-tokens-240) below.
+
+### Source and run tokens (2.4.0)
+
+Every folder and file name template of a mosaic, an animation and a preview reads these:
+
+| Token | Value |
+|---|---|
+| `{parent}` | The name of the video's own folder, sanitized; empty for a remote source |
+| `{relativeDir}` | The folders below the source root (`Show/Season_1` in a folder template, `Show_Season_1` in a file name); empty without a root |
+| `{sourceExt}` | The source's extension, lowercased |
+| `{sourceId}` | 8 hex digits of a hash of the source's address: stable while the file stays where it is |
+| `{sourceResolution}` | `1920x1080`; empty when unknown |
+| `{index}` | The video's rank in its batch, at least three digits (`007`); `001` for a lone video |
+| `{year}` `{month}` `{day}` | The run date's parts |
+| `{date:<pattern>}` | The run date with a `DateFormatter` pattern (`{date:yyyyMMdd}`); a `/` makes folders in a folder template and `-` in a file name |
+| `{frames}` | The frame count the density rule asks for (a preview: the extract count); not always the number of cells in the finished layout; empty when the duration (a mosaic: or the size) is unknown |
+| `{quality}` | The compression quality in percent (`40`) |
+| `{configId}` | 8 hex digits that follow every setting that changes the pixels (`config.configId`); can change between releases |
+
+An empty value drops its segment from a folder template and adds nothing to a file name.
+
+### Animation names and loop count (2.4.0)
+
+By default the animation goes in the mosaic's folder as `<name>_<gifSize>_<fps>fps_<timestamp>[_N].<ext>` (before
+2.4.0: `small -<mosaic name>.<ext>`). Two templates and a loop count control it:
+
+```swift
+config.gifMode = .withMosaic
+config.animationFilenameTemplate = "{name}_{fps}fps.{ext}"          // tokens of a mosaic file name, plus {fps} {gifSize} {animatedFormat}
+config.animationOutputDirectoryTemplate = "{root}/animations"        // default: the mosaic's folder
+config.animationLoopCount = 3                                        // 0 (default) loops forever
+// The pre-2.4.0 name:
+config.animationFilenameTemplate = "{gifSize} -{name}_mosaic_{date:yyyy-MM-dd_HH-mm-ss}"
+```
+
+`MosaicConfiguration.animationFilenameTemplateTokens` and `.animationDirectoryTemplateTokens` list the tokens. Players
+read the loop count differently: a GIF's `N` is N plays in some and N repeats in others. A WebP encoder written before
+2.4.0 refuses any count but `0` when it is asked to encode.
+
+### Validation rules as data (2.4.0)
+
+`MosaicConfiguration.constraints` and `PreviewConfiguration.constraints` list the rules `validate()` enforces as
+`ConfigurationConstraint` values (`id`, `kind`, JSON `fields`, bounds, `message`), for a settings screen or a CLI.
 
 ## Advanced Usage
 
@@ -1213,10 +1357,15 @@ public struct PreviewConfiguration {
     public var ffmpegBinaryPath: String?             // Required when exportMode == .ffmpeg
     public var ffmpegTempFolder: URL?                // Temp dir for passthrough file (auto if nil)
     public var ffmpegEncodingOptions: FFmpegEncodingOptions? // nil → derived from compressionQuality
-    public var existingOutputPolicy: ExistingOutputPolicy // .skip (default) | .overwrite | .uniqueSuffix | .fail
+    public var existingOutputPolicy: ExistingOutputPolicy // .skip (default) | .overwrite | .uniqueSuffix | .fail | .skipIfUnchanged
     public var overwrite: Bool                       // Derived: existingOutputPolicy == .overwrite (default: false)
     public var outputDirectoryTemplate: String?      // Token-based directory path (nil = default)
     public var filenameTemplate: String?             // Token-based filename (nil = default)
+    public var outputFolderLayout: OutputFolderLayout // .automatic (default) | .baseFolder | .template
+    public var sourceRoot: URL?                      // Folder the output tree is relative to (nil = the scan's folder)
+    public var mirrorSourceTree: Bool                // Copy the source's folders below the output folder (default: false)
+    public var nameSanitization: NameSanitization    // .strict (default for previews) | .standard | .minimal | .none
+    public var writeManifest: Bool                   // Write <output>.mosaickit.json (default: false)
     public var enableAppLifecycleMonitor: Bool       // Wait for foreground before exporting (default: true)
     public var enableExportRetry: Bool               // Retry on export stall, up to 3 times (default: true)
     public var enableResumableExport: Bool           // Continue an interrupted .native export (OS 27, default: false)

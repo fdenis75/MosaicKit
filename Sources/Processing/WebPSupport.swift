@@ -14,6 +14,23 @@ public protocol MosaicKitWebPEncoding: Sendable {
   func encodeStillWebP(_ image: CGImage, quality: Float) throws -> Data
   /// Encode an ordered sequence of frames as an animated WebP.
   func encodeAnimatedWebP(frames: [CGImage], frameDelay: Double) throws -> Data
+  /// Encode an ordered sequence of frames as an animated WebP that repeats `loopCount` times
+  /// (`0`: forever). 2.4.0: an encoder written for an earlier release gets the default below,
+  /// which refuses any count but `0` instead of writing an animation that loops forever.
+  func encodeAnimatedWebP(frames: [CGImage], frameDelay: Double, loopCount: Int) throws -> Data
+}
+
+extension MosaicKitWebPEncoding {
+  public func encodeAnimatedWebP(frames: [CGImage], frameDelay: Double, loopCount: Int) throws
+    -> Data
+  {
+    guard loopCount == 0 else {
+      throw MosaicError.invalidConfiguration(
+        "This WebP encoder does not support animationLoopCount (it was written for MosaicKit before 2.4.0)"
+      )
+    }
+    return try encodeAnimatedWebP(frames: frames, frameDelay: frameDelay)
+  }
 }
 
 /// Registration point for the injected WebP encoder. Set by

@@ -33,7 +33,8 @@ internal struct OutputTransaction: Sendable {
   /// appeared since is a lost race, which stays ``MosaicError/fileExists(_:)``.
   internal init(finalURL: URL, policy: ExistingOutputPolicy) throws {
     switch policy {
-    case .overwrite: try self.init(finalURL: finalURL, publication: .replace)
+    // `skipIfUnchanged` decided before decoding: a changed output is replaced where it is.
+    case .overwrite, .skipIfUnchanged: try self.init(finalURL: finalURL, publication: .replace)
     case .skip, .fail: try self.init(finalURL: finalURL, publication: .exclusive)
     case .uniqueSuffix: try self.init(finalURL: finalURL, publication: .uniqueSuffix)
     }

@@ -17,6 +17,9 @@ private func isVideoFileExtension(_ pathExtension: String) -> Bool {
 }
 
 /// Legacy tolerant discovery. Use `discoverVideos` to observe failures and cancellation.
+///
+/// Every returned input carries `folder` as its ``VideoInput/sourceRoot`` (2.4.0), which
+/// `{relativeDir}` and ``MosaicConfiguration/mirrorSourceTree`` read.
 public func scanVideos(in folder: URL, recursive: Bool = false) async -> [VideoInput] {
   let scoped = folder.startAccessingSecurityScopedResource()
   defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
@@ -24,7 +27,7 @@ public func scanVideos(in folder: URL, recursive: Bool = false) async -> [VideoI
   var results: [VideoInput] = []
   for url in urls {
     guard !Task.isCancelled else { break }
-    results.append(await VideoInput(url: url))
+    results.append(await VideoInput(url: url).withSourceRoot(folder))
   }
   return results
 }
@@ -89,7 +92,8 @@ private func discoverAndInspect(
   let urls = try collectVideoURLs(in: folder, recursive: recursive)
   let outcomes = try await inspect(
     urls, metadataConcurrency: metadataConcurrency, stopOnFirstFailure: stopOnFirstFailure)
-  return (urls, outcomes)
+  // Every input remembers the folder the scan started from (`sourceRoot`, 2.4.0).
+  return (urls, outcomes.map { $0.map { $0.withSourceRoot(folder) } })
 }
 
 /// Inspects `urls` with a sliding window of `metadataConcurrency` tasks. The outcomes keep the

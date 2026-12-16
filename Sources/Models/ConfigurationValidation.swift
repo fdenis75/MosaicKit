@@ -87,6 +87,7 @@ extension MosaicConfiguration {
       }
     }
     try validateFixedGrid()
+    try validateOutputNaming()
     if let minimum = scenes.minimumShotDuration {
       guard minimum.isFinite, (0.1...10).contains(minimum) else {
         throw MosaicError.invalidConfiguration(
@@ -96,6 +97,29 @@ extension MosaicConfiguration {
     guard !(scenes.mode == .on && gifMode != .disabled) else {
       throw MosaicError.invalidConfiguration(
         "scenes can't be combined with an animated export (gifMode); turn one off")
+    }
+  }
+
+  /// The output naming rules of 2.4.0.
+  private func validateOutputNaming() throws {
+    guard !(fullPathInName && mirrorSourceTree) else {
+      throw MosaicError.invalidConfiguration(
+        "fullPathInName and mirrorSourceTree both carry the source's folders: use one")
+    }
+    guard (0...Int(UInt16.max)).contains(animationLoopCount) else {
+      throw MosaicError.invalidConfiguration("animationLoopCount must be between 0 and 65535")
+    }
+    guard
+      outputFolderLayout != .template || !(outputDirectoryTemplate ?? "").trimmingCharacters(
+        in: .whitespaces
+      ).isEmpty
+    else {
+      throw MosaicError.invalidConfiguration(
+        "outputFolderLayout is template but outputDirectoryTemplate is not set")
+    }
+    guard existingOutputPolicy != .skipIfUnchanged || writeManifest else {
+      throw MosaicError.invalidConfiguration(
+        "The skipIfUnchanged policy compares manifests: set writeManifest")
     }
   }
 
@@ -255,6 +279,26 @@ extension PreviewConfiguration {
         throw PreviewError.invalidConfiguration(
           "scenes.minimumShotDuration must be finite and between 0.1 and 10 seconds")
       }
+    }
+    guard !(fullPathInName && mirrorSourceTree) else {
+      throw PreviewError.invalidConfiguration(
+        "fullPathInName and mirrorSourceTree both carry the source's folders: use one")
+    }
+    guard outputFolderLayout != .configurationSubfolder else {
+      throw PreviewError.invalidConfiguration(
+        "A preview has no configuration subfolder: use automatic, baseFolder or template")
+    }
+    guard
+      outputFolderLayout != .template || !(outputDirectoryTemplate ?? "").trimmingCharacters(
+        in: .whitespaces
+      ).isEmpty
+    else {
+      throw PreviewError.invalidConfiguration(
+        "outputFolderLayout is template but outputDirectoryTemplate is not set")
+    }
+    guard existingOutputPolicy != .skipIfUnchanged || writeManifest else {
+      throw PreviewError.invalidConfiguration(
+        "The skipIfUnchanged policy compares manifests: set writeManifest")
     }
     if exportMode == .ffmpeg {
       #if !os(macOS)

@@ -244,6 +244,7 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           for: video, source: source, layout: layout, config: plannedConfig,
           forIphone: forIphone, to: primary.url)
         logger.debug("💾 Animation-only saved to: \(animationURL.path)")
+        config.recordManifest(for: video, files: [(.animation, animationURL)], date: referenceDate)
         return MosaicGenerationOutcome(
           url: animationURL, disposition: primary.disposition(publishedAs: animationURL))
       }
@@ -275,17 +276,20 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
           status: .savingMosaic
         ))
 
+      var published: [(role: PlannedOutput.Role, url: URL)] = [(.mosaic, mosaicURL)]
       // Generate animated image alongside the mosaic when requested
       if plannedConfig.gifMode == .withMosaic {
         // It follows the mosaic that was published, which `uniqueSuffix` may have renamed.
-        let requested = mosaicURL.deletingLastPathComponent().appendingPathComponent(
-          config.animationFilename(forMosaicFilename: mosaicURL.lastPathComponent))
+        let requested = config.resolvedAnimation(
+          for: video, mosaicURL: mosaicURL, date: referenceDate
+        ).url
         let animation = ExistingOutputResolver.resolve(
           planned: requested, policy: config.existingOutputPolicy, matchEarlierRuns: false,
           removeStale: true)
         switch animation.state {
         case .willSkip:
           logger.debug("⏭️ Animation already exists, skipping animation save: \(animation.url.path)")
+          published.append((.animation, animation.url))
         case .willFail:
           throw MosaicError.fileExists(animation.url)
         default:
@@ -293,8 +297,10 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
             for: video, source: source, layout: layout, config: plannedConfig,
             forIphone: forIphone, to: animation.url)
           logger.debug("💾 Animation saved to: \(animationURL.path)")
+          published.append((.animation, animationURL))
         }
       }
+      config.recordManifest(for: video, files: published, date: referenceDate)
 
       return MosaicGenerationOutcome(
         url: mosaicURL, disposition: primary.disposition(publishedAs: mosaicURL))
@@ -1001,7 +1007,8 @@ public actor MetalMosaicGenerator: MosaicGeneratorProtocol {
     )
     return try AnimatedGifGenerator.save(
       frames: frames, to: url, format: config.animatedFormat,
-      frameDelay: 1.0 / config.gifFps, policy: config.existingOutputPolicy)
+      frameDelay: 1.0 / config.gifFps, policy: config.existingOutputPolicy,
+      loopCount: config.animationLoopCount)
   }
 
   private func releaseProgressHandler(videoID: UUID, revision: UUID?) {

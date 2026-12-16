@@ -25,6 +25,15 @@ public enum ExistingOutputPolicy: String, Codable, Sendable, CaseIterable, Hasha
   case uniqueSuffix
   /// Throw ``MosaicError/fileExists(_:)`` before any decoding.
   case fail
+  /// Leave an existing output only when its `<output>.mosaickit.json` manifest says it was made from
+  /// the same source with the same ``MosaicConfiguration/configId``; otherwise make it again,
+  /// replacing the file in place (2.4.0). A file with no readable manifest counts as changed.
+  /// It needs `writeManifest`, which `validate()` enforces. A plan reports an unchanged output as
+  /// ``PlannedOutputState/willSkip`` and a changed one as ``PlannedOutputState/willOverwrite``.
+  ///
+  /// Found like ``skip`` finds files: the exact name, or with a default name an earlier run's. A
+  /// payload with this value is not readable by MosaicKit before 2.4.0.
+  case skipIfUnchanged
 }
 
 /// What a generation did with the file at its output path.

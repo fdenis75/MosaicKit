@@ -88,7 +88,7 @@ struct OutputPathCharacterizationTests {
         == "/Volumes/Out/Lib")
   }
 
-  @Test("The animation sits next to the mosaic as <gifSize> -<mosaic name>.<ext>")
+  @Test("The animation sits next to the mosaic as <name>_<gifSize>_<fps>fps_<timestamp>.<ext> (2.4.0)")
   func animationURL() {
     var config = mosaic()
     config.gifSize = .small
@@ -96,7 +96,19 @@ struct OutputPathCharacterizationTests {
     let clip = video("/Movies/film.mp4")
     let url = config.animatedOutputURL(for: clip)
     #expect(
-      url.path == "/Movies/\(config.configurationHash)/small -film_mosaic_\(Self.stamp).gif")
+      url.path == "/Movies/\(config.configurationHash)/film_small_10fps_\(Self.stamp).gif")
+  }
+
+  @Test("The 2.3 animation name stays reproducible with a template (2.4.0)")
+  func previousAnimationNameWithATemplate() {
+    var config = mosaic()
+    config.gifSize = .small
+    config.animatedFormat = .gif
+    config.animationFilenameTemplate = "{gifSize} -{name}_mosaic_{date:yyyy-MM-dd_HH-mm-ss}"
+    let clip = video("/Movies/film.mp4")
+    #expect(
+      config.animatedOutputURL(for: clip).path
+        == "/Movies/\(config.configurationHash)/small -film_mosaic_\(Self.stamp).gif")
   }
 
   @Test("A mosaic folder template resolves relative components under {root}")

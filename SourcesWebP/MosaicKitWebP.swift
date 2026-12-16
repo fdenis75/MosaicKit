@@ -37,7 +37,16 @@ public struct DefaultMosaicKitWebPEncoder: MosaicKitWebPEncoding {
   }
 
   public func encodeAnimatedWebP(frames: [CGImage], frameDelay: Double) throws -> Data {
+    try encodeAnimatedWebP(frames: frames, frameDelay: frameDelay, loopCount: 0)
+  }
+
+  public func encodeAnimatedWebP(frames: [CGImage], frameDelay: Double, loopCount: Int) throws
+    -> Data
+  {
     try Task.checkCancellation()
+    guard (0...Int(UInt16.max)).contains(loopCount) else {
+      throw MosaicError.invalidConfiguration("WebP loop count must be between 0 and 65535")
+    }
     guard let first = frames.first else {
       throw MosaicError.invalidConfiguration("Animated WebP requires at least one frame")
     }
@@ -58,7 +67,11 @@ public struct DefaultMosaicKitWebPEncoder: MosaicKitWebPEncoding {
     }
 
     var options = WebPAnimEncoderOptions()
-    guard WebPAnimEncoderOptionsInit(&options) != 0,
+    guard WebPAnimEncoderOptionsInit(&options) != 0 else {
+      throw failure("could not create the animation encoder")
+    }
+    options.anim_params.loop_count = Int32(loopCount)  // 0 = forever
+    guard
       let encoder = WebPAnimEncoderNew(Int32(first.width), Int32(first.height), &options)
     else {
       throw failure("could not create the animation encoder")
@@ -77,7 +90,7 @@ public struct DefaultMosaicKitWebPEncoder: MosaicKitWebPEncoding {
       timestamp += duration
     }
 
-    // A final nil frame sets the duration of the last one. The loop count stays 0 (forever).
+    // A final nil frame sets the duration of the last one.
     var assembled = WebPData()
     WebPDataInit(&assembled)
     defer { WebPDataClear(&assembled) }

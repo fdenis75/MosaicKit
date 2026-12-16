@@ -22,7 +22,7 @@ internal struct OutputPlanBuilder {
   mutating func add(_ entry: OutputPlanEntry) {
     let index = entries.count
     entries.append(entry)
-    for output in entry.outputs where output.role != .sceneSidecar {
+    for output in entry.outputs where output.role != .sceneSidecar && output.role != .manifest {
       // The requested path, before the policy: two videos that ask for one name collide even
       // when the first is "skipped" onto an earlier run's file.
       let key = ExistingOutputResolver.key(output.requestedURL)
@@ -72,6 +72,29 @@ private func sidecar(for primary: PlannedOutput, inspectDisk: Bool = true) -> Pl
     existingURL: present ? url : nil)
 }
 
+/// A manifest follows its output like a sidecar: written with a generated, replaced or renamed
+/// output, left alone with a skipped one.
+private func manifest(for primary: PlannedOutput, inspectDisk: Bool = true) -> PlannedOutput {
+  let url = OutputManifestStore.url(forOutput: primary.url)
+  let present = inspectDisk && ExistingOutputResolver.fileState(at: url) == .present
+  let state: PlannedOutputState
+  switch primary.state {
+  case .willSkip, .willFail: state = .willSkip
+  default: state = present ? .willOverwrite : .willGenerate
+  }
+  return PlannedOutput(
+    role: .manifest, url: url, state: state, requestedURL: url, existingURL: present ? url : nil)
+}
+
+/// The policy an animation that goes with a mosaic follows: with ``ExistingOutputPolicy/skipIfUnchanged``
+/// it is left when the mosaic is, and made again when the mosaic is.
+private func animationPolicy(
+  _ policy: ExistingOutputPolicy, mosaic: PlannedOutputState
+) -> ExistingOutputPolicy {
+  guard policy == .skipIfUnchanged else { return policy }
+  return mosaic == .willSkip ? .skip : .overwrite
+}
+
 private func merged(_ lists: [OutputWarning]...) -> [OutputWarning] {
   var result: [OutputWarning] = []
   for warning in lists.joined() where !result.contains(warning) { result.append(warning) }
@@ -113,10 +136,11 @@ extension MosaicConfiguration {
     -> OutputPlan
   {
     let date = runDate ?? self.runDate ?? Date()
+    let batch = withBatch(videos)  // `{index}` is the rank in this list
     var builder = OutputPlanBuilder(kind: .mosaic, policy: existingOutputPolicy, runDate: date)
     for video in videos {
       builder.add(
-        plannedEntry(
+        batch.plannedEntry(
           for: video, date: date, reserved: builder.reserved, inspectDisk: inspectDisk))
     }
     return builder.build()
@@ -129,7 +153,7 @@ extension MosaicConfiguration {
     inspectDisk: Bool = true
   ) -> OutputPlanEntry {
     let root = outputdirectory ?? video.url.deletingLastPathComponent()
-    let directory = resolvedOutputDirectory(rootDirectory: root, referenceDate: date)
+    let directory = resolvedOutputDirectory(rootDirectory: root, video: video, referenceDate: date)
     let name = resolvedFilename(
       originalFilename: video.outputBaseName, videoInput: video, referenceDate: date)
     // Only a default name holds the run timestamp, so only it is looked for under other dates.
@@ -137,43 +161,62 @@ extension MosaicConfiguration {
     let policy = existingOutputPolicy
     var warnings = merged(directory.warnings, name.warnings)
 
-    func resolve(_ url: URL, earlier: Bool, reserved: Set<String>) -> ExistingOutputResolver.Target {
+    // `skipIfUnchanged` asks the manifest next to a file whether it was made from this source with
+    // these settings.
+    let identity = policy == .skipIfUnchanged && inspectDisk ? configId : nil
+    let source = OutputManifest.Source(video: video)
+
+    func resolve(
+      _ url: URL, earlier: Bool, reserved: Set<String>, policy: ExistingOutputPolicy = policy,
+      checkManifest: Bool = false
+    ) -> ExistingOutputResolver.Target {
       ExistingOutputResolver.resolve(
         planned: url, policy: policy, matchEarlierRuns: earlier, removeStale: removeStale,
-        reserved: reserved, inspectDisk: inspectDisk)
+        reserved: reserved, inspectDisk: inspectDisk,
+        unchanged: checkManifest && identity != nil
+          ? {
+            OutputManifestStore.isUnchanged(
+              output: $0, kind: .mosaic, configId: identity ?? "", source: source)
+          }
+          : nil)
     }
 
     var outputs: [PlannedOutput] = []
     let mosaicRequested = directory.url.appendingPathComponent(name.name)
     if gifMode == .gifOnly {
-      let animationName = animationFilename(forMosaicFilename: name.name)
-      warnings = merged(warnings, OutputPathResolver.segmentWarnings(in: [animationName]))
-      let requested = directory.url.appendingPathComponent(animationName)
-      outputs.append(
-        output(
-          .animation, requested: requested,
-          target: resolve(requested, earlier: matchEarlierRuns, reserved: reserved)))
+      let animation = resolvedAnimation(for: video, mosaicURL: mosaicRequested, date: date)
+      warnings = merged(warnings, animation.warnings)
+      let requested = animation.url
+      let animationTarget = resolve(
+        requested, earlier: matchEarlierRuns && animationFilenameTemplate == nil,
+        reserved: reserved, checkManifest: true)
+      let primary = output(.animation, requested: requested, target: animationTarget)
+      outputs.append(primary)
+      if writeManifest { outputs.append(manifest(for: primary, inspectDisk: inspectDisk)) }
     } else {
-      let target = resolve(mosaicRequested, earlier: matchEarlierRuns, reserved: reserved)
+      let target = resolve(
+        mosaicRequested, earlier: matchEarlierRuns, reserved: reserved, checkManifest: true)
       let primary = output(.mosaic, requested: mosaicRequested, target: target)
       outputs.append(primary)
       if gifMode == .withMosaic {
         // The animation follows the mosaic it goes with: an earlier run's, a suffixed one, or
         // the new one.
-        let animationName = animationFilename(forMosaicFilename: target.url.lastPathComponent)
-        warnings = merged(warnings, OutputPathResolver.segmentWarnings(in: [animationName]))
-        let requested = target.url.deletingLastPathComponent().appendingPathComponent(
-          animationName)
+        let animation = resolvedAnimation(for: video, mosaicURL: target.url, date: date)
+        warnings = merged(warnings, animation.warnings)
+        let requested = animation.url
         var taken = reserved
         taken.insert(ExistingOutputResolver.key(target.url))
         outputs.append(
           output(
             .animation, requested: requested,
-            target: resolve(requested, earlier: false, reserved: taken)))
+            target: resolve(
+              requested, earlier: false, reserved: taken,
+              policy: animationPolicy(policy, mosaic: target.state))))
       }
       if scenes.mode == .on, scenes.writeSidecar {
         outputs.append(sidecar(for: primary, inspectDisk: inspectDisk))
       }
+      if writeManifest { outputs.append(manifest(for: primary, inspectDisk: inspectDisk)) }
     }
     return OutputPlanEntry(
       video: video, directory: directory.url, outputs: outputs, warnings: warnings)
@@ -203,10 +246,11 @@ extension PreviewConfiguration {
     -> OutputPlan
   {
     let date = runDate ?? self.runDate ?? Date()
+    let batch = withBatch(videos)  // `{index}` is the rank in this list
     var builder = OutputPlanBuilder(kind: .preview, policy: existingOutputPolicy, runDate: date)
     for video in videos {
       builder.add(
-        plannedEntry(
+        batch.plannedEntry(
           for: video, date: date, reserved: builder.reserved, inspectDisk: inspectDisk))
     }
     return builder.build()
@@ -220,14 +264,23 @@ extension PreviewConfiguration {
     let directory = resolvedOutputDirectory(for: video, referenceDate: date)
     let name = resolvedFilename(for: video, referenceDate: date)
     let requested = directory.url.appendingPathComponent(name.name)
+    let identity = existingOutputPolicy == .skipIfUnchanged && inspectDisk ? configId : nil
+    let source = OutputManifest.Source(video: video)
     let target = ExistingOutputResolver.resolve(
       planned: requested, policy: existingOutputPolicy, matchEarlierRuns: filenameTemplate == nil,
-      removeStale: removeStale, reserved: reserved, inspectDisk: inspectDisk)
+      removeStale: removeStale, reserved: reserved, inspectDisk: inspectDisk,
+      unchanged: identity.map { id in
+        {
+          OutputManifestStore.isUnchanged(
+            output: $0, kind: .preview, configId: id, source: source)
+        }
+      })
     let primary = output(.preview, requested: requested, target: target)
     var outputs = [primary]
     if scenes.mode == .on, scenes.writeSidecar {
       outputs.append(sidecar(for: primary, inspectDisk: inspectDisk))
     }
+    if writeManifest { outputs.append(manifest(for: primary, inspectDisk: inspectDisk)) }
     return OutputPlanEntry(
       video: video, directory: directory.url, outputs: outputs,
       warnings: merged(directory.warnings, name.warnings))
