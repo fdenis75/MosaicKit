@@ -33,7 +33,8 @@ struct OutputPathCorrectionTests {
     var config = mosaic()
     config.outputDirectoryTemplate = "/Volumes/Exports/{density}/{date}"
     let clip = video("/Movies/film.mp4")
-    let result = config.resolvedOutputDirectory(rootDirectory: root, referenceDate: nil)
+    let result = config.resolvedOutputDirectory(
+      rootDirectory: root, video: clip, referenceDate: nil)
     #expect(
       result.url.path == "/Volumes/Exports/\(config.density.name)/2026-12-16")
     #expect(config.generateOutputDirectory(rootDirectory: root, videoInput: clip) == result.url)
@@ -60,7 +61,8 @@ struct OutputPathCorrectionTests {
         == "/Volumes/Out/Lib/sheets")
     config.outputDirectoryTemplate = "{root}/sheets"
     #expect(
-      config.resolvedOutputDirectory(rootDirectory: root, referenceDate: nil).warnings.isEmpty)
+      config.resolvedOutputDirectory(rootDirectory: root, video: clip, referenceDate: nil)
+        .warnings.isEmpty)
     config.outputDirectoryTemplate = "sheets"
     #expect(
       config.generateOutputDirectory(rootDirectory: root, videoInput: clip).path
@@ -196,7 +198,8 @@ struct OutputPathCorrectionTests {
   func segmentWarnings() {
     var config = mosaic()
     config.outputDirectoryTemplate = "{root}/../shared/{hash}"
-    let result = config.resolvedOutputDirectory(rootDirectory: root, referenceDate: nil)
+    let result = config.resolvedOutputDirectory(
+      rootDirectory: root, video: video("/Movies/film.mp4"), referenceDate: nil)
     #expect(result.warnings == [.parentDirectorySegment])
 
     let long = String(repeating: "é", count: 150)  // 300 bytes

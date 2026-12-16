@@ -36,7 +36,8 @@ public struct VideoSource: Codable, Hashable, Sendable {
       metadata: VideoMetadata(
         codec: supplied.metadata.codec ?? values.videoCodec,
         bitrate: supplied.metadata.bitrate ?? values.bitrate,
-        custom: supplied.metadata.custom)
+        custom: supplied.metadata.custom),
+      sourceRoot: supplied.sourceRoot
     )
     try input.validate()
     return input

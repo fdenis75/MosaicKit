@@ -147,7 +147,13 @@ struct OutputPlanTests {
     #expect(withMosaic.outputs.map(\.role) == [.mosaic, .animation, .sceneSidecar])
     let animation = try #require(withMosaic.output(.animation))
     #expect(animation.url.deletingLastPathComponent() == withMosaic.primary.url.deletingLastPathComponent())
-    #expect(animation.url.lastPathComponent.hasSuffix(withMosaic.primary.url.deletingPathExtension().lastPathComponent + ".gif"))
+    // It carries the mosaic's name and timestamp: <name>_<gifSize>_<fps>fps_<timestamp>.gif.
+    #expect(animation.url.lastPathComponent.hasPrefix("film_nochange_10fps_"))
+    #expect(animation.url.pathExtension == "gif")
+    #expect(
+      animation.url.lastPathComponent.contains(
+        withMosaic.primary.url.lastPathComponent
+          .components(separatedBy: "_mosaic_")[1].replacingOccurrences(of: ".heic", with: "")))
     let sidecar = try #require(withMosaic.output(.sceneSidecar))
     #expect(sidecar.url == SceneSidecarStore.url(forOutput: withMosaic.primary.url))
 

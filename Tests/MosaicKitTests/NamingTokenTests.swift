@@ -8,15 +8,20 @@ import Testing
 struct NamingTokenTests {
   private let root = URL(fileURLWithPath: "/tmp/naming-token-tests")
   private let date = Date(timeIntervalSince1970: 1_700_000_000)
+  private var context: OutputNamingContext {
+    OutputNamingContext(
+      video: VideoInput(canonicalID: UUID(), url: URL(fileURLWithPath: "/tmp/clip.mp4")),
+      date: date, sourceRoot: nil)
+  }
 
   @Test("Mosaic token lists match the resolved values")
   func mosaicListsMatchResolvers() {
     let config = MosaicConfiguration()
     #expect(
-      Set(config.directoryTemplateValues(rootURL: root, referenceDate: date).keys)
+      Set(config.directoryTemplateValues(context: context, rootURL: root).keys)
         == Set(MosaicConfiguration.directoryTemplateTokens.map(\.name)))
     #expect(
-      Set(config.filenameTemplateValues(name: "clip", referenceDate: date).keys)
+      Set(config.filenameTemplateValues(context: context, name: "clip").keys)
         == Set(MosaicConfiguration.filenameTemplateTokens.map(\.name)))
   }
 
@@ -24,10 +29,10 @@ struct NamingTokenTests {
   func previewListsMatchResolvers() {
     let config = PreviewConfiguration()
     #expect(
-      Set(config.directoryTemplateValues(rootURL: root, referenceDate: date).keys)
+      Set(config.directoryTemplateValues(context: context, rootURL: root).keys)
         == Set(PreviewConfiguration.directoryTemplateTokens.map(\.name)))
     #expect(
-      Set(config.filenameTemplateValues(name: "clip", referenceDate: date).keys)
+      Set(config.filenameTemplateValues(context: context, name: "clip").keys)
         == Set(PreviewConfiguration.filenameTemplateTokens.map(\.name)))
   }
 

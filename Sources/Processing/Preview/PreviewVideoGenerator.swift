@@ -189,6 +189,8 @@ public actor PreviewVideoGenerator {
           }
         )
 
+        config.recordManifest(for: video, output: outcome.url, date: config.runDate ?? Date())
+
         // Report completion
         handler?(
           PreviewGenerationProgress(

@@ -182,13 +182,69 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// `.{ext}` is appended automatically.
   public var filenameTemplate: String? = nil
 
+  /// The folder a scan started from; the output tree is relative to it (2.4.0).
+  ///
+  /// It gives `{relativeDir}` its value and ``mirrorSourceTree`` the tree to copy. `nil` falls back
+  /// to the ``VideoInput/sourceRoot`` that `scanVideos(in:recursive:)` and `discoverVideos` record
+  /// on every input, so a scanned batch needs no setting. A source outside the root, a remote
+  /// source and a missing root give an empty `{relativeDir}` and, with ``mirrorSourceTree``, a
+  /// plan warning.
+  public var sourceRoot: URL? = nil
+
+  /// Whether to copy the source's folder tree, relative to ``sourceRoot``, below the output folder (2.4.0).
+  ///
+  /// With the default layout, `<output>/<hash>/Season 1/film_mosaic_….heic`. The tree is appended
+  /// to the folder that ``outputFolderLayout`` gives, unless the folder template already has
+  /// `{relativeDir}`. It can't be combined with ``fullPathInName``, which puts the same
+  /// information in the file name.
+  public var mirrorSourceTree: Bool = false
+
+  /// Where the output folder comes from (2.4.0): the default, ``OutputFolderLayout/automatic``,
+  /// is the historical rule driven by ``createOutputSubdirectory`` and ``outputDirectoryTemplate``.
+  public var outputFolderLayout: OutputFolderLayout = MissingKeyDefault.outputFolderLayout
+
+  /// How names taken from the source are made safe (2.4.0). The mosaic default,
+  /// ``NameSanitization/standard``, is the behavior of every earlier version.
+  public var nameSanitization: NameSanitization = MissingKeyDefault.nameSanitization
+
+  /// Optional file name template of the animation (2.4.0), when ``gifMode`` is on.
+  ///
+  /// The tokens are those of ``animationFilenameTemplateTokens``: the mosaic file name tokens, plus
+  /// `{fps}`, `{gifSize}` and `{animatedFormat}`, and `{ext}` is the animation's extension.
+  /// `nil` derives the name from the mosaic's: `<name>_<gifSize>_<fps>fps_<timestamp>.<ext>`.
+  /// The earlier `small -<name>_mosaic_<timestamp>.<ext>` is
+  /// `{gifSize} -{name}_mosaic_{date:yyyy-MM-dd_HH-mm-ss}`.
+  public var animationFilenameTemplate: String? = nil
+
+  /// Optional folder template of the animation (2.4.0): by default the animation goes in the
+  /// mosaic's folder. Tokens: ``animationDirectoryTemplateTokens``.
+  public var animationOutputDirectoryTemplate: String? = nil
+
+  /// How many times the animation repeats (2.4.0): `0`, the value of every earlier version, is
+  /// forever. It is written to the file for GIF, HEICS and WebP; players differ in whether `1`
+  /// means one play or one repeat after the first. 0 to 65 535.
+  public var animationLoopCount: Int = MissingKeyDefault.animationLoopCount
+
+  /// Whether to write `<output>.mosaickit.json` next to the output (2.4.0): the source, the
+  /// ``configId``, the full configuration, the MosaicKit version, the run date and the paths of
+  /// the outputs. It is what ``ExistingOutputPolicy/skipIfUnchanged`` compares. Off by default.
+  public var writeManifest: Bool = false
+
+  /// `outputdirectory` under the spelling `PreviewConfiguration` uses. The saved key is still
+  /// `outputdirectory`.
+  public var outputDirectory: URL? {
+    get { outputdirectory }
+    set { outputdirectory = newValue }
+  }
+
   // MARK: - Codable
 
   /// Values for keys that configurations saved by older versions don't have (I-24). They
   /// match the designated initializer's defaults. Every key added after 1.0 falls back to
   /// one of these: `overlay` (1.1.0); `gifMode`, `gifSize`, `animatedFormat` (1.1.11);
   /// `overwrite` (1.1.16); `gifFps` (1.4.0); `createOutputSubdirectory` (1.6.0);
-  /// `reduceSourceReads` (1.17.0); `existingOutputPolicy` (2.3.0, derived from `overwrite`).
+  /// `reduceSourceReads` (1.17.0); `existingOutputPolicy` (2.3.0, derived from `overwrite`); `outputFolderLayout`,
+  /// `nameSanitization`, `animationLoopCount` (2.4.0; the other 2.4.0 keys default to `nil`/`false`).
   /// Add new keys here, never as a required `decode`.
   private enum MissingKeyDefault {
     static let overlay = OverlayConfiguration.default
@@ -202,6 +258,9 @@ public struct MosaicConfiguration: Codable, Sendable {
     static let reduceSourceReads = false
     static let scenes = SceneOptions.off
     static let sceneMarking = SceneMarking.default
+    static let outputFolderLayout = OutputFolderLayout.automatic
+    static let nameSanitization = NameSanitization.standard
+    static let animationLoopCount = 0
   }
 
   /// The screen ``LayoutType/auto`` fills, resolved once per generation so the layout and the
@@ -212,10 +271,22 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// default-name timestamp. Not persisted. `nil` means each generation uses its own start time.
   var runDate: Date?
 
+  /// The rank of each source in the batch, for `{index}`. Not persisted; `nil` ranks a lone video 1 of 1.
+  var batchRanks: BatchRanks?
+
   /// A copy with ``runDate`` set to now, unless a batch already set it.
   func withRunDate() -> MosaicConfiguration {
     var copy = self
     copy.runDate = runDate ?? Date()
+    return copy
+  }
+
+  /// A copy that knows the batch's order, so `{index}` reads the same in the plan and in the run.
+  func withBatch(_ videos: [VideoInput]) -> MosaicConfiguration { withBatch(sources: videos.map(\.url)) }
+
+  func withBatch(sources: [URL]) -> MosaicConfiguration {
+    var copy = self
+    copy.batchRanks = BatchRanks(sources: sources)
     return copy
   }
 
@@ -229,7 +300,10 @@ public struct MosaicConfiguration: Codable, Sendable {
       compressionQuality, outputdirectory, fullPathInName, useMovieColorsForBg,
       backgroundColor, overlay, gifMode, gifSize, animatedFormat, gifFps,
       overwrite, createOutputSubdirectory, outputDirectoryTemplate, filenameTemplate,
-      reduceSourceReads, scenes, sceneMarking, existingOutputPolicy
+      reduceSourceReads, scenes, sceneMarking, existingOutputPolicy,
+      sourceRoot, mirrorSourceTree, outputFolderLayout, nameSanitization,
+      animationFilenameTemplate, animationOutputDirectoryTemplate, animationLoopCount,
+      writeManifest
   }
 
   public init(from decoder: Decoder) throws {
@@ -280,6 +354,23 @@ public struct MosaicConfiguration: Codable, Sendable {
     sceneMarking =
       try container.decodeIfPresent(SceneMarking.self, forKey: .sceneMarking)
       ?? MissingKeyDefault.sceneMarking
+    // Keys added in 2.4.0.
+    sourceRoot = try container.decodeIfPresent(URL.self, forKey: .sourceRoot)
+    mirrorSourceTree = try container.decodeIfPresent(Bool.self, forKey: .mirrorSourceTree) ?? false
+    outputFolderLayout =
+      try container.decodeIfPresent(OutputFolderLayout.self, forKey: .outputFolderLayout)
+      ?? MissingKeyDefault.outputFolderLayout
+    nameSanitization =
+      try container.decodeIfPresent(NameSanitization.self, forKey: .nameSanitization)
+      ?? MissingKeyDefault.nameSanitization
+    animationFilenameTemplate = try container.decodeIfPresent(
+      String.self, forKey: .animationFilenameTemplate)
+    animationOutputDirectoryTemplate = try container.decodeIfPresent(
+      String.self, forKey: .animationOutputDirectoryTemplate)
+    animationLoopCount =
+      try container.decodeIfPresent(Int.self, forKey: .animationLoopCount)
+      ?? MissingKeyDefault.animationLoopCount
+    writeManifest = try container.decodeIfPresent(Bool.self, forKey: .writeManifest) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -308,6 +399,15 @@ public struct MosaicConfiguration: Codable, Sendable {
     try container.encode(reduceSourceReads, forKey: .reduceSourceReads)
     try container.encode(scenes, forKey: .scenes)
     try container.encode(sceneMarking, forKey: .sceneMarking)
+    try container.encodeIfPresent(sourceRoot, forKey: .sourceRoot)
+    try container.encode(mirrorSourceTree, forKey: .mirrorSourceTree)
+    try container.encode(outputFolderLayout, forKey: .outputFolderLayout)
+    try container.encode(nameSanitization, forKey: .nameSanitization)
+    try container.encodeIfPresent(animationFilenameTemplate, forKey: .animationFilenameTemplate)
+    try container.encodeIfPresent(
+      animationOutputDirectoryTemplate, forKey: .animationOutputDirectoryTemplate)
+    try container.encode(animationLoopCount, forKey: .animationLoopCount)
+    try container.encode(writeManifest, forKey: .writeManifest)
   }
 
   // MARK: - Initialization
@@ -482,186 +582,11 @@ public struct MosaicConfiguration: Codable, Sendable {
 
   /// A number for a hash or file name: exact, locale-independent, no trailing zero
   /// (`4`, `12`, `7.4`, `0.035`).
-  private static func tokenNumber(_ value: Double) -> String {
+  static func tokenNumber(_ value: Double) -> String {
     if value == value.rounded(), abs(value) < 1e15 { return String(Int64(value)) }
     return String(describing: value)
   }
 
-  /// Returns the URL where the animated image would be saved for a given video.
-  /// Placed in the same directory as the mosaic, same base filename, with the
-  /// extension determined by `animatedFormat` (`.gif`, `.heics`, or `.webp`).
-  ///
-  /// - Parameters:
-  ///   - referenceDate: The date/time used to resolve `{date}`/`{time}`
-  ///   tokens and the default name's timestamp. Defaults to the batch's run date, else
-  ///   `Date()`; callers that also call `generateOutputDirectory(...)` for the same logical save
-  ///   operation (e.g. an existence check followed by the actual save) should
-  ///   pass the same `referenceDate` to both so a `{time}` token can't resolve
-  ///   to two different directories.
-  ///   - video: Source video used to resolve the output path.
-  public func animatedOutputURL(for video: VideoInput, referenceDate: Date? = nil) -> URL {
-    let referenceDate = referenceDate ?? runDate ?? Date()
-    let rootFolder = outputdirectory ?? video.url.deletingLastPathComponent()
-    let outputDir = generateOutputDirectory(
-      rootDirectory: rootFolder, videoInput: video, referenceDate: referenceDate)
-    let mosaicFilename = generateFilename(
-      originalFilename: video.outputBaseName, videoInput: video, referenceDate: referenceDate)
-    return outputDir.appendingPathComponent(animationFilename(forMosaicFilename: mosaicFilename))
-  }
-
-  /// The animation's file name for a mosaic file name: `<gifSize> -<mosaic name>.<ext>`, with the
-  /// extension of ``animatedFormat``. The animation always follows its mosaic, so a mosaic that is
-  /// reused (skipped) or renamed (`uniqueSuffix`) gives its animation the same base.
-  internal func animationFilename(forMosaicFilename mosaicFilename: String) -> String {
-    "\(gifSize.name) -" + (mosaicFilename as NSString).deletingPathExtension
-      + ".\(animatedFormat.fileExtension)"
-  }
-
-  /// Returns the URL where the animated GIF would be saved for a given video.
-  @available(*, deprecated, renamed: "animatedOutputURL(for:)")
-  public func gifOutputURL(for video: VideoInput) -> URL {
-    animatedOutputURL(for: video)
-  }
-
-  /// Sanitize a string for use in file paths
-  private static func sanitizeForFilePath(_ string: String) -> String {
-    let invalidCharacters = CharacterSet(charactersIn: "/:@#$%^&*(){}[]|\\<>?\"'+,=!`~;")
-    let components = string.components(separatedBy: invalidCharacters)
-    return components.joined(separator: "_").replacingOccurrences(of: " ", with: "_")
-  }
-
-  /// Generate the structured output path.
-  /// Format: `{rootDir}/{configHash}/`
-  /// - Parameters:
-  ///   - rootDirectory: The root directory for output
-  ///   - videoInput: The video input (used for template token resolution)
-  ///   - referenceDate: The date/time used to resolve `{date}`/`{time}` tokens
-  ///     in `outputDirectoryTemplate`. `nil` uses the batch's run date, else `Date()`; callers that
-  ///     resolve the output directory more than once for the same logical
-  ///     save operation (e.g. an existence check followed by the actual
-  ///     save) should pass the same `referenceDate` to every call so a
-  ///     `{time}` token can't resolve to two different directories.
-  /// - Returns: The full output directory URL
-  public func generateOutputDirectory(
-    rootDirectory: URL, videoInput: VideoInput, referenceDate: Date? = nil
-  ) -> URL {
-    resolvedOutputDirectory(rootDirectory: rootDirectory, referenceDate: referenceDate).url
-  }
-
-  /// ``generateOutputDirectory(rootDirectory:videoInput:referenceDate:)`` and what it noticed.
-  ///
-  /// With ``createOutputSubdirectory`` off the folder is the root itself and the template is
-  /// ignored. Otherwise a template is resolved by ``OutputPathResolver``, and with none the folder
-  /// is `<root>/<configurationHash>`.
-  internal func resolvedOutputDirectory(
-    rootDirectory: URL, referenceDate: Date?
-  ) -> (url: URL, warnings: [OutputWarning]) {
-    guard createOutputSubdirectory else { return (rootDirectory, []) }
-    guard let template = outputDirectoryTemplate else {
-      return (rootDirectory.appendingPathComponent(configurationHash), [])
-    }
-    let date = referenceDate ?? runDate ?? Date()
-    return OutputPathResolver.directory(
-      template: template, root: rootDirectory,
-      values: directoryTemplateValues(rootURL: rootDirectory, referenceDate: date))
-  }
-
-  /// The value of each ``directoryTemplateTokens`` entry, keyed by token name.
-  internal func directoryTemplateValues(rootURL: URL, referenceDate: Date) -> [String: String?] {
-    [
-      "root": rootURL.path,
-      "hash": configurationHash,
-      "width": String(width),
-      "density": density.name,
-      "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
-      "layout": layoutToken,
-      "date": OutputPathResolver.dateString(referenceDate),
-      "time": OutputPathResolver.timeString(referenceDate),
-    ]
-  }
-
-  /// Generate the output filename.
-  /// Format: {originalFilename}_mosaic_{yyyy-MM-dd_HH-mm-ss}.{extension}
-  /// Or with fullPathInName: _volumes_ext-3_dir1_dir2_{originalFilename}_mosaic_{timestamp}.{extension}
-  /// The timestamp is `referenceDate`; every file of one batch gets the same one.
-  /// - Parameters:
-  ///   - originalFilename: The original video filename
-  ///   - videoInput: The video input; its URL gives the path when `fullPathInName` is set
-  ///   - referenceDate: Timestamp for the default name, and `{date}` of a template; `nil` uses
-  ///     the batch's run date, else now
-  /// - Returns: The sanitized filename (default: `<name>_mosaic_<timestamp>.<ext>`)
-  public func generateFilename(
-    originalFilename: String, videoInput: VideoInput, referenceDate: Date? = nil
-  ) -> String {
-    resolvedFilename(
-      originalFilename: originalFilename, videoInput: videoInput, referenceDate: referenceDate
-    ).name
-  }
-
-  /// ``generateFilename(originalFilename:videoInput:referenceDate:)`` and what it noticed.
-  internal func resolvedFilename(
-    originalFilename: String, videoInput: VideoInput, referenceDate: Date?
-  ) -> (name: String, warnings: [OutputWarning]) {
-    let referenceDate = referenceDate ?? runDate ?? Date()
-    let sanitizedName = Self.sanitizeForFilePath(originalFilename)
-
-    if let template = filenameTemplate {
-      var name = sanitizedName
-      if fullPathInName {
-        // Include full path: _volumes_ext-3_dir1_dir2_movie. Keep room for the rest of the
-        // template within the 255-byte file name limit: the front of the path goes first, so
-        // the video's own name stays.
-        name = OutputPathResolver.trimmedFromFront(
-          "_\(sanitizedFolderPath(of: videoInput))_\(sanitizedName)", toBytes: 200)
-      }
-      return OutputPathResolver.filename(
-        template: template,
-        values: filenameTemplateValues(name: name, referenceDate: referenceDate),
-        fileExtension: format.fileExtension)
-    }
-
-    // Build base filename
-    var filename: String
-    if fullPathInName {
-      // Include full path: _volumes_ext-3_dir1_dir2_movie
-      filename = "_\(sanitizedFolderPath(of: videoInput))_\(sanitizedName)"
-    } else {
-      filename = sanitizedName
-    }
-
-    // Truncate if too long (reserve space for suffix)
-    let maxBaseLength = 200
-    if filename.count > maxBaseLength {
-      filename = String(filename.prefix(maxBaseLength))
-    }
-
-    // Default name: the run's timestamp, not the hash (the folder already carries the hash).
-    let name =
-      "\(filename)_mosaic_\(OutputPathResolver.timestampString(referenceDate)).\(format.fileExtension)"
-    return (name, OutputPathResolver.segmentWarnings(in: [name]))
-  }
-
-  /// The video's folder path with every component sanitized and joined by `_`.
-  private func sanitizedFolderPath(of video: VideoInput) -> String {
-    video.url.deletingLastPathComponent().path
-      .components(separatedBy: "/").filter { !$0.isEmpty }
-      .map { Self.sanitizeForFilePath($0) }.joined(separator: "_")
-  }
-
-  /// The value of each ``filenameTemplateTokens`` entry, keyed by token name.
-  internal func filenameTemplateValues(name: String, referenceDate: Date) -> [String: String?] {
-    [
-      "name": name,
-      "ext": format.fileExtension,
-      "width": String(width),
-      "density": density.name,
-      "aspectRatio": layout.aspectRatio.rawValue.replacingOccurrences(of: ":", with: "-"),
-      "layout": layoutToken,
-      "hash": configurationHash,
-      "scenes": scenes.mode == .on ? "scenes" : "noscenes",
-      "date": OutputPathResolver.dateString(referenceDate),
-    ]
-  }
 }
 
 /// An enumeration representing the output container formats for animated image export.
