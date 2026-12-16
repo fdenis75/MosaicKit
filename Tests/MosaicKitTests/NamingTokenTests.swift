@@ -24,7 +24,7 @@ struct NamingTokenTests {
   func previewListsMatchResolvers() {
     let config = PreviewConfiguration()
     #expect(
-      Set(config.directoryTemplateValues(rootURL: root).keys)
+      Set(config.directoryTemplateValues(rootURL: root, referenceDate: date).keys)
         == Set(PreviewConfiguration.directoryTemplateTokens.map(\.name)))
     #expect(
       Set(config.filenameTemplateValues(name: "clip", referenceDate: date).keys)

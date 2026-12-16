@@ -100,7 +100,7 @@ extension MosaicConfiguration {
 extension PreviewConfiguration {
   /// The tokens that ``outputDirectoryTemplate`` resolves, in display order.
   public static let directoryTemplateTokens: [NamingToken] = [
-    .root, .previewDuration, .density, .previewFormat, .previewExportMode, .date,
+    .root, .previewDuration, .density, .previewFormat, .previewExportMode, .date, .time,
   ]
 
   /// The tokens that ``filenameTemplate`` resolves, in display order.
