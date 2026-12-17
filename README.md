@@ -21,6 +21,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+### 2.5.2: pin a client-driven batch (I-84)
+
+Read [MIGRATING-TO-2.5.2.md](MIGRATING-TO-2.5.2.md). Additive, no break. A caller that generates a batch one video at a
+time with `generateMosaic(for:config:)` (or the preview generator) can now call `config.pinnedForBatch(videos, runDate:)`
+so every file gets its rank for `{index}` and one shared run date for `{date}`, `{time}`, `{year}`/`{month}`/`{day}` and the
+default-name timestamp, as the batch entry points give. Without it nothing changes.
+
 ### 2.5.1: iCloud publication is opt-in (I-83)
 
 Read [MIGRATING-TO-2.5.1.md](MIGRATING-TO-2.5.1.md). **Behavior change:** 2.5.0 published into an iCloud Drive or File
