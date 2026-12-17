@@ -278,7 +278,9 @@ public struct PreviewConfiguration: Codable, Sendable, Hashable {
   }
 
   /// A copy that knows the batch's order, so `{index}` reads the same in the plan and in the run.
+  /// An order a caller pinned with ``pinnedForBatch(_:runDate:)`` is kept.
   internal func withBatch(_ videos: [VideoInput]) -> PreviewConfiguration {
+    guard batchRanks == nil else { return self }
     var copy = self
     copy.batchRanks = BatchRanks(sources: videos.map(\.url))
     return copy
@@ -953,5 +955,28 @@ extension PreviewConfiguration {
     guard value.isFinite, value >= Double(fallback) else { return fallback }
     guard value < Double(Int.max) else { return Int.max - 1 }
     return Int(value)
+  }
+}
+
+extension PreviewConfiguration {
+  /// A copy that pins the batch's run date and order, for a caller that generates a batch one
+  /// video at a time with `PreviewVideoGenerator.generate`. Same contract as
+  /// ``MosaicConfiguration/pinnedForBatch(_:runDate:)``: without it each file gets `{index}` 001
+  /// and its own start time; with it the names equal the batch entry points' and
+  /// ``planOutputs(for:runDate:)``'s for the same list and date. Not persisted.
+  ///
+  /// - Parameters:
+  ///   - videos: The batch in order; `{index}` is the position in this list.
+  ///   - runDate: The batch's start time. Defaults to now.
+  public func pinnedForBatch(_ videos: [VideoInput], runDate: Date = Date()) -> PreviewConfiguration {
+    pinnedForBatch(sources: videos.map(\.url), runDate: runDate)
+  }
+
+  /// Same as ``pinnedForBatch(_:runDate:)``, from the source URLs.
+  public func pinnedForBatch(sources: [URL], runDate: Date = Date()) -> PreviewConfiguration {
+    var copy = self
+    copy.runDate = runDate
+    copy.batchRanks = BatchRanks(sources: sources)
+    return copy
   }
 }

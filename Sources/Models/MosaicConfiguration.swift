@@ -303,7 +303,7 @@ public struct MosaicConfiguration: Codable, Sendable {
   /// The rank of each source in the batch, for `{index}`. Not persisted; `nil` ranks a lone video 1 of 1.
   var batchRanks: BatchRanks?
 
-  /// A copy with ``runDate`` set to now, unless a batch already set it.
+  /// A copy with ``runDate`` set to now, unless a batch or ``pinnedForBatch(_:runDate:)`` already set it.
   func withRunDate() -> MosaicConfiguration {
     var copy = self
     copy.runDate = runDate ?? Date()
@@ -311,11 +311,13 @@ public struct MosaicConfiguration: Codable, Sendable {
   }
 
   /// A copy that knows the batch's order, so `{index}` reads the same in the plan and in the run.
+  /// An order a caller pinned with ``pinnedForBatch(_:runDate:)`` is kept.
   func withBatch(_ videos: [VideoInput]) -> MosaicConfiguration {
     withBatch(sources: videos.map(\.url))
   }
 
   func withBatch(sources: [URL]) -> MosaicConfiguration {
+    guard batchRanks == nil else { return self }
     var copy = self
     copy.batchRanks = BatchRanks(sources: sources)
     return copy
@@ -751,5 +753,37 @@ extension SceneOptions {
     guard let minimumShotDuration else { return "+sc" }
     let digest = SHA256.hash(data: Data("minimumShotDuration=\(minimumShotDuration)".utf8))
     return "+sc-" + digest.prefix(2).map { String(format: "%02x", $0) }.joined()
+  }
+}
+
+extension MosaicConfiguration {
+  /// A copy that pins the batch's run date and order, for a caller that generates a batch one
+  /// video at a time with `MosaicGeneratorCoordinator.generateMosaic(for:config:forIphone:progressHandler:)`.
+  ///
+  /// `generateMosaicsforbatch` and
+  /// `generateMosaicsForFiles` pin both
+  /// themselves. A single-video call does not, so each file would get `{index}` 001 and its own
+  /// start time for `{date}`, `{time}`, `{year}`, `{month}`, `{day}` and the default names'
+  /// timestamp, in the folder, file and animation templates. Generate every video of the batch
+  /// with the returned configuration and the names are the ones the batch entry points give and
+  /// ``planOutputs(for:runDate:)`` reports for the same list and date.
+  ///
+  /// Pinning is not persisted and is not part of ``configId``. A video that is not in `videos`
+  /// ranks 1. The batch entry points and ``planOutputs(for:runDate:)`` keep a pinned date and
+  /// order instead of replacing them with their own list.
+  ///
+  /// - Parameters:
+  ///   - videos: The batch in order; `{index}` is the position (first occurrence of a URL) in this list.
+  ///   - runDate: The batch's start time. Defaults to now.
+  public func pinnedForBatch(_ videos: [VideoInput], runDate: Date = Date()) -> MosaicConfiguration {
+    pinnedForBatch(sources: videos.map(\.url), runDate: runDate)
+  }
+
+  /// Same as ``pinnedForBatch(_:runDate:)``, from the source URLs.
+  public func pinnedForBatch(sources: [URL], runDate: Date = Date()) -> MosaicConfiguration {
+    var copy = self
+    copy.runDate = runDate
+    copy.batchRanks = BatchRanks(sources: sources)
+    return copy
   }
 }
