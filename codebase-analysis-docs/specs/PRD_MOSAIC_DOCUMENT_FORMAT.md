@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| Status | **Draft v0.3** (2026-12-13), for refinement. v0.2: similarity dedupe scenario (F-10…F-10c). v0.3: decisions on Q-1, Q-2, Q-3, Q-5, Q-10, Q-11, Q-12 |
+| Status | **Draft v0.4** (2026-12-13), for refinement. v0.2: similarity dedupe scenario (F-10…F-10c). v0.3: decisions on Q-1, Q-2, Q-3, Q-5, Q-10, Q-11, Q-12. v0.4: review against the code (§12); size-aware selection (A-6), unlabelled frames with returned times (F-5b), whole-file rewrite (F-12), decisions Q-13…Q-15 |
+| Plan | [`PLAN_MOSAIC_DOCUMENT_FORMAT.md`](PLAN_MOSAIC_DOCUMENT_FORMAT.md) |
 | Owner | MosaicKit maintainer |
 | Repos | MosaicKit (format, engine, API); **`mosaickit-viewer`**, an independent companion app to MosaicKit in its own repository (viewing, export, UTType owner, QuickLook); Tessera / MPGen2 (creation UI) |
 | Background | [`ANALYSIS_MOSAIC_DOCUMENT_FORMAT.md`](ANALYSIS_MOSAIC_DOCUMENT_FORMAT.md) |
@@ -31,7 +32,7 @@ shown on, and exported as ordinary images.
 | First display after opening a document | < 500 ms (embedded preview shown at once) |
 | Document size, 512 frames, 2 h 1080p film | ≤ 10 MB (median), ≤ 15 MB (p95) |
 | Creation time vs. an S-density mosaic of the same video | ≤ 1.3× |
-| Visual difference, document mosaic vs. video mosaic (same settings) | Frames within half a stored step in time; no tile upscaled by more than 10 % on a 6K canvas |
+| Visual difference, document mosaic vs. video mosaic (same settings) | Uniform sampling: frames within half a stored step in time. Weighted sampling: within one stored step, guaranteed by the count cap (Q-13). No tile upscaled by more than 10 % on a 6K canvas at ×1, in any layout (size-aware selection, A-6) |
 | Recipients without the app | See the default mosaic (if S-0 passes) |
 
 ## 3. Non-goals (v1)
@@ -76,16 +77,17 @@ shown on, and exported as ordinary images.
 | F-3 | `manifest.json` is a versioned Codable schema (`formatVersion: 1`), every non-identity key decoded with `decodeIfPresent` + default, raw values never renamed. Unknown future keys are ignored. A higher **major** version is rejected with a typed error. |
 | F-4 | Frames are HEIC, 8-bit 4:2:0, display-oriented, in sRGB or Display P3, in **tiers**: 64 @ 1024 px, then 128 @ 724, 256 @ 512, 512 @ 362, 1024 @ 256 (cumulative counts, long side). Never larger than the source's display size. |
 | F-5 | Frame times form a nested uniform grid, cell-centered over 5–95 % of the duration. Each tier holds the frames of the coarser grid not already stored. |
+| F-5b | Stored frames carry **no burned-in label**. The manifest stores, per frame, the **time the decoder returned** (the video path labels tiles with that time, not the requested one; fast mode snaps up to 1 s), plus the requested grid time. Labels, ColorDNA and palette swatches are computed at compose time from stored frames. |
 | F-6 | Capacities: `standard` = 512 (T0–T3, default), `full` = 1024 (T0–T4), `compact` = 128 (T0–T1). |
 | F-7 | Per-tier HEIC quality defaults: 0.6, 0.6, 0.55, 0.5, 0.5. Configurable. |
 | F-8 | The manifest stores raw source metadata (title, file name, duration, display size, frame rate, codec, bitrate, file size) and never pre-formatted strings. |
-| F-9 | The source path or bookmark is stored **only on opt-in** (`includeSourceReference`, default `false`). |
-| F-10 | **Similarity dedupe (Level 1).** Duplicate frames (keyframe snapping, black frames, static shots) are found in two stages with Apple APIs: a pHash candidate (vImage downscale + vDSP DCT, Hamming distance), then a pixel check (vDSP PSNR/SSIM at 64×64, threshold PSNR ≥ 40 dB or SSIM ≥ 0.98, tunable). A hash alone is not enough (analysis §4.5). Policy (Q-10, decided): re-sample within the time slot; alias only when the whole slot is static. Runs after decoding; the extraction hot path is unchanged. |
+| F-9 | The source path or bookmark is stored **only on opt-in** (`includeSourceReference`, default `false`). This also covers pixels: the header of the embedded preview and of exported mosaics shows the **file name only**, never the path (Q-14). |
+| F-10 | **Similarity dedupe (Level 1).** Duplicate frames (keyframe snapping, black frames, static shots) are found in two stages with Apple APIs: a pHash candidate (vImage downscale + vDSP DCT, Hamming distance), then a pixel check (vDSP PSNR/SSIM at 64×64, threshold PSNR ≥ 40 dB or SSIM ≥ 0.98, tunable). A hash alone is not enough (analysis §4.5). Policy (Q-10, decided): re-sample within the time slot; alias only when the whole slot is static. Detection runs after decoding and the shared extraction hot path is unchanged, but **re-sampling decodes extra frames from the source** during creation: at most 2 retries per slot, counted in the creation-time metric. |
 | F-10b | Frames point to **blobs** (`frames[].blob` → `blobs[]`), so several frames can share one stored image. Each blob declares its `encoding` (`heic` in v1), so a later inter-frame encoding needs no major version. |
 | F-10c | **Experiment, off by default (Level 2):** cluster similar frames (Vision feature prints), encode each cluster as a short HEVC chain (VideoToolbox, P-frames, ≤ 8 frames), decode with `VTDecompressionSession`. Ships only if S-0 measures ≥ 20 % saving on a representative corpus; the fixture measured 3–7 %. |
 | F-11 | Optional: letterbox crop rect, dominant palette colors, scene cuts (from `ShotPlanner` when scenes are on). |
-| F-12 | `presentation` (last viewer state) can be rewritten without rewriting frames (rewrite manifest + central directory only, via `OutputTransaction`). |
-| F-13 | Embedded preview: sRGB JPEG, quality 0.8, long side 2560 px, an `.auto`-style mosaic at M density on a 16:9 canvas, with header. |
+| F-12 | `presentation` (last viewer state) is saved by **rewriting the whole file** through `OutputTransaction` (staging + rename). v0.3 asked for a manifest + central directory rewrite only; that is impossible with the manifest as the first entry, `OutputTransaction` rewrites the file anyway, and Q-6 (refreshing the JPEG at offset 0) shifts every offset. A 10 MB rewrite takes tens of milliseconds. |
+| F-13 | Embedded preview: sRGB JPEG, quality 0.8, long side 2560 px, an `.auto`-style mosaic at M density on a 16:9 canvas, with header (file name only, F-9). It is **composed from the stored frames** by the document path (A-4), so it matches what the viewer shows. |
 
 ## 6. Requirements: MosaicKit API
 
@@ -94,10 +96,11 @@ shown on, and exported as ordinary images.
 | A-1 | `MetalMosaicGenerator.createMosaicDocument(for: VideoInput, options: MosaicDocumentOptions, to: URL) async throws -> MosaicDocumentResult`. Published through `OutputTransaction` (rules card #1); progress through the existing handler; cancellable per frame; strict (an undecodable frame fails the job, rules card #10). |
 | A-2 | `MosaicDocumentOptions` (Codable, Sendable): `capacity`, `tierQualities`, `accurate: Bool?` (`nil` = automatic: accurate when `duration / capacity < 2 s`), `includeSourceReference`, `includeScenes`, `preview: MosaicConfiguration?`. Validated in `ConfigurationValidation.swift` (rules card #8). |
 | A-3 | `MosaicDocument` (Sendable): opens a URL (memory-mapped), exposes the manifest, `capacity`, `availableDensities(for canvas:)`, and lazy frame access decoded at a requested maximum size. |
-| A-4 | `MetalMosaicGenerator.generateMosaicImage(from: MosaicDocument, config: MosaicConfiguration, canvas: MosaicCanvas) async throws -> CGImage`, using the same layout, palette, overlay and Metal composition code as the video path. |
-| A-5 | **Public canvas**: `MosaicCanvas(pixelWidth:pixelHeight:scale:)`, used by `.auto` instead of the largest screen when given. Also usable by the video path (it makes `pinnedScreen` public in spirit). Not part of `configurationHash` (rules card #4). |
-| A-6 | **Frame selection**: for a mosaic of n tiles, take the smallest tier set holding ≥ n frames and choose, for each ideal time of the mosaic's sampling policy, the nearest unused stored frame (order-preserving). When n exceeds the capacity, the call fails with a typed error; `availableDensities` lets UIs avoid that. |
-| A-7 | The video path stays byte-for-byte unchanged (golden tests), and its throughput is not regressed (benchmark gate ⚡ if `ThumbnailProcessor` is touched). |
+| A-4 | `MetalMosaicGenerator.generateMosaicImage(from: MosaicDocument, config: MosaicConfiguration, canvas: MosaicCanvas) async throws -> CGImage`, using the same layout, palette, overlay and Metal composition code as the video path. The seam is the `(Int, CGImage)` frame stream that `MetalImageProcessor.renderMosaic` already consumes; the document path feeds it from stored frames and draws labels with the same label functions. |
+| A-5 | **Public canvas**: `MosaicCanvas(pixelWidth:pixelHeight:scale:)`, used by `.auto` instead of the largest screen when given. Also usable by the video path (it makes `pinnedScreen` public in spirit). Not part of `configurationHash` (rules card #4). The two global screen reads in `LayoutProcessor` (`calculateLayout`, `calculateThumbnailCount`) must take the canvas, so composing in an extension or headless process never reads `NSScreen`/`UIScreen`. |
+| A-6 | **Frame selection, size-aware**: for a mosaic of n tiles, each tile needs a width w (tiles differ in Custom and Uneven). A tile takes only stored frames at least w wide when there are any (else the largest available), then, among those, the frame nearest its ideal time, unused and in time order. For equal tiles this reduces to "smallest tier set holding ≥ n frames, nearest frame". When n exceeds what the document can serve, the call fails with a typed error; `availableDensities` lets UIs avoid that. |
+| A-6b | **Weighted cap (Q-13)**: for layouts that sample `.weighted` (Custom, Classic), n is capped so that every zone of the 20/60/20 policy has enough stored frames (about 0.5 N; the exact cap comes from the selector tests). Densities above the cap are disabled like those above the capacity. |
+| A-7 | The video path stays byte-for-byte unchanged and its throughput is not regressed (benchmark gate ⚡ if `ThumbnailProcessor` is touched). Today only layout positions have golden tests (fixed grid); **pixel golden tests of the video path are added before any refactor** (plan PR 1). The document extractor is a separate type, so the shared extraction hot path is not touched. |
 | A-8 | `MosaicDocument.typeIdentifier` / `fileExtension` constants; MosaicKit does not export the UTType (the app does). |
 | A-9 | Batch: `MosaicGeneratorCoordinator` gains a document mode (same concurrency and `batchEpoch` cancellation). P1. |
 | A-10 | iOS: everything compiles and runs on iOS 26 (no `Process`, no AppKit outside guards). |
@@ -109,8 +112,8 @@ shown on, and exported as ordinary images.
 | V-1 | `DocumentGroup(viewing:)` (macOS + iOS), opening the exported UTType. |
 | V-2 | Shows the embedded preview at once, then the rendered mosaic for the window's pixel size. |
 | V-3 | Toolbar: density segmented control (disabled beyond capacity, with an explanation), layout menu, aspect menu (Fit default), overlay toggles, Export, Info. |
-| V-4 | Re-layout on resize, debounced (~150 ms). Decoded-frame cache keyed by (frame, size), with a memory cap. |
-| V-5 | Export: HEIC/JPEG/PNG, shown size or ×2, `fileExporter`; share sheet on iOS. The export is exactly what is displayed. |
+| V-4 | Re-layout on resize, debounced (~150 ms). Frames are cached decoded at their **stored size** (a size-keyed cache would miss on every resize) and scaled on the GPU, with a memory cap: all 512 frames are ~375 MB RGBA, too much for iPhone or a QuickLook extension. |
+| V-5 | Export: HEIC/JPEG/PNG, shown size or ×2, `fileExporter`; share sheet on iOS. The export is exactly what is displayed. When ×2 would upscale tiles beyond the stored frames (e.g. ×2 on a 5K window), the export goes ahead with a **soft warning** ("some tiles will be soft"), driven by an API that reports the worst upscale factor (Q-15). |
 | V-6 | Info panel: source metadata, capacity, creation date, MosaicKit version. |
 | V-7 | Creation: in Tessera, "Create mosaic document" next to "Create mosaic", for one video or a batch. Tessera declares the type in `UTImportedTypeDeclarations` (the viewer exports it) and offers "Open in viewer". The viewer can open documents without Tessera installed. |
 | V-10 | `mosaickit-viewer` lives in its own repository and is independent of Tessera: no shared code or project with MPGen2. It depends only on MosaicKit, pulled by URL at a tagged version (like Tessera), so a MosaicKit change ships as: merge, tag, bump the viewer. Proposed bundle identifier `com.mosaickit.viewer`; display name "MosaicKit Viewer" (proposal). |
@@ -135,7 +138,9 @@ shown on, and exported as ordinary images.
 | **S-0 Spike** (1–2 days) | (a) Encode real films with Apple's HEIC encoder at the tier sizes; measure bytes and decode time. (b) Build a `.mosaic` JPEG+ZIP file with a test UTType conforming to `public.jpeg` (decided, Q-5); check that Finder icons and QuickLook render it with no extension, and which of Preview, Photos, Mail, Messages, AirDrop, iCloud Drive and a web upload keep or strip the payload. Record the results as known limitations. (c) Time decoding and composing 300 tiles. (d) On a corpus (film, TV series, talk/lecture, screen recording, sports), measure the Level 1 dedupe rate and the Level 2 inter-frame saving with VideoToolbox, and check whether ImageIO HEICS sequences use inter prediction. | Numbers recorded in the analysis doc; Q-11 go/no-go measured; QuickLook extension scope (I-3/I-4) confirmed |
 | **M1 Format + writer** | Store-only ZIP reader/writer, manifest schema, tiered extraction, `createMosaicDocument`, golden tests (manifest decoding back-compat, round trip) | Document of the test fixture created on macOS and iOS CI |
 | **M2 Compose from document** | `MosaicCanvas`, `MosaicDocument`, frame selector, `generateMosaicImage(from:)` | Same layouts as the video path; selection tests; video path golden tests unchanged; benchmark gate if needed |
-| **M3 Viewer + QuickLook** (`mosaickit-viewer` repository) + creation in Tessera | Viewer app, export, exported UTType, thumbnail (and if needed preview) extensions; "Create mosaic document" in Tessera | Stories S1–S6 pass on macOS and iOS |
+| **M3a Viewer** (`mosaickit-viewer` repository) | Viewer app, export, exported UTType, thumbnail extension | Stories S2–S6 pass on macOS and iOS |
+| **M3b Creation in Tessera** | Imported type, "Create mosaic document" (one video, batch via A-9), "Open in viewer" | S1 |
+| **M3c Preview extension** | Only if S-0 shows QuickLook does not render the JPEG prefix natively | I-4 |
 | **M4 Polish** | Presentation state, batch creation, overlays toggles, similarity dedupe (F-10), letterbox crop | S7–S9; dedupe tests: synthetic duplicates found, different shots never merged |
 | **Later** | Re-extraction, live QuickLook, Spotlight, atlas tiers, HDR, inter-frame chains (F-10c, if S-0 justifies it) | S10–S12 |
 
@@ -158,6 +163,10 @@ Release: MosaicKit minor version (new public API, no behavior change), with a
 | Q-10 | A duplicate frame: alias it (store once, keep both times) or re-sample a distinct frame in its time slot? | **Decided: re-sample; alias only when the whole slot is static** |
 | Q-11 | Inter-frame chains (F-10c): worth a second codec path? | **Decided: only if S-0 shows ≥ 20 % saving on the corpus** |
 | Q-12 | Where does the viewer app's code live: a new repository, or a separate target in MPGen2 sharing code with Tessera? What is its name? | **Decided: `mosaickit-viewer`, an independent companion app to MosaicKit in its own repository** (V-10) |
+| Q-13 | Weighted sampling (Custom, Classic) needs more frames in the middle than a uniform store holds once n is high: cap n, or accept a wider time error? | **Decided: cap the count** (A-6b) |
+| Q-14 | What does the header of the embedded preview show when there is no source reference? The video path's header can draw the full path. | **Decided: the file name only** (F-9) |
+| Q-15 | ×2 export on a large window upscales tiles past the stored frames: disable it, or warn? | **Decided: soft warning** (V-5) |
+| Q-16 | Document size target: keep ≤ 10 MB median, or set it from S-0? The analysis estimate is 8–10 MB with ×1.5–2.5 uncertainty. | Set from S-0 measurements |
 
 ## 11. Risks
 
@@ -169,3 +178,30 @@ Release: MosaicKit minor version (new public API, no behavior change), with a
 | Viewer memory with 1024 frames | Decode at needed size; LRU cache with cap |
 | Format lock-in mistakes | `formatVersion`, `decodeIfPresent`, golden payloads from v1 on |
 | Privacy (frames + path in a shareable file) | Reference opt-in; mention in the Export/Share UI |
+
+## 12. Review against the code (v0.4)
+
+Checked on 2026-12-13 against `main` (79aee37). What the code confirms:
+
+- Composition already consumes an `AsyncThrowingStream<(Int, CGImage), Error>`
+  (`MetalImageProcessor.renderMosaic`; `generateMosaicStream` is public). Layout code does not use
+  AVFoundation, and the sampling math (`calculateExtractionTimes`, `ShotPlanner`) is pure. A
+  document is a new frame source, not a second engine.
+- There is no ZIP or CRC-32 code in MosaicKit. `OutputTransaction` and `AutoScreen` are internal.
+
+What changed in the PRD as a result:
+
+| Finding | Change |
+|---|---|
+| Labels are burned into frames during extraction, from the time the decoder *returned* | F-5b: store unlabelled frames and returned times; label at compose time |
+| Selection ignored tile size; Custom and Uneven tiles differ in size, so large tiles could get 362 px frames | A-6: size-aware selection |
+| Weighted sampling cannot be honoured for high n with a uniform store | A-6b, Q-13: cap |
+| Manifest first + "rewrite manifest and central directory only" is impossible; `OutputTransaction` rewrites the file anyway | F-12: whole-file rewrite |
+| The header can draw the source path, which the preview would leak even without a source reference | F-9, Q-14: file name only |
+| Header palette swatches open the video | F-5b: computed from stored frames |
+| Re-sampling duplicates needs extra decodes | F-10: bounded, counted in the creation metric |
+| Only layout positions have golden tests | A-7: pixel goldens first |
+| Two global screen reads in `LayoutProcessor` | A-5: they take the canvas |
+| Size-keyed frame cache misses on every resize | V-4: cache at stored size |
+| ×2 export can exceed the stored resolution | V-5, Q-15: soft warning |
+| M3 bundled a new repo, an app, two extensions and Tessera work | M3a / M3b / M3c |
