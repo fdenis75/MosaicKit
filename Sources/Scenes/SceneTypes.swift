@@ -236,10 +236,45 @@ public struct PreviewSceneMarker: Sendable, Codable, Equatable {
 }
 
 /// Why scene analysis could not run. Cancellation is `CancellationError`, never one of these.
-public enum SceneDetectionError: Error, Sendable, Codable, Equatable {
+public enum SceneDetectionError: Error, Sendable, Codable, Equatable, DiagnosableError {
   case noDetectorAvailable
   case modelUnavailable
   case unsupportedSource
   case decodingFailed
   case invalidAnalysis
+  /// The detector failed with an error of its own (2.6.0). The payload is that error's chain
+  /// (domain, code, description, nested errors) as values, so this type stays `Codable`.
+  case detectorFailed(ErrorDiagnostic)
+  /// A known failure with the error that caused it (2.6.0), for example `.decodingFailed` with
+  /// the AVFoundation error that made the decode fail. Same meaning as `kind`.
+  indirect case caused(by: ErrorDiagnostic, SceneDetectionError)
+
+  /// Wraps `error` as a `detectorFailed` (an existing `SceneDetectionError` is returned as it is).
+  public static func detectorFailed(wrapping error: Error) -> SceneDetectionError {
+    if let scene = error as? SceneDetectionError { return scene }
+    return .detectorFailed(ErrorDiagnostics.diagnostic(for: error))
+  }
+
+  /// The same failure with `error` recorded as its cause.
+  public func recordingCause(_ error: Error) -> SceneDetectionError {
+    .caused(by: ErrorDiagnostics.diagnostic(for: error), baseFailure)
+  }
+
+  /// The failure without any recorded cause: one of the five original cases, or `detectorFailed`.
+  public var baseFailure: SceneDetectionError {
+    if case .caused(_, let base) = self { return base.baseFailure }
+    return self
+  }
+
+  /// What the detector reported, when it recorded something.
+  public var detail: ErrorDiagnostic? {
+    switch self {
+    case .detectorFailed(let detail): return detail
+    case .caused(let detail, _): return detail
+    default: return nil
+    }
+  }
+
+  public var underlyingError: Error? { nil }
+  public var extraDiagnostics: [ErrorDiagnostic] { detail.map { [$0] } ?? [] }
 }

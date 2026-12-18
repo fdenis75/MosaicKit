@@ -4,6 +4,10 @@ extension SceneDetectionError {
   /// One plain-language sentence for each failure.
   var plainDescription: String {
     switch self {
+    case .caused(let detail, let base):
+      return "\(base.plainDescription) (\(detail.message), \(detail.domainAndCode))"
+    case .detectorFailed(let detail):
+      return "the detector failed: \(detail.message) (\(detail.domainAndCode))"
     case .noDetectorAvailable:
       return "no scene detector is available"
     case .modelUnavailable:
@@ -28,6 +32,7 @@ enum SceneErrorMapping {
   /// Maps an error thrown by scene analysis for the mosaic pipeline.
   static func mosaic(_ error: Error) -> SceneFailure<MosaicError> {
     if error is CancellationError { return .cancelled }
+    // A scene error keeps its recorded cause; any other error stays nested as thrown.
     if let scene = error as? SceneDetectionError { return .failed(.sceneDetectionFailed(scene)) }
     if let mosaic = error as? MosaicError { return .failed(mosaic) }
     return .failed(.generationFailed(error))

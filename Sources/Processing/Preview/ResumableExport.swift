@@ -171,9 +171,8 @@ public enum ResumablePreviewExports {
     case .exportStalled:
       // The configurations that can't be resumed hang without ever reporting progress.
       return progress > 0
-    case .encodingFailed(_, let error):
-      let error = error as NSError?
-      return error?.domain == AVFoundationErrorDomain && error?.code == -11847
+    case .encodingFailed, .stageFailed:
+      return failure.isAVInterruption
     default:
       return false
     }

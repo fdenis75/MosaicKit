@@ -1,8 +1,9 @@
+import AVFoundation
 import Foundation
 
 /// An enumeration representing errors that can occur during preview video generation.
 // @available(macOS 26, iOS 26, *)
-public enum PreviewError: LocalizedError, Sendable {
+public enum PreviewError: LocalizedError, DiagnosableError, Sendable {
   /// The preview configuration parameters are invalid.
   case invalidConfiguration(String)
   /// Loading the video asset failed.
@@ -39,35 +40,75 @@ public enum PreviewError: LocalizedError, Sendable {
   case ffmpegEncodingFailed(exitCode: Int32, output: String)
   /// Scene analysis failed while scene-aware extraction was requested.
   case sceneDetectionFailed(SceneDetectionError)
+  /// A step failed (2.6.0): carries the stage, the source file, the AVFoundation status or ffmpeg
+  /// exit code and stderr tail, and the underlying error. Replaces the context-free
+  /// ``encodingFailed(_:_:)`` of the export paths.
+  case stageFailed(StageFailure)
+
+  /// The error that caused this one, when it wraps one. Read ``diagnostics`` for the whole chain.
+  public var underlyingError: Error? {
+    switch self {
+    case .videoLoadFailed(_, let error), .saveFailed(_, let error),
+      .audioProcessingFailed(let error), .outputDirectoryCreationFailed(_, let error):
+      return error
+    case .extractionFailed(_, let error), .compositionFailed(_, let error),
+      .encodingFailed(_, let error):
+      return error
+    case .stageFailed(let failure):
+      return failure
+    default:
+      return nil
+    }
+  }
+
+  /// Whether an export failed because AVFoundation was interrupted (`AVErrorSessionWasInterrupted`,
+  /// -11847), for example when the app went to the background. The error may be nested.
+  var isAVInterruption: Bool {
+    switch self {
+    case .encodingFailed(_, let error?):
+      return ErrorDiagnostics.contains(error, domain: AVFoundationErrorDomain, code: -11847)
+    case .stageFailed(let failure):
+      return failure.underlyingError.map {
+        ErrorDiagnostics.contains($0, domain: AVFoundationErrorDomain, code: -11847)
+      } ?? false
+    default:
+      return false
+    }
+  }
+
+  public var extraDiagnostics: [ErrorDiagnostic] {
+    if case .sceneDetectionFailed(let error) = self { return error.detail.map { [$0] } ?? [] }
+    return []
+  }
 
   public var errorDescription: String? {
     switch self {
     case .invalidConfiguration(let message):
       return "Invalid configuration: \(message)"
     case .videoLoadFailed(let url, let error):
-      return "Failed to load video at \(url.lastPathComponent): \(error.localizedDescription)"
+      return "Failed to load video at \(url.lastPathComponent): \(ErrorDiagnostics.describe(error))"
     case .extractionFailed(let message, let error):
       if let error = error {
-        return "Extraction failed: \(message) - \(error.localizedDescription)"
+        return "Extraction failed: \(message) - \(ErrorDiagnostics.describe(error))"
       } else {
         return "Extraction failed: \(message)"
       }
     case .compositionFailed(let message, let error):
       if let error = error {
-        return "Composition failed: \(message) - \(error.localizedDescription)"
+        return "Composition failed: \(message) - \(ErrorDiagnostics.describe(error))"
       } else {
         return "Composition failed: \(message)"
       }
     case .encodingFailed(let message, let error):
       if let error = error {
-        return "Encoding failed: \(message) - \(error.localizedDescription)"
+        return "Encoding failed: \(message) - \(ErrorDiagnostics.describe(error))"
       } else {
         return "Encoding failed: \(message)"
       }
     case .saveFailed(let url, let error):
-      return "Failed to save to \(url.lastPathComponent): \(error.localizedDescription)"
+      return "Failed to save to \(url.lastPathComponent): \(ErrorDiagnostics.describe(error))"
     case .audioProcessingFailed(let error):
-      return "Audio processing failed: \(error.localizedDescription)"
+      return "Audio processing failed: \(ErrorDiagnostics.describe(error))"
     case .cancelled:
       return "Preview generation was cancelled"
     case .insufficientVideoDuration(let required, let actual):
@@ -76,7 +117,7 @@ public enum PreviewError: LocalizedError, Sendable {
     case .noVideoTracks:
       return "Video file contains no video tracks"
     case .outputDirectoryCreationFailed(let url, let error):
-      return "Failed to create output directory at \(url.path): \(error.localizedDescription)"
+      return "Failed to create output directory at \(url.path): \(ErrorDiagnostics.describe(error))"
     case .outputNotWritable(let url):
       return "The output folder \(url.path) is not writable"
     case .insufficientDiskSpace(let url, let available, let required):
@@ -87,9 +128,11 @@ public enum PreviewError: LocalizedError, Sendable {
     case .ffmpegNotFound(let path):
       return "FFmpeg binary not found or not executable at: \(path)"
     case .ffmpegEncodingFailed(let code, let output):
-      return "FFmpeg exited with code \(code): \(output)"
+      return "FFmpeg exited with code \(code): \(ErrorDiagnostics.tail(output) ?? "no output")"
     case .sceneDetectionFailed(let error):
       return "Scene detection failed: \(error.plainDescription)"
+    case .stageFailed(let failure):
+      return failure.errorDescription
     }
   }
 
@@ -129,6 +172,8 @@ public enum PreviewError: LocalizedError, Sendable {
       return "FFmpeg failed to encode the video"
     case .sceneDetectionFailed:
       return "The video could not be split into shots"
+    case .stageFailed(let failure):
+      return failure.failureReason ?? "A step of the preview failed"
     }
   }
 
@@ -166,6 +211,13 @@ public enum PreviewError: LocalizedError, Sendable {
       return "Check the ffmpeg encoding options or try a different codec/quality setting"
     case .sceneDetectionFailed:
       return "Turn scene detection off, or check that a scene detector is available"
+    case .stageFailed(let failure):
+      switch failure.stage {
+      case .ffmpegEncode, .ffmpegRun, .ffmpegCopy, .frameExtraction, .extraction:
+        return "Check the ffmpeg output in the error details, or try another source or codec"
+      case .export, .passthroughExport:
+        return "Try a different format or lower quality setting"
+      }
     }
   }
 }

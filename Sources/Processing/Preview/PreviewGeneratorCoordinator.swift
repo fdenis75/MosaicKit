@@ -493,14 +493,8 @@ public actor PreviewGeneratorCoordinator {
         let isStalled: Bool
         if case PreviewError.exportStalled(_) = error {
           isStalled = true
-        } else if case PreviewError.encodingFailed(_, let underlyingError) = error {
-          if let nsError = underlyingError as NSError?, nsError.domain == AVFoundationErrorDomain,
-            nsError.code == -11847
-          {
-            isStalled = true
-          } else {
-            isStalled = false
-          }
+        } else if let preview = error as? PreviewError, preview.isAVInterruption {
+          isStalled = true
         } else if let nsError = error as NSError?, nsError.domain == AVFoundationErrorDomain,
           nsError.code == -11847
         {
