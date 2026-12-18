@@ -44,7 +44,8 @@
         throw MosaicError.stageFailed(
           StageFailure(
             stage: .ffmpegRun,
-            message: "Can't create temporary files for ffmpeg in \(fileManager.temporaryDirectory.path)",
+            message:
+              "Can't create temporary files for ffmpeg in \(fileManager.temporaryDirectory.path)",
             source: source))
       }
       let process = Process()

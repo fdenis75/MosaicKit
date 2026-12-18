@@ -26,7 +26,8 @@ public enum NameSanitization: String, Codable, Sendable, CaseIterable, Hashable 
   /// known to be safe for the destination volume.
   case none
 
-  private static let standardReplaced = CharacterSet(charactersIn: "/:@#$%^&*(){}[]|\\<>?\"'+,=!`~; ")
+  private static let standardReplaced = CharacterSet(
+    charactersIn: "/:@#$%^&*(){}[]|\\<>?\"'+,=!`~; ")
   private static let minimalReplaced = CharacterSet(charactersIn: "/\\:*?\"<>|")
     .union(.controlCharacters)
 

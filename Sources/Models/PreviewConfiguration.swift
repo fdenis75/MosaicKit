@@ -968,7 +968,8 @@ extension PreviewConfiguration {
   /// - Parameters:
   ///   - videos: The batch in order; `{index}` is the position in this list.
   ///   - runDate: The batch's start time. Defaults to now.
-  public func pinnedForBatch(_ videos: [VideoInput], runDate: Date = Date()) -> PreviewConfiguration {
+  public func pinnedForBatch(_ videos: [VideoInput], runDate: Date = Date()) -> PreviewConfiguration
+  {
     pinnedForBatch(sources: videos.map(\.url), runDate: runDate)
   }
 

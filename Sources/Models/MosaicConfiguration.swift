@@ -775,7 +775,8 @@ extension MosaicConfiguration {
   /// - Parameters:
   ///   - videos: The batch in order; `{index}` is the position (first occurrence of a URL) in this list.
   ///   - runDate: The batch's start time. Defaults to now.
-  public func pinnedForBatch(_ videos: [VideoInput], runDate: Date = Date()) -> MosaicConfiguration {
+  public func pinnedForBatch(_ videos: [VideoInput], runDate: Date = Date()) -> MosaicConfiguration
+  {
     pinnedForBatch(sources: videos.map(\.url), runDate: runDate)
   }
 

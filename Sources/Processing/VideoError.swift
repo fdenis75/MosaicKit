@@ -54,7 +54,8 @@ public enum VideoError: Error, LocalizedError, Equatable, DiagnosableError {
       return
         "Failed to generate thumbnail for \(url.lastPathComponent): \(ErrorDiagnostics.describe(error))"
     case .frameExtractionFailed(let url, let error):
-      return "Failed to extract frames from video at \(url.path): \(ErrorDiagnostics.describe(error))"
+      return
+        "Failed to extract frames from video at \(url.path): \(ErrorDiagnostics.describe(error))"
     case .unsupportedCodec(let url, let codec):
       return "\(url.lastPathComponent) uses \(codec), which this device cannot decode."
     case .cancelled:

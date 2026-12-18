@@ -88,7 +88,8 @@ struct OutputPathCharacterizationTests {
         == "/Volumes/Out/Lib")
   }
 
-  @Test("The animation sits next to the mosaic as <name>_<gifSize>_<fps>fps_<timestamp>.<ext> (2.4.0)")
+  @Test(
+    "The animation sits next to the mosaic as <name>_<gifSize>_<fps>fps_<timestamp>.<ext> (2.4.0)")
   func animationURL() {
     var config = mosaic()
     config.gifSize = .small
