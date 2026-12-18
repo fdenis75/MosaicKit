@@ -294,7 +294,8 @@ enum FFmpegEncoder {
       arguments: [String],
       totalDuration: Double,
       progressHandler: @escaping @Sendable (Double, String) -> Void,
-      cancellationCheck: @escaping @Sendable () -> Bool
+      cancellationCheck: @escaping @Sendable () -> Bool,
+      failureContext: (stage: FailureStage, source: URL)? = nil
     ) async throws {
       logger.debug("Running ffmpeg: \(([binaryPath] + arguments).joined(separator: " "))")
 
@@ -455,9 +456,21 @@ enum FFmpegEncoder {
 
       if exitCode != 0 {
         if stallDetected.isCancelled {
-          // The error type carries only the seconds: the stderr tail goes to the log.
-          let tail = ErrorDiagnostics.tail(stderrState.withLock { $0 }) ?? "no output"
-          logger.error("FFmpeg stalled, last output: \(tail, privacy: .public)")
+          let stalled = PreviewError.exportStalled(
+            elapsedSeconds: Int(progressTracker.secondsSinceLastProgress))
+          let tail = ErrorDiagnostics.tail(stderrState.withLock { $0 })
+          logger.error("FFmpeg stalled, last output: \(tail ?? "none", privacy: .public)")
+          // With a context (a copy for the router) the error carries the stage, the source,
+          // the exit code and the stderr tail; the preview encode keeps the bare stall, which
+          // the coordinator's retry logic matches.
+          if let failureContext {
+            throw PreviewError.stageFailed(
+              StageFailure(
+                stage: failureContext.stage,
+                message: "ffmpeg stalled or timed out and was terminated",
+                source: failureContext.source, exitCode: exitCode, stderrTail: tail,
+                underlyingError: stalled))
+          }
           throw PreviewError.exportStalled(
             elapsedSeconds: Int(progressTracker.secondsSinceLastProgress))
         }

@@ -340,7 +340,8 @@ enum SourceRouter {
         do {
           try await FFmpegEncoder.runFFmpeg(
             binaryPath: settings.ffmpegBinaryPath, arguments: arguments, totalDuration: 0,
-            progressHandler: { _, _ in }, cancellationCheck: { false }
+            progressHandler: { _, _ in }, cancellationCheck: { false },
+            failureContext: (.ffmpegCopy, source)
           )
         } catch PreviewError.cancelled {
           throw CancellationError()

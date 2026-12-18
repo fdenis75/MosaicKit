@@ -53,9 +53,11 @@ do { _ = try await generator.generate(...) } catch let error as DiagnosableError
   `ExportWatchdog.failure` returns `encodingFailed` as before unless a `stage` is passed.
 - ffmpeg and ffprobe runs (`FFmpegRunner`) throw `MosaicError.stageFailed` (stage `ffmpegRun`) instead of
   `MosaicError.processingFailed(String)`. A timeout attaches the tail of stderr.
+- A failed native frame read (`ThumbnailProcessor`) throws `MosaicError.stageFailed` (stage `frameExtraction`, source, AVFoundation error nested) instead of `processingFailed(String)`.
 - A failed ffmpeg frame read throws `MosaicError.stageFailed` (stage `frameExtraction`) with exit code and stderr tail
   instead of `processingFailed`; a failed extract throws `PreviewError.stageFailed` (stage `extraction`) instead of
   `extractionFailed(String, nil)`.
+- An ffmpeg copy that stalls (no progress for 120 s) or hits the one-hour limit throws `PreviewError.stageFailed` (stage `ffmpegCopy`, exit code, stderr tail, `PreviewError.exportStalled` as the underlying error). The preview ffmpeg encode still throws the bare `exportStalled(elapsedSeconds:)` (the retry logic matches it); its stderr tail goes to the log only.
 - When every ffmpeg copy (remux, or seekable Matroska copy) of a source fails or does not decode, the router still falls back to
   decoding, but now logs the last attempt's exit code and stderr tail at error level (`com.mosaicKit`, `ffmpeg-routing`),
   records it for `FFmpegFallback.lastCopyDiagnostic(for:)`, and a frame read that then fails carries it in `stderrTail`.
