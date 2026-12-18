@@ -3216,6 +3216,7 @@ Enum-typed fields are omitted for readability (see §5.2.3). The source is
 | | `outputCollision(url, firstSource:)` → "Output … is also the output of <name> in this batch; …" (2.3.0) | a coordinator batch has two videos that claim one output file; the second and later fail, the first runs. Never thrown with `.uniqueSuffix`. **Previews throw `MosaicError` here too** (`PreviewGeneratorCoordinator`), and `PreviewVideoGenerator` throws `MosaicError.fileExists` for `.fail`, not a `PreviewError` |
 | | `outputNotWritable(url)` → "The output folder … is not writable" (2.5.0, I-80) | the folder, or the nearest existing ancestor that would hold it, is not a writable directory; thrown before any decoding (`generate`, `validateOutputLocation(for:)`) |
 | | `insufficientDiskSpace(url, availableBytes:, requiredBytes:)` → "Not enough free space for the output at …" (2.5.0, I-80) | the output volume (or, for a destination that stages locally, the temporary volume) has less than `minimumFreeSpace`; never thrown when it is `nil` |
+| | `stageFailed(StageFailure)` (2.6.0) | an ffmpeg or ffprobe run that can't start, can't make its temp files or times out (stderr tail attached), and a failed ffmpeg frame read (exit code, stderr tail, last copy diagnostic) |
 | | `layoutCreationFailed`, `imageGenerationFailed`, `invalidDimensions`, `generationFailed`, `contextCreationFailed`, `imageCreationFailed`, `metalNotSupported` | declared; rarely or never thrown |
 | `OutputManifestError` (`LocalizedError`, 2.4.0) | `unsupportedFormatVersion(found:supported:)`, `notAManifest` | `OutputManifestStore.read` / `decode` for a manifest from a newer release, or a file that is not one. `.skipIfUnchanged` treats either as "changed" |
 | `MetalProcessorError` (not `LocalizedError`) | `deviceNotAvailable`, `commandQueueCreationFailed`, `libraryCreationFailed`, `textureCacheCreationFailed`, `functionNotFound`, `pipelineCreationFailed`, `textureCreationFailed`, `contextCreationFailed`, `commandBufferCreationFailed`, `dataProviderCreationFailed`, `cgImageCreationFailed`, `cancelled`, `commandBufferExecutionFailed(context:underlying:)` | generator `init`; GPU work |
@@ -3225,6 +3226,7 @@ Enum-typed fields are omitted for readability (see §5.2.3). The source is
 | | `insufficientVideoDuration(required:actual:)` → "Video too short: requires at least Ns, but video is only Ms" | source shorter than count × extract duration |
 | | `noVideoTracks` | no video track |
 | | `compositionFailed(msg, err?)` | segment insertion/validation failed |
+| | `stageFailed(StageFailure)` (2.6.0) | native/SJS export error or missing output, passthrough export, ffmpeg encode with no output, an ffmpeg extract that failed: carries stage, source, output, exit code, stderr tail and the nested error (see `ErrorDiagnostics.swift`) |
 | | `encodingFailed(msg, err?)` | exporter error; missing output file |
 | | `exportStalled(elapsedSeconds:)` → "Export stalled: no progress for N seconds" | watchdog; triggers coordinator retry |
 | | `ffmpegNotFound(path:)` | preflight |
@@ -3235,6 +3237,7 @@ Enum-typed fields are omitted for readability (see §5.2.3). The source is
 | | `cancelled` → "Preview generation was cancelled" | token or task cancelled |
 | | `extractionFailed`, `saveFailed`, `audioProcessingFailed` | declared; rarely or never thrown |
 | `VideoError`, `LibraryError` | full `LocalizedError` implementations | `LibraryError` and most `VideoError` cases are **never thrown** (legacy); `VideoError.unsupportedCodec` is (F-6, I-22; also unreadable TS, I-38, and an `.ffmpeg`-route source handed to an AVFoundation-only reader, 2.0), and `processingFailed` wraps ffmpeg copy failures (2.0) |
+| `ErrorDiagnostics` (2.6.0) | `ErrorDiagnostic` (domain, code, message, nested), `DiagnosableError` (`underlyingError`, `diagnostics`, `underlyingErrors`), `StageFailure`, `FailureStage`, `FFmpegCopyDiagnostic` | `VideoError`, `MosaicError`, `PreviewError`, `StageFailure` and `SceneDetectionError` conform; `errorDescription` appends the `NSError` domain and code of system errors. `SceneDetectionError` gained `detectorFailed(ErrorDiagnostic)` and `caused(by:_:)`. `SourceRouter.copyStreams` records its last exit code and stderr tail (`FFmpegFallback.lastCopyDiagnostic(for:)`, logged at error level) |
 | `DecodingError` | — | invalid persisted `DensityConfig` / enums / missing keys |
 | `CancellationError` | — | cooperative cancellation; batch cancelled via epoch |
 
