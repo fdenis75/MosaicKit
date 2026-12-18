@@ -212,7 +212,8 @@ public struct FFmpegCopyDiagnostic: Sendable, Equatable, CustomStringConvertible
   }
 
   public var description: String {
-    var text = "ffmpeg copy of \(source.lastPathComponent) unusable (\(reason.rawValue), attempt \(attempt)"
+    var text =
+      "ffmpeg copy of \(source.lastPathComponent) unusable (\(reason.rawValue), attempt \(attempt)"
     if let exitCode { text += ", exit code \(exitCode)" }
     text += ")"
     if let stderrTail { text += ": \(stderrTail)" }

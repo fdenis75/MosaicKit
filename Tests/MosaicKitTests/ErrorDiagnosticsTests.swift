@@ -13,8 +13,10 @@ struct ErrorDiagnosticsTests {
       userInfo: [NSLocalizedDescriptionKey: "root cause"])
     return NSError(
       domain: AVFoundationErrorDomain, code: -11800,
-      userInfo: [NSLocalizedDescriptionKey: "The operation could not be completed",
-        NSUnderlyingErrorKey: root])
+      userInfo: [
+        NSLocalizedDescriptionKey: "The operation could not be completed",
+        NSUnderlyingErrorKey: root,
+      ])
   }
 
   @Test("diagnostic reads domain, code and the NSUnderlyingError chain")
@@ -133,8 +135,9 @@ struct ErrorDiagnosticsTests {
 
     let wrapped = SceneDetectionError.detectorFailed(wrapping: nested())
     #expect(wrapped.detail?.underlying.first?.code == -12345)
-    #expect(SceneDetectionError.detectorFailed(wrapping: SceneDetectionError.invalidAnalysis)
-      == .invalidAnalysis)
+    #expect(
+      SceneDetectionError.detectorFailed(wrapping: SceneDetectionError.invalidAnalysis)
+        == .invalidAnalysis)
 
     let data = try JSONEncoder().encode(caused)
     #expect(try JSONDecoder().decode(SceneDetectionError.self, from: data) == caused)

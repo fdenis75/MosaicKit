@@ -40,7 +40,8 @@ internal struct OutputNamingContext: Sendable {
     guard let root = sourceRoot, root.isFileURL, video.url.isFileURL else { return nil }
     let rootParts = root.standardizedFileURL.pathComponents
     let folderParts = video.url.deletingLastPathComponent().standardizedFileURL.pathComponents
-    guard folderParts.count >= rootParts.count, Array(folderParts.prefix(rootParts.count)) == rootParts
+    guard folderParts.count >= rootParts.count,
+      Array(folderParts.prefix(rootParts.count)) == rootParts
     else { return nil }
     return folderParts.dropFirst(rootParts.count).map { sanitization.apply(to: $0) }
   }

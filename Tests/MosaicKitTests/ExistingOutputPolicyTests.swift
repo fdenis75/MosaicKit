@@ -25,8 +25,9 @@ struct ExistingOutputPolicyTests {
   @Test("Configs saved before 2.3.0 keep their meaning: overwrite true/false decode to a policy")
   func legacyOverwriteDecodes() throws {
     for (legacy, expected) in [(true, ExistingOutputPolicy.overwrite), (false, .skip)] {
-      var mosaicJSON = try JSONSerialization.jsonObject(
-        with: JSONEncoder().encode(MosaicConfiguration())) as! [String: Any]
+      var mosaicJSON = try #require(
+        JSONSerialization.jsonObject(
+          with: JSONEncoder().encode(MosaicConfiguration())) as? [String: Any])
       mosaicJSON.removeValue(forKey: "existingOutputPolicy")
       mosaicJSON["overwrite"] = legacy
       let mosaic = try JSONDecoder().decode(
@@ -34,8 +35,9 @@ struct ExistingOutputPolicyTests {
       #expect(mosaic.existingOutputPolicy == expected)
       #expect(mosaic.overwrite == legacy)
 
-      var previewJSON = try JSONSerialization.jsonObject(
-        with: JSONEncoder().encode(PreviewConfiguration())) as! [String: Any]
+      var previewJSON = try #require(
+        JSONSerialization.jsonObject(
+          with: JSONEncoder().encode(PreviewConfiguration())) as? [String: Any])
       previewJSON.removeValue(forKey: "existingOutputPolicy")
       previewJSON["overwrite"] = legacy
       let preview = try JSONDecoder().decode(
@@ -50,8 +52,8 @@ struct ExistingOutputPolicyTests {
     for policy in ExistingOutputPolicy.allCases {
       var config = MosaicConfiguration()
       config.existingOutputPolicy = policy
-      var json =
-        try JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as! [String: Any]
+      var json = try #require(
+        JSONSerialization.jsonObject(with: JSONEncoder().encode(config)) as? [String: Any])
       #expect(json["existingOutputPolicy"] as? String == policy.rawValue)
       #expect(json["overwrite"] as? Bool == (policy == .overwrite))
       json["overwrite"] = !(policy == .overwrite)  // an older writer's stale value
@@ -90,9 +92,9 @@ struct ExistingOutputPolicyTests {
 
   @Test("Thumbnail options decode without the new key and default to overwrite")
   func thumbnailOptionsDecodeIfPresent() throws {
-    var json =
-      try JSONSerialization.jsonObject(
-        with: JSONEncoder().encode(ThumbnailExtractionOptions(count: 3))) as! [String: Any]
+    var json = try #require(
+      JSONSerialization.jsonObject(
+        with: JSONEncoder().encode(ThumbnailExtractionOptions(count: 3))) as? [String: Any])
     json.removeValue(forKey: "existingOutputPolicy")
     let decoded = try JSONDecoder().decode(
       ThumbnailExtractionOptions.self, from: JSONSerialization.data(withJSONObject: json))
@@ -122,7 +124,8 @@ struct ExistingOutputPolicyTests {
     let sources = [
       "film.mp4", "film_mosaic.heic", "film_mosaic_final.jpg", "film_mosaic_2026-12-16.jpg",
       "film_mosaic_2026-12-16_01-10-36.txt", "film_mosaic_2026-12-16_01-10-36_x.jpg",
-      "film_mosaic_2026-12-16_01-10-36_.jpg", ".mosaickit-ABC.heic", "film_preview_2026-12-16_01-10-36",
+      "film_mosaic_2026-12-16_01-10-36_.jpg", ".mosaickit-ABC.heic",
+      "film_preview_2026-12-16_01-10-36",
       "film_mosaic_2026-12-16_01-10-36.scenes.json",
     ]
     for name in sources {

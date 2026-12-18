@@ -271,7 +271,8 @@ public final class ThumbnailProcessor: Sendable {
           throw MosaicError.stageFailed(
             StageFailure(
               stage: .frameExtraction,
-              message: "Frame extraction failed at \(String(format: "%.2f", requestedTime.seconds)) s",
+              message:
+                "Frame extraction failed at \(String(format: "%.2f", requestedTime.seconds)) s",
               source: (asset as? AVURLAsset)?.url, underlyingError: error))
         }
       }

@@ -61,7 +61,8 @@ struct OutputPlanTests {
     var config = mosaic(into: directory)
     let clip = video("/Movies/film.mp4")
     let first = try #require(
-      config.planOutputs(for: [clip], runDate: Self.runDate).entries.first).primary
+      config.planOutputs(for: [clip], runDate: Self.runDate).entries.first
+    ).primary
     try FileManager.default.createDirectory(
       at: first.url.deletingLastPathComponent(), withIntermediateDirectories: true)
     let earlier = first.url.deletingLastPathComponent().appendingPathComponent(
@@ -146,7 +147,9 @@ struct OutputPlanTests {
       config.planOutputs(for: [clip], runDate: Self.runDate).entries.first)
     #expect(withMosaic.outputs.map(\.role) == [.mosaic, .animation, .sceneSidecar])
     let animation = try #require(withMosaic.output(.animation))
-    #expect(animation.url.deletingLastPathComponent() == withMosaic.primary.url.deletingLastPathComponent())
+    #expect(
+      animation.url.deletingLastPathComponent()
+        == withMosaic.primary.url.deletingLastPathComponent())
     // It carries the mosaic's name and timestamp: <name>_<gifSize>_<fps>fps_<timestamp>.gif.
     #expect(animation.url.lastPathComponent.hasPrefix("film_small_10fps_"))
     #expect(animation.url.pathExtension == "gif")
@@ -258,7 +261,8 @@ struct OutputPlanTests {
 
     // No staging files are left behind.
     let leftovers = FileManager.default.enumerator(atPath: directory.path)?.allObjects as? [String]
-    #expect((leftovers ?? []).allSatisfy { !($0 as NSString).lastPathComponent.hasPrefix(".mosaickit-") })
+    #expect(
+      (leftovers ?? []).allSatisfy { !($0 as NSString).lastPathComponent.hasPrefix(".mosaickit-") })
   }
 
   /// The run date encoded in a default file name.
@@ -352,7 +356,8 @@ struct OutputPlanTests {
     await #expect(throws: MosaicError.self) {
       try await generator.exportThumbnails(
         for: clip,
-        options: ThumbnailExtractionOptions(count: 2, maximumSize: size, existingOutputPolicy: .fail),
+        options: ThumbnailExtractionOptions(
+          count: 2, maximumSize: size, existingOutputPolicy: .fail),
         to: directory)
     }
     #expect(try Data(contentsOf: existing) == Data("marker".utf8))
@@ -362,7 +367,8 @@ struct OutputPlanTests {
       options: ThumbnailExtractionOptions(
         count: 2, maximumSize: size, existingOutputPolicy: .uniqueSuffix),
       to: directory)
-    #expect(unique.files.allSatisfy { $0.url.deletingPathExtension().lastPathComponent.hasSuffix("_2") })
+    #expect(
+      unique.files.allSatisfy { $0.url.deletingPathExtension().lastPathComponent.hasSuffix("_2") })
     #expect(try Data(contentsOf: existing) == Data("marker".utf8))
 
     let replaced = try await generator.exportThumbnails(

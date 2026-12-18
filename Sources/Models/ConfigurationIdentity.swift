@@ -57,7 +57,8 @@ extension MosaicConfiguration {
       useAccurateTimestamps: useAccurateTimestamps, reduceSourceReads: reduceSourceReads,
       useMovieColorsForBg: useMovieColorsForBg,
       backgroundColor: useMovieColorsForBg ? nil : backgroundColor, overlay: overlay,
-      scenes: scenes.nameToken, sceneMarking: scenes.mode == .on ? effectiveSceneMarking.rawValue : nil,
+      scenes: scenes.nameToken,
+      sceneMarking: scenes.mode == .on ? effectiveSceneMarking.rawValue : nil,
       gifMode: gifMode, gifSize: animated ? gifSize : nil,
       animatedFormat: animated ? animatedFormat : nil, gifFps: animated ? gifFps : nil,
       animationLoopCount: animated && animationLoopCount != 0 ? animationLoopCount : nil)
