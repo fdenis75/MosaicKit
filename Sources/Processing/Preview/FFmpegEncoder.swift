@@ -124,6 +124,7 @@ enum FFmpegEncoder {
       progressHandler(0.10, .encoding, nil, "Passthrough export…")
 
       try await exportPassthrough(
+        source: video.url,
         composition: composition,
         audioMix: audioMix,
         outputURL: tempURL,
@@ -179,7 +180,10 @@ enum FFmpegEncoder {
       }
 
       guard FileManager.default.fileExists(atPath: outputURL.path) else {
-        throw PreviewError.encodingFailed("FFmpeg produced no output file", nil)
+        throw PreviewError.stageFailed(
+          StageFailure(
+            stage: .ffmpegEncode, message: "FFmpeg produced no output file", source: video.url,
+            output: outputURL))
       }
 
       let fileSize =
@@ -201,6 +205,7 @@ enum FFmpegEncoder {
   #if os(macOS)
     @MainActor
     private static func exportPassthrough(
+      source: URL,
       composition: AVMutableComposition,
       audioMix: AVMutableAudioMix?,
       outputURL: URL,
@@ -216,7 +221,10 @@ enum FFmpegEncoder {
             ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality
         )
       else {
-        throw PreviewError.encodingFailed("Failed to create passthrough export session", nil)
+        throw PreviewError.stageFailed(
+          StageFailure(
+            stage: .passthroughExport, message: "Failed to create passthrough export session",
+            source: source, output: outputURL))
       }
 
       exportSession.outputURL = outputURL
@@ -269,7 +277,8 @@ enum FFmpegEncoder {
       if let failure = watchdog.failure(
         error: exportError, outputURL: outputURL,
         failedMessage: "Passthrough export failed",
-        missingOutputMessage: "Passthrough export produced no output file")
+        missingOutputMessage: "Passthrough export produced no output file",
+        stage: .passthroughExport, source: source)
       {
         try? FileManager.default.removeItem(at: outputURL)
         throw failure
@@ -446,6 +455,9 @@ enum FFmpegEncoder {
 
       if exitCode != 0 {
         if stallDetected.isCancelled {
+          // The error type carries only the seconds: the stderr tail goes to the log.
+          let tail = ErrorDiagnostics.tail(stderrState.withLock { $0 }) ?? "no output"
+          logger.error("FFmpeg stalled, last output: \(tail, privacy: .public)")
           throw PreviewError.exportStalled(
             elapsedSeconds: Int(progressTracker.secondsSinceLastProgress))
         }

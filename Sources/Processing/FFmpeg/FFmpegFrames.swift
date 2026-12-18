@@ -68,8 +68,14 @@
       }
       return try images.enumerated().map { index, image in
         guard let image else {
-          throw MosaicError.processingFailed(
-            "Frame extraction failed at \(String(format: "%.2f", times[index])) s")
+          // No stderr is left here (the run that failed is gone): the last copy attempt, if one
+          // failed, says what ffmpeg did to this source.
+          throw MosaicError.stageFailed(
+            StageFailure(
+              stage: .frameExtraction,
+              message: "Frame extraction failed at \(String(format: "%.2f", times[index])) s",
+              source: source.original,
+              stderrTail: FFmpegFallback.lastCopyDiagnostic(for: source.original)?.description))
         }
         return image
       }
@@ -104,13 +110,16 @@
       }
       let result = try await FFmpegRunner.run(
         source.settings.ffmpegBinaryPath, arguments,
-        timeout: 60 + 30 * Double(times.count))
+        timeout: 60 + 30 * Double(times.count), source: source.original)
       let images = outputs.map(load)
       if images.allSatisfy({ $0 == nil }), result.status != 0 {
         // Said once here: the retry or the caller's error names only the time.
         if times.count > 1 || times[0] < source.info.duration * 0.8 {
-          throw MosaicError.processingFailed(
-            "Frame extraction failed: \(result.stderr.suffix(300))")
+          throw MosaicError.stageFailed(
+            StageFailure(
+              stage: .frameExtraction, message: "Frame extraction failed",
+              source: source.original, exitCode: result.status,
+              stderrTail: ErrorDiagnostics.tail(result.stderr)))
         }
       }
       return images

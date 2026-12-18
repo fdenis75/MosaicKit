@@ -1636,7 +1636,8 @@ struct PreviewGenerationLogic {
     if let failure = watchdog.failure(
       error: exportError, outputURL: outputURL,
       failedMessage: "Export failed",
-      missingOutputMessage: "Export completed but output file not found")
+      missingOutputMessage: "Export completed but output file not found",
+      stage: .export, source: video.url)
     {
       // Clean up partial output file on failure
       try? FileManager.default.removeItem(at: outputURL)
@@ -1794,8 +1795,10 @@ struct PreviewGenerationLogic {
         presetName: preset
       )
     else {
-      throw PreviewError.encodingFailed(
-        "Failed to create export session with preset '\(preset)'", nil)
+      throw PreviewError.stageFailed(
+        StageFailure(
+          stage: .export, message: "Failed to create export session with preset '\(preset)'",
+          source: video.url, output: outputURL))
     }
 
     exportSession.outputURL = outputURL
@@ -1893,7 +1896,8 @@ struct PreviewGenerationLogic {
     if let failure = watchdog.failure(
       error: exportError, outputURL: outputURL,
       failedMessage: "Export failed",
-      missingOutputMessage: "Export completed but output file not found")
+      missingOutputMessage: "Export completed but output file not found",
+      stage: .export, source: video.url)
     {
       try? FileManager.default.removeItem(at: outputURL)
       if checkpoint != nil,

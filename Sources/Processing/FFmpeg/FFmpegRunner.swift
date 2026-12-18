@@ -21,11 +21,14 @@
 
     /// Runs `binary` and waits for it to exit.
     ///
+    /// - Parameter source: The video the run concerns, named in the errors.
     /// - Throws: `CancellationError` when the task is cancelled (the process is killed),
-    ///   ``MosaicError/processingFailed(_:)`` when it runs longer than `timeout`.
-    static func run(_ binary: String, _ arguments: [String], timeout: TimeInterval) async throws
-      -> Output
-    {
+    ///   ``MosaicError/stageFailed(_:)`` (stage `ffmpegRun`) when the process can't start, its
+    ///   temporary files can't be made, or it runs longer than `timeout` (the error then carries
+    ///   the tail of its stderr).
+    static func run(
+      _ binary: String, _ arguments: [String], timeout: TimeInterval, source: URL? = nil
+    ) async throws -> Output {
       try Task.checkCancellation()
       let fileManager = FileManager.default
       let base = fileManager.temporaryDirectory.appendingPathComponent("mk-ff-\(UUID().uuidString)")
@@ -38,7 +41,11 @@
       guard fileManager.createFile(atPath: outURL.path, contents: nil),
         fileManager.createFile(atPath: errURL.path, contents: nil)
       else {
-        throw MosaicError.processingFailed("Can't create temporary files for ffmpeg")
+        throw MosaicError.stageFailed(
+          StageFailure(
+            stage: .ffmpegRun,
+            message: "Can't create temporary files for ffmpeg in \(fileManager.temporaryDirectory.path)",
+            source: source))
       }
       let process = Process()
       process.executableURL = URL(fileURLWithPath: binary)
@@ -79,8 +86,10 @@
           } catch {
             processRef.terminationHandler = nil
             continuation.resume(
-              throwing: MosaicError.processingFailed(
-                "Can't run \(binary): \(error.localizedDescription)"))
+              throwing: MosaicError.stageFailed(
+                StageFailure(
+                  stage: .ffmpegRun, message: "Can't run \(binary)", source: source,
+                  underlyingError: error)))
             return
           }
           let cancelledAlready = state.withLock {
@@ -96,10 +105,14 @@
         kill9(false)
       }
       try Task.checkCancellation()
-      if state.withLock({ $0.timedOut }) {
-        throw MosaicError.processingFailed("ffmpeg did not finish within \(Int(timeout)) s")
-      }
       let errorData = (try? Data(contentsOf: errURL)) ?? Data()
+      if state.withLock({ $0.timedOut }) {
+        throw MosaicError.stageFailed(
+          StageFailure(
+            stage: .ffmpegRun, message: "ffmpeg did not finish within \(Int(timeout)) s",
+            source: source,
+            stderrTail: ErrorDiagnostics.tail(String(decoding: errorData, as: UTF8.self))))
+      }
       return Output(
         status: status, stdout: (try? Data(contentsOf: outURL)) ?? Data(),
         stderr: String(decoding: errorData.suffix(4096), as: UTF8.self))
