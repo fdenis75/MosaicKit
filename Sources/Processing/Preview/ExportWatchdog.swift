@@ -112,16 +112,22 @@ final class ExportWatchdog: @unchecked Sendable {
   ///
   /// Checked in priority order: the watchdog's stall, cancellation (the caller's check or a
   /// `CancellationError`), the export's own error, then a missing output file.
-  func failure(error: Error?, outputURL: URL, failedMessage: String, missingOutputMessage: String)
-    -> PreviewError?
-  {
+  ///
+  /// With a `stage`, an export error or a missing output comes back as
+  /// ``PreviewError/stageFailed(_:)`` carrying the stage, `source` and `outputURL`, with the
+  /// export's own error nested; without one it is the context-free ``PreviewError/encodingFailed(_:_:)``.
+  func failure(
+    error: Error?, outputURL: URL, failedMessage: String, missingOutputMessage: String,
+    stage: FailureStage? = nil, source: URL? = nil
+  ) -> PreviewError? {
     Self.failure(
       error: error,
       stalledSeconds: didStall ? Int(progress.secondsSinceLastProgress) : nil,
       cancelled: reason == .cancelled || isCancellationRequested(),
       outputExists: FileManager.default.fileExists(atPath: outputURL.path),
       failedMessage: failedMessage,
-      missingOutputMessage: missingOutputMessage
+      missingOutputMessage: missingOutputMessage,
+      stage: stage, source: source, outputURL: outputURL
     )
   }
 
@@ -132,10 +138,27 @@ final class ExportWatchdog: @unchecked Sendable {
     cancelled: Bool,
     outputExists: Bool,
     failedMessage: String,
-    missingOutputMessage: String
+    missingOutputMessage: String,
+    stage: FailureStage? = nil,
+    source: URL? = nil,
+    outputURL: URL? = nil
   ) -> PreviewError? {
     if let stalledSeconds { return .exportStalled(elapsedSeconds: stalledSeconds) }
     if cancelled || error is CancellationError { return .cancelled }
+    if let stage {
+      if let error {
+        return .stageFailed(
+          StageFailure(
+            stage: stage, message: failedMessage, source: source, output: outputURL,
+            underlyingError: error))
+      }
+      if !outputExists {
+        return .stageFailed(
+          StageFailure(
+            stage: stage, message: missingOutputMessage, source: source, output: outputURL))
+      }
+      return nil
+    }
     if let error { return .encodingFailed(failedMessage, error) }
     if !outputExists { return .encodingFailed(missingOutputMessage, nil) }
     return nil

@@ -267,9 +267,12 @@ public final class ThumbnailProcessor: Sendable {
           try await body(delivered, image, actualTime)
           delivered += 1
         case .failure(let requestedTime, let error):
-          throw MosaicError.processingFailed(
-            "Frame extraction failed at \(String(format: "%.2f", requestedTime.seconds)) s: \(error.localizedDescription)"
-          )
+          // The AVFoundation error stays nested (domain, code), with the source it concerned.
+          throw MosaicError.stageFailed(
+            StageFailure(
+              stage: .frameExtraction,
+              message: "Frame extraction failed at \(String(format: "%.2f", requestedTime.seconds)) s",
+              source: (asset as? AVURLAsset)?.url, underlyingError: error))
         }
       }
     } onCancel: {

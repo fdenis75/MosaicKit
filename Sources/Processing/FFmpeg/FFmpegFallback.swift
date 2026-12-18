@@ -117,6 +117,29 @@ public enum FFmpegFallback {
     try FFmpegCache.clear(directory)
   }
 
+  private static let copyDiagnostics = Mutex<[String: FFmpegCopyDiagnostic]>([:])
+
+  /// Why the last ffmpeg copy of `url` was given up (2.6.0), or `nil` when the last copy worked
+  /// or none was tried in this process. When a copy fails the source is read by decoding with
+  /// ffmpeg instead (route ``Route/ffmpeg``); read this to learn the exit code and the stderr
+  /// tail of the attempt that failed. The same text is logged, and added to the error when the
+  /// decoding then fails too.
+  public static func lastCopyDiagnostic(for url: URL) -> FFmpegCopyDiagnostic? {
+    copyDiagnostics.withLock { $0[url.absoluteString] }
+  }
+
+  static func recordCopyDiagnostic(_ diagnostic: FFmpegCopyDiagnostic?, for url: URL) {
+    copyDiagnostics.withLock {
+      if let diagnostic {
+        // A long batch must not grow the table without bound.
+        if $0.count >= 256 { $0.removeAll(keepingCapacity: true) }
+        $0[url.absoluteString] = diagnostic
+      } else {
+        $0[url.absoluteString] = nil
+      }
+    }
+  }
+
   /// How `url` would be read. Never writes a file. Returns ``Route/native`` without probing when
   /// the fallback is off.
   public static func route(for url: URL) async throws -> Route {

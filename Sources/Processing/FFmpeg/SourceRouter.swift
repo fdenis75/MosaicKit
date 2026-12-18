@@ -321,6 +321,7 @@ enum SourceRouter {
         partial, bytes: size ?? 0, maximumBytes: settings.maximumCacheBytes)
       defer { reservation.end() }
 
+      var lastFailure: FFmpegCopyDiagnostic?
       for attempt in attempts {
         try Task.checkCancellation()
         logger.info(
@@ -339,7 +340,8 @@ enum SourceRouter {
         do {
           try await FFmpegEncoder.runFFmpeg(
             binaryPath: settings.ffmpegBinaryPath, arguments: arguments, totalDuration: 0,
-            progressHandler: { _, _ in }, cancellationCheck: { false }
+            progressHandler: { _, _ in }, cancellationCheck: { false },
+            failureContext: (.ffmpegCopy, source)
           )
         } catch PreviewError.cancelled {
           throw CancellationError()
@@ -348,9 +350,12 @@ enum SourceRouter {
         } catch let error as PreviewError {
           // Only an ffmpeg error exit is worth another attempt (a refused tag or codec
           // fails at once). A stall or the time limit would only read the source again.
-          guard case .ffmpegEncodingFailed = error else {
+          guard case .ffmpegEncodingFailed(let exitCode, let output) = error else {
             throw VideoError.processingFailed(source, error)
           }
+          lastFailure = FFmpegCopyDiagnostic(
+            source: source, reason: .ffmpegFailed, attempt: attempt.label, exitCode: exitCode,
+            stderrTail: ErrorDiagnostics.tail(output))
           logger.notice(
             "Copy attempt \(attempt.label, privacy: .public) failed: \(error.localizedDescription, privacy: .public)"
           )
@@ -364,6 +369,9 @@ enum SourceRouter {
           } catch is CancellationError {
             throw CancellationError()
           } catch {
+            lastFailure = FFmpegCopyDiagnostic(
+              source: source, reason: .decodeCheckFailed, attempt: attempt.label, exitCode: nil,
+              stderrTail: ErrorDiagnostics.describe(error))
             continue
           }
         }
@@ -374,9 +382,17 @@ enum SourceRouter {
         }
         reservation.end()
         FFmpegCache.trim(settings.cacheDirectory, maximumBytes: settings.maximumCacheBytes)
+        FFmpegFallback.recordCopyDiagnostic(nil, for: source)
         return destination
       }
-      // ffmpeg refused every attempt, or none decoded: the caller falls back to decoding.
+      // ffmpeg refused every attempt, or none decoded: the caller falls back to decoding. Said
+      // here, with the exit code and the stderr tail of the last attempt, and kept for the error
+      // of the decoding if that fails too.
+      if let lastFailure {
+        logger.error(
+          "\(lastFailure.description, privacy: .public); reading the source by decoding instead")
+        FFmpegFallback.recordCopyDiagnostic(lastFailure, for: source)
+      }
       throw UnusableCopy()
     }
   #endif

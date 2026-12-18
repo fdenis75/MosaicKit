@@ -100,7 +100,7 @@ struct MediaInfo: Sendable, Equatable {
     static func probe(_ url: URL, ffprobe: String) async throws -> MediaInfo {
       var arguments = ["-v", "error", "-print_format", "json", "-show_format", "-show_streams"]
       arguments += FFmpegRunner.inputArguments(for: url)
-      let output = try await FFmpegRunner.run(ffprobe, arguments, timeout: 60)
+      let output = try await FFmpegRunner.run(ffprobe, arguments, timeout: 60, source: url)
       guard output.status == 0 else {
         throw MosaicError.invalidVideo("ffprobe can't read this file: \(output.stderr.suffix(300))")
       }

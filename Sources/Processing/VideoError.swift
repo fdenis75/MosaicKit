@@ -2,7 +2,7 @@ import Foundation
 
 /// An enumeration representing errors related to video processing and metadata extraction.
 // @available(macOS 26, iOS 26, *)
-public enum VideoError: Error, LocalizedError, Equatable {
+public enum VideoError: Error, LocalizedError, Equatable, DiagnosableError {
   /// The video track could not be found in the asset.
   case videoTrackNotFound(URL)
 
@@ -46,15 +46,15 @@ public enum VideoError: Error, LocalizedError, Equatable {
     case .invalidFormat(let url):
       return "Invalid or unsupported video format at \(url.path)"
     case .processingFailed(let url, let error):
-      return "Processing failed for \(url.lastPathComponent): \(error.localizedDescription)"
+      return "Processing failed for \(url.lastPathComponent): \(ErrorDiagnostics.describe(error))"
     case .metadataExtractionFailed(let url, let error):
       return
-        "Failed to extract metadata for \(url.lastPathComponent): \(error.localizedDescription)"
+        "Failed to extract metadata for \(url.lastPathComponent): \(ErrorDiagnostics.describe(error))"
     case .thumbnailGenerationFailed(let url, let error):
       return
-        "Failed to generate thumbnail for \(url.lastPathComponent): \(error.localizedDescription)"
+        "Failed to generate thumbnail for \(url.lastPathComponent): \(ErrorDiagnostics.describe(error))"
     case .frameExtractionFailed(let url, let error):
-      return "Failed to extract frames from video at \(url.path): \(error.localizedDescription)"
+      return "Failed to extract frames from video at \(url.path): \(ErrorDiagnostics.describe(error))"
     case .unsupportedCodec(let url, let codec):
       return "\(url.lastPathComponent) uses \(codec), which this device cannot decode."
     case .cancelled:

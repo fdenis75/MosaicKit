@@ -105,12 +105,13 @@ struct FFmpegExtracts {
           maximumBytes: $0)
       }
       defer { reservation?.end() }
+      var lastExit: Int32 = 0
       var lastError = ""
       for (index, attempt) in attempts.enumerated() {
         let output = try await FFmpegRunner.run(
           source.settings.ffmpegBinaryPath,
           input + attempt + ["-movflags", "+faststart", "-f", "mp4", partial.path],
-          timeout: 120 + duration * 30)
+          timeout: 120 + duration * 30, source: source.original)
         if output.status == 0 {
           if index > 0 {
             logger.warning(
@@ -122,10 +123,15 @@ struct FFmpegExtracts {
           if let limit { FFmpegCache.trim(file.deletingLastPathComponent(), maximumBytes: limit) }
           return
         }
-        lastError = String(output.stderr.suffix(300))
+        lastExit = output.status
+        lastError = output.stderr
       }
-      throw PreviewError.extractionFailed(
-        "ffmpeg can't encode the extract at \(String(format: "%.2f", start)) s: \(lastError)", nil)
+      throw PreviewError.stageFailed(
+        StageFailure(
+          stage: .extraction,
+          message: "ffmpeg can't encode the extract at \(String(format: "%.2f", start)) s",
+          source: source.original, output: partial, exitCode: lastExit,
+          stderrTail: ErrorDiagnostics.tail(lastError)))
     }
 
     private static func join(

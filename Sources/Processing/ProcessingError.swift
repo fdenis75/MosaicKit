@@ -3,7 +3,7 @@ import AVFoundation
 import CoreGraphics
 
 /// An enumeration representing errors that can occur during video mosaic generation.
-public enum MosaicError: LocalizedError {
+public enum MosaicError: LocalizedError, DiagnosableError {
   /// The layout creation failed.
   case layoutCreationFailed(Error)
   /// The mosaic image rendering failed.
@@ -41,21 +41,42 @@ public enum MosaicError: LocalizedError {
   case processingFailed(String)
   /// Scene analysis failed while scene-aware sampling was requested.
   case sceneDetectionFailed(SceneDetectionError)
+  /// A step failed (2.6.0): carries the stage, the source file, the ffmpeg exit code and stderr
+  /// tail, and the underlying error. Replaces ``processingFailed(_:)`` for ffmpeg runs.
+  case stageFailed(StageFailure)
+
+  /// The error that caused this one, when it wraps one. Read ``diagnostics`` for the whole chain.
+  public var underlyingError: Error? {
+    switch self {
+    case .layoutCreationFailed(let error), .imageGenerationFailed(let error),
+      .saveFailed(_, let error), .generationFailed(let error):
+      return error
+    case .stageFailed(let failure):
+      return failure
+    default:
+      return nil
+    }
+  }
+
+  public var extraDiagnostics: [ErrorDiagnostic] {
+    if case .sceneDetectionFailed(let error) = self { return error.detail.map { [$0] } ?? [] }
+    return []
+  }
 
   public var errorDescription: String? {
     switch self {
     case .layoutCreationFailed(let error):
-      return "Failed to create mosaic layout: \(error.localizedDescription)"
+      return "Failed to create mosaic layout: \(ErrorDiagnostics.describe(error))"
     case .imageGenerationFailed(let error):
-      return "Failed to generate mosaic image: \(error.localizedDescription)"
+      return "Failed to generate mosaic image: \(ErrorDiagnostics.describe(error))"
     case .saveFailed(let url, let error):
-      return "Failed to save mosaic image at \(url.path): \(error.localizedDescription)"
+      return "Failed to save mosaic image at \(url.path): \(ErrorDiagnostics.describe(error))"
     case .invalidDimensions(let size):
       return "Invalid mosaic dimensions: \(size)"
     case .invalidConfiguration(let message):
       return "Invalid mosaic configuration: \(message)"
     case .generationFailed(let error):
-      return "Mosaic generation failed: \(error.localizedDescription)"
+      return "Mosaic generation failed: \(ErrorDiagnostics.describe(error))"
     case .fileExists(let url):
       return "File already exists at \(url.path)"
     case .outputCollision(let url, let firstSource):
@@ -78,6 +99,8 @@ public enum MosaicError: LocalizedError {
       return "Processing failed: \(message)"
     case .sceneDetectionFailed(let error):
       return "Scene detection failed: \(error.plainDescription)"
+    case .stageFailed(let failure):
+      return failure.errorDescription
     }
   }
 }
