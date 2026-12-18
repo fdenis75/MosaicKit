@@ -21,6 +21,18 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+### 2.6.0: structured errors that keep their cause
+
+Read [MIGRATING-TO-2.6.0.md](MIGRATING-TO-2.6.0.md). **Behavior change:** errors now keep the underlying `NSError` chain and
+say where they came from: `StageFailure` and `ErrorDiagnostics` carry the stage, the source, the ffmpeg exit code and the
+tail of its stderr. Export and ffmpeg runs (start failure, temporary files, timeout, frame read, passthrough export, encode)
+throw `.stageFailed(StageFailure)` on `MosaicError` and `PreviewError` instead of the generic "Export failed", so code that
+matches those messages or cases must follow. `SourceRouter.copyStreams` keeps the diagnostics of its last failure, and
+`FFmpegFallback.lastCopyDiagnostic(for:)` returns them. `SceneDetectionError` gains `detectorFailed` and `caused(by:)`,
+built with `detectorFailed(wrapping:)` and `recordingCause(_:)`; it stays `Codable` and `Equatable`. **API break:** the new
+enum cases (`MosaicError.stageFailed`, `PreviewError.stageFailed`, the two `SceneDetectionError` cases) stop an exhaustive
+`switch` without `default` from compiling. Saved data does not change.
+
 ### 2.5.2: pin a client-driven batch (I-84)
 
 Read [MIGRATING-TO-2.5.2.md](MIGRATING-TO-2.5.2.md). Additive, no break. A caller that generates a batch one video at a
