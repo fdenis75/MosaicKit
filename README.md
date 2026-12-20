@@ -21,6 +21,13 @@ A high-performance Swift package for generating video mosaics with Metal-acceler
 
 ## Unreleased
 
+### 2.6.1: header sizing with few thumbnails and on vertical outputs
+
+Read [MIGRATING-TO-2.6.1.md](MIGRATING-TO-2.6.1.md). **Behavior change:** the metadata header of a mosaic with few, large
+cells (4 thumbnails) or a vertical output is no longer oversized (text and height) or, in auto mode, a thin strip: the density
+minimum is measured against `min(cell, width / 20)` for every layout, a raised header's text is capped at 1.5 times the
+width-based size, and an auto header on a vertical output keeps 4 % of the canvas height. No API change.
+
 ### 2.6.0: structured errors that keep their cause
 
 Read [MIGRATING-TO-2.6.0.md](MIGRATING-TO-2.6.0.md). **Behavior change:** errors now keep the underlying `NSError` chain and

@@ -398,4 +398,69 @@ struct ThumbnailProcessorTests {
     #expect(result != nil)
     #expect(result!.height > 0)
   }
+
+  // MARK: - Header height on vertical outputs and with few thumbnails
+
+  private func makeProcessor(
+    aspect: AspectRatio, density: DensityConfig = .m
+  ) -> ThumbnailProcessor {
+    var config = MosaicConfiguration.default
+    config.layout.aspectRatio = aspect
+    config.density = density
+    return ThumbnailProcessor(config: config)
+  }
+
+  private func makeVerticalVideoInput() async -> VideoInput {
+    await VideoInput(
+      url: URL(fileURLWithPath: "/tmp/vertical.mp4"), title: "Vertical", duration: 8,
+      width: 1080, height: 1920, frameRate: 30, fileSize: 5_000_000,
+      metadata: VideoMetadata(codec: "h264", bitrate: 5_000_000))
+  }
+
+  @Test("A huge cell (4 thumbnails, vertical) no longer makes the header a third of the canvas")
+  func verticalHugeCellHeaderStaysProportionate() async {
+    let proc = makeProcessor(aspect: .vertical)
+    let video = await makeVerticalVideoInput()
+    let width = 2000
+    let canvasHeight = Double(width) * 16 / 9
+    // 2x2 grid of 9:16 cells at 2000 px: the cell is about 1,778 px high.
+    let height = proc.metadataHeaderHeight(for: video, width: width, thumbnailHeight: 1778)
+    #expect(Double(height) <= canvasHeight * 0.12, "header \(height) px is too tall")
+    #expect(Double(height) >= canvasHeight * 0.04, "header \(height) px is too short")
+  }
+
+  @Test("The same huge cell on a landscape output keeps a modest header")
+  func landscapeHugeCellHeaderStaysModest() async {
+    let proc = makeProcessor(aspect: .widescreen)
+    let video = await makeVideoInput()
+    let height = proc.metadataHeaderHeight(for: video, width: 2000, thumbnailHeight: 562)
+    #expect(Double(height) <= 2000.0 / (16.0 / 9.0) * 0.15)
+  }
+
+  @Test("An auto header on a vertical output keeps at least 4% of the canvas height")
+  func verticalAutoHeaderHasMinimumShare() async {
+    let proc = makeProcessor(aspect: .vertical)
+    let video = await makeVerticalVideoInput()
+    let width = 1000
+    let height = proc.metadataHeaderHeight(for: video, width: width)
+    #expect(Double(height) >= Double(width) * 16 / 9 * 0.04 - 1)
+  }
+
+  @Test("A fixed header height stays untouched by the vertical share")
+  func fixedHeaderIgnoresVerticalShare() async {
+    let proc = makeProcessor(aspect: .vertical)
+    let video = await makeVerticalVideoInput()
+    let height = proc.metadataHeaderHeight(
+      for: video, width: 1000, headerConfig: HeaderConfig(height: .fixed(60)))
+    #expect(height == 60)
+  }
+
+  @Test("The raised header's font cannot balloon: the drawn header matches the computed height")
+  func raisedHeaderImageMatchesMetrics() async {
+    let proc = makeProcessor(aspect: .vertical)
+    let video = await makeVerticalVideoInput()
+    let height = proc.metadataHeaderHeight(for: video, width: 1200, thumbnailHeight: 1066)
+    let image = proc.createMetadataHeader(for: video, width: 1200, thumbnailHeight: 1066)
+    #expect(image?.height == height)
+  }
 }
