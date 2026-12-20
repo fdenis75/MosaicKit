@@ -125,7 +125,7 @@ struct FixedGridSamplingAndOverlayTests {
 
   // MARK: - Header cap (H1)
 
-  @Test("A grid's header is sized from at most W/20, not from the whole cell")
+  @Test("Every layout sizes the header from at most W/20, not from the whole cell")
   func headerIsCappedForGrids() async throws {
     let url = try #require(Bundle.module.url(forResource: "test_video", withExtension: "mp4"))
     let video = try await VideoInput(from: url)
@@ -151,8 +151,10 @@ struct FixedGridSamplingAndOverlayTests {
     }
     let grid = try await headerHeight(.fixedGrid)
     let classic = try await headerHeight(.classic)
-    // Density M raises the header to 30 % of the cell height: 864 px for the whole cell, about 77 px for a W/20 cap.
-    #expect(classic >= 800, "Control: other layouts keep the cell-based minimum (got \(classic))")
+    // Density M would raise the header to 30 % of the cell height: 864 px for the whole cell, about
+    // 77 px for a W/20 cap. Classic and dynamic layouts are capped too: with few thumbnails their
+    // cells are huge, and the header grew with them (vertical videos at 4 thumbnails).
+    #expect(classic < 400, "A classic layout's header stays proportionate (got \(classic))")
     #expect(grid < 400, "A grid's header stays proportionate (got \(grid))")
   }
 

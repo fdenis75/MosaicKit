@@ -675,6 +675,9 @@ public final class ThumbnailProcessor: Sendable {
     return CGFloat(0.3 + 0.7 * clamped)
   }
 
+  /// Share of the canvas height an auto header keeps at least on a vertical output.
+  static let verticalAutoHeightShare: CGFloat = 0.04
+
   /// The sizes the header is drawn with, computed without drawing anything.
   private struct HeaderMetrics {
     let padding: CGFloat
@@ -772,17 +775,30 @@ public final class ThumbnailProcessor: Sendable {
     case .fixed(let h): metadataHeight = h
     }
 
+    // The canvas height this header sits on, derived from the width and the output aspect.
+    let canvasHeight = CGFloat(width) / CGFloat(layoutAspectRatio)
+
+    // Vertical (portrait) outputs: auto height also keeps a share of the canvas height. The text
+    // is sized from the width, so on a tall canvas the header would be a thin strip.
+    if case .auto = headerConfig.height, height == nil, layoutAspectRatio < 1.0 {
+      metadataHeight = max(metadataHeight, Int((canvasHeight * Self.verticalAutoHeightShare).rounded(.up)))
+    }
+
     // Enforce a density-based minimum so the header stays readable when
     // thumbnails shrink at high densities. Vertical (portrait) outputs get
     // double the minimum: the mosaic is narrower, so the header needs more
-    // height to stay readable.
+    // height to stay readable. The cell height it is measured against is capped at
+    // W/20 (about the cell of a `.custom` layout): with few thumbnails the cells are huge
+    // (4 thumbnails make 1,700 px cells at 2,000 px wide), and an uncapped floor made the
+    // header a third of the canvas with a text to match.
     var raisedToMinimumHeight = false
     if let thumbnailHeight, thumbnailHeight > 0 {
       var minFraction = Self.minimumHeaderHeightFraction(for: config.density)
       if config.layout.aspectRatio.ratio < 1.0 {
         minFraction *= 2.0
       }
-      let minHeight = Int((thumbnailHeight * minFraction).rounded(.up))
+      let referenceHeight = min(thumbnailHeight, CGFloat(width) / 20)
+      let minHeight = Int((referenceHeight * minFraction).rounded(.up))
       if metadataHeight < minHeight {
         metadataHeight = minHeight
         raisedToMinimumHeight = true
@@ -795,7 +811,10 @@ public final class ThumbnailProcessor: Sendable {
     let availableHeight = CGFloat(metadataHeight) - (padding * 4)
     let maxFontByHeight =
       totalPreferredLineScale > 0 ? availableHeight / (totalPreferredLineScale * 1.5) : fontSize
-    fontSize = raisedToMinimumHeight ? maxFontByHeight : min(fontSize, maxFontByHeight)
+    // A raised header grows the font to fill it, but never past 1.5 times the width-based size.
+    fontSize =
+      raisedToMinimumHeight
+      ? min(maxFontByHeight, fontSize * 1.5) : min(fontSize, maxFontByHeight)
     fontSize = max(baseFontSize, fontSize)
     return HeaderMetrics(
       padding: padding, baseFontSize: baseFontSize, fontSize: fontSize, rowSpecs: rowSpecs,
