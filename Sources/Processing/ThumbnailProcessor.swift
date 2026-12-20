@@ -781,7 +781,8 @@ public final class ThumbnailProcessor: Sendable {
     // Vertical (portrait) outputs: auto height also keeps a share of the canvas height. The text
     // is sized from the width, so on a tall canvas the header would be a thin strip.
     if case .auto = headerConfig.height, height == nil, layoutAspectRatio < 1.0 {
-      metadataHeight = max(metadataHeight, Int((canvasHeight * Self.verticalAutoHeightShare).rounded(.up)))
+      let minimumShare = Int((canvasHeight * Self.verticalAutoHeightShare).rounded(.up))
+      metadataHeight = max(metadataHeight, minimumShare)
     }
 
     // Enforce a density-based minimum so the header stays readable when

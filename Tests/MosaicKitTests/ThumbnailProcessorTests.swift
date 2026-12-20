@@ -401,7 +401,9 @@ struct ThumbnailProcessorTests {
 
   // MARK: - Header height on vertical outputs and with few thumbnails
 
-  private func makeProcessor(aspect: AspectRatio, density: DensityConfig = .m) -> ThumbnailProcessor {
+  private func makeProcessor(
+    aspect: AspectRatio, density: DensityConfig = .m
+  ) -> ThumbnailProcessor {
     var config = MosaicConfiguration.default
     config.layout.aspectRatio = aspect
     config.density = density
